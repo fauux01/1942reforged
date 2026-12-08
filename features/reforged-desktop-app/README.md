@@ -24,7 +24,9 @@ Windows program?
   `https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.exe`.
   The URL never changes between releases. The button hides itself inside the
   app. `ui/project-links.js` now holds the repository URL, which turns on the
-  GitHub buttons in Credits and on the fan notice.
+  GitHub buttons on the welcome page, in Credits and on the fan notice. Credits
+  names fauux01 as the creator. There is no contact email on purpose: the owner
+  stays anonymous, and the rights dialog sends rights holders to GitHub issues.
 
 ## Releasing
 

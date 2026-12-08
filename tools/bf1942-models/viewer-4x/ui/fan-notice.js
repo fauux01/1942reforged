@@ -69,9 +69,9 @@ export function createRightsDialog(host) {
       </div>
       <div class="ui-rights-actions">
         <button type="button" class="ui-btn2" data-act="issue" ${issues ? '' : `disabled title="${NOT_SET}"`}>Open an issue on GitHub</button>
-        <button type="button" class="ui-btn3" data-act="mail" ${mail ? '' : `disabled title="${NOT_SET}"`}>${mail ? `Email ${esc(mail)}` : 'Email us'}</button>
+        ${mail ? `<button type="button" class="ui-btn3" data-act="mail">Email ${esc(mail)}</button>` : ''}
       </div>
-      ${issues && mail ? '' : '<p class="ui-note">The contact links are not set up yet: the project has no public page or address so far.</p>'}
+      ${issues || mail ? '' : '<p class="ui-note">The contact links are not set up yet: the project has no public page or address so far.</p>'}
     </div>`;
   host.append(modal);
   const close = () => { modal.hidden = true; };

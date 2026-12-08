@@ -2,10 +2,9 @@
 // addresses, in one place, for the fan-project notice, the rights-holder
 // dialog and the Credits screen.
 //
-// `github` and `contact` are the owner's to fill in. The public repository is
-// fauux01/1942reforged (2026-12-08); there is no contact address yet. While one is null the button
-// that would use it shows, disabled, with "not set up yet" on it, so a
-// rights holder is never sent somewhere that does not answer.
+// The public repository is fauux01/1942reforged (2026-12-08). There is no
+// contact email on purpose: the owner stays anonymous, and rights holders
+// open a GitHub issue, so the rights dialog shows no email button.
 
 export const PROJECT_LINKS = Object.freeze({
   /** This project's repository (issues are where takedown requests go). */
@@ -13,7 +12,7 @@ export const PROJECT_LINKS = Object.freeze({
   /** An email address for rights holders, without `mailto:`. */
   contact: null,
   /** The project's creator as Credits names them, or null for a placeholder. */
-  owner: null,
+  owner: 'fauux01',
   /** The project this one grew from (Credits, BUILT ON). */
   upstream: 'https://github.com/sila-skandia/bfstats',
 });
