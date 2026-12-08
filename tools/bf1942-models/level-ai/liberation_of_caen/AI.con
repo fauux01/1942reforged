@@ -1,0 +1,45 @@
+rem ************** LEVEL SPECIFIC AI SETTINGS ***************************
+rem *** Liberation of Caen (patch 1.6) ships no AI. Written for 1942 Reforged
+rem *** in the engine's own commands, after Bocage's, so bots can play it.
+rem *** features/patch-1-6-content, "Bots on Caen".
+
+aiSettings.setWorldMapSize 2048 2048
+
+rem ********************** START THE AI *********************************
+
+rem *** Init AI using current settings ****
+ai.init 2
+
+rem *** Strategic map dimension, MUST BE DONE BEFORE CREATING SAI! ***
+ai.saiMapXDimension 64
+ai.saiMapYDimension 64
+
+rem *** Create Strategic AI ***
+ai.createSAI
+
+rem *** Enabled or disabled as default ***
+ai.saiEnable 1
+
+rem *** No AIPathFinding.con: the level ships no search maps, and the bots
+rem *** route on the map the page paints from the terrain (nav-grid.js).
+
+run AI/StrategicAreas.con
+
+rem *** Load and set strategies for each side ***
+
+run AI/conditions.con
+run AI/prerequisites.con
+run AI/Strategies.con
+
+rem *** 1 Germany: hold the river and the bridge, retake what is lost ***
+ai.addSAIStrategy 1 holdTheBridge
+ai.addSAIStrategy 1 retakeRiver
+ai.addSAIStrategy 1 retakeBridge
+ai.addSAIStrategy 1 holdTheTown
+
+rem *** 2 Canada: the river, the bridge, the town, then the headquarters ***
+ai.addSAIStrategy 2 riverCrossing
+ai.addSAIStrategy 2 bridgeAssault
+ai.addSAIStrategy 2 townAssault
+ai.addSAIStrategy 2 finalPush
+ai.addSAIStrategy 2 breakOut

@@ -1,0 +1,98 @@
+rem *** Create strategic areas ***
+rem *** Aberdeen ships no AI. Written for 1942 Reforged (gen_land_ai.py,
+rem *** features/bots-on-every-map): one area a control point, at the flag.
+
+aiStrategicArea.create AxisBase 64/110 79/125 40
+aiStrategicArea.create AlliesBase 882/899 897/914 40
+aiStrategicArea.create South_Desert 632/205 652/225 100
+aiStrategicArea.create West_Outpost 364/413 384/433 100
+aiStrategicArea.create North_Desert 380/749 400/769 100
+aiStrategicArea.create East_Village 627/538 647/558 100
+aiStrategicArea.create City 507/452 527/472 100
+
+aiStrategicArea.setActive AxisBase
+AIStrategicArea.addNeighbour South_Desert
+AIStrategicArea.addNeighbour West_Outpost
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag Home1
+AIStrategicArea.setOrderPosition Tank 79/125
+AIStrategicArea.setOrderPosition Car 79/125
+AIStrategicArea.setOrderPosition Infantery 79/125
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive AlliesBase
+AIStrategicArea.addNeighbour North_Desert
+AIStrategicArea.addNeighbour East_Village
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag Home2
+AIStrategicArea.setOrderPosition Tank 897/914
+AIStrategicArea.setOrderPosition Car 897/914
+AIStrategicArea.setOrderPosition Infantery 897/914
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive South_Desert
+AIStrategicArea.addNeighbour AxisBase
+AIStrategicArea.addNeighbour East_Village
+AIStrategicArea.addNeighbour City
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near1
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 652/225
+AIStrategicArea.setOrderPosition Car 652/225
+AIStrategicArea.setOrderPosition Infantery 652/225
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive West_Outpost
+AIStrategicArea.addNeighbour AxisBase
+AIStrategicArea.addNeighbour City
+AIStrategicArea.addNeighbour North_Desert
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near1
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 384/433
+AIStrategicArea.setOrderPosition Car 384/433
+AIStrategicArea.setOrderPosition Infantery 384/433
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive North_Desert
+AIStrategicArea.addNeighbour AlliesBase
+AIStrategicArea.addNeighbour West_Outpost
+AIStrategicArea.addNeighbour City
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near2
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 400/769
+AIStrategicArea.setOrderPosition Car 400/769
+AIStrategicArea.setOrderPosition Infantery 400/769
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive East_Village
+AIStrategicArea.addNeighbour AlliesBase
+AIStrategicArea.addNeighbour South_Desert
+AIStrategicArea.addNeighbour City
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near2
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 647/558
+AIStrategicArea.setOrderPosition Car 647/558
+AIStrategicArea.setOrderPosition Infantery 647/558
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive City
+AIStrategicArea.addNeighbour South_Desert
+AIStrategicArea.addNeighbour West_Outpost
+AIStrategicArea.addNeighbour North_Desert
+AIStrategicArea.addNeighbour East_Village
+aiStrategicArea.addObjectTypeFlag Centre
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 527/472
+AIStrategicArea.setOrderPosition Car 527/472
+AIStrategicArea.setOrderPosition Infantery 527/472
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0

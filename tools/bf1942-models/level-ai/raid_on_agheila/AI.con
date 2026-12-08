@@ -1,0 +1,29 @@
+rem ************** LEVEL SPECIFIC AI SETTINGS ***************************
+rem *** Raid on Agheila (Secret Weapons) ships no AI. Written for 1942 Reforged in the
+rem *** engine's own commands (gen_land_ai.py, features/bots-on-every-map).
+
+aiSettings.setWorldMapSize 2048 2048
+
+ai.init 2
+ai.saiMapXDimension 64
+ai.saiMapYDimension 64
+ai.createSAI
+ai.saiEnable 1
+
+rem *** No AIPathFinding.con: the level ships no search maps, and the bots
+rem *** route on the map the page paints from the terrain (nav-grid.js).
+
+run AI/StrategicAreas.con
+run AI/conditions.con
+run AI/prerequisites.con
+run AI/Strategies.con
+
+rem *** 1 Germany ***
+ai.addSAIStrategy 1 expand1
+ai.addSAIStrategy 1 centre1
+ai.addSAIStrategy 1 push1
+
+rem *** 2 Allies ***
+ai.addSAIStrategy 2 expand2
+ai.addSAIStrategy 2 centre2
+ai.addSAIStrategy 2 push2

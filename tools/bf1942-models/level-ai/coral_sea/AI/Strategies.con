@@ -1,0 +1,43 @@
+rem *** Create Strategies ***
+rem *** Coral Sea (written for 1942 Reforged). Object types: Carrier1 (Japan's
+rem *** patrol line), Carrier2 (the US's).
+
+rem * Japan: the air group at the Hornet *
+aiStrategy.createStrategy strike1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite alwaysPrereq
+aiStrategy.setStrategicObjectsModifier Carrier2 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Carrier1  2.0 Owned
+
+rem * Japan: cover the Hiryu *
+aiStrategy.createStrategy guard1
+aiStrategy.Aggression 0.6
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 2
+aiStrategy.TimeLimit 180
+aiStrategy.setPrerequisite alwaysPrereq
+aiStrategy.setStrategicObjectsModifier Carrier1  8.0 Owned
+aiStrategy.setStrategicObjectsModifier Carrier2  6.0 Hostile
+
+rem * USA: the air group at the Hiryu *
+aiStrategy.createStrategy strike2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite alwaysPrereq
+aiStrategy.setStrategicObjectsModifier Carrier1 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Carrier2  2.0 Owned
+
+rem * USA: cover the Hornet *
+aiStrategy.createStrategy guard2
+aiStrategy.Aggression 0.6
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 2
+aiStrategy.TimeLimit 180
+aiStrategy.setPrerequisite alwaysPrereq
+aiStrategy.setStrategicObjectsModifier Carrier2  8.0 Owned
+aiStrategy.setStrategicObjectsModifier Carrier1  6.0 Hostile

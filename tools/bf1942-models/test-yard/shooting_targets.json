@@ -1,0 +1,574 @@
+[
+  {
+    "id": "TARGET_INFANTRY_0010M",
+    "kind": "INFANTRY",
+    "range_m": 10,
+    "front_center_blender": [
+      54,
+      110,
+      1.1
+    ],
+    "front_center_gltf": [
+      54,
+      1.1,
+      -110
+    ],
+    "firing_feet_gltf": [
+      54,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0010M",
+    "kind": "LARGE_PLATE",
+    "range_m": 10,
+    "front_center_blender": [
+      66,
+      110,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      66,
+      1.9500000000000002,
+      -110
+    ],
+    "firing_feet_gltf": [
+      66,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0025M",
+    "kind": "INFANTRY",
+    "range_m": 25,
+    "front_center_blender": [
+      82,
+      125,
+      1.1
+    ],
+    "front_center_gltf": [
+      82,
+      1.1,
+      -125
+    ],
+    "firing_feet_gltf": [
+      82,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0025M",
+    "kind": "LARGE_PLATE",
+    "range_m": 25,
+    "front_center_blender": [
+      94,
+      125,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      94,
+      1.9500000000000002,
+      -125
+    ],
+    "firing_feet_gltf": [
+      94,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0050M",
+    "kind": "INFANTRY",
+    "range_m": 50,
+    "front_center_blender": [
+      110,
+      150,
+      1.1
+    ],
+    "front_center_gltf": [
+      110,
+      1.1,
+      -150
+    ],
+    "firing_feet_gltf": [
+      110,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0050M",
+    "kind": "LARGE_PLATE",
+    "range_m": 50,
+    "front_center_blender": [
+      122,
+      150,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      122,
+      1.9500000000000002,
+      -150
+    ],
+    "firing_feet_gltf": [
+      122,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0100M",
+    "kind": "INFANTRY",
+    "range_m": 100,
+    "front_center_blender": [
+      138,
+      200,
+      1.1
+    ],
+    "front_center_gltf": [
+      138,
+      1.1,
+      -200
+    ],
+    "firing_feet_gltf": [
+      138,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0100M",
+    "kind": "LARGE_PLATE",
+    "range_m": 100,
+    "front_center_blender": [
+      150,
+      200,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      150,
+      1.9500000000000002,
+      -200
+    ],
+    "firing_feet_gltf": [
+      150,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0200M",
+    "kind": "INFANTRY",
+    "range_m": 200,
+    "front_center_blender": [
+      166,
+      300,
+      1.1
+    ],
+    "front_center_gltf": [
+      166,
+      1.1,
+      -300
+    ],
+    "firing_feet_gltf": [
+      166,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0200M",
+    "kind": "LARGE_PLATE",
+    "range_m": 200,
+    "front_center_blender": [
+      178,
+      300,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      178,
+      1.9500000000000002,
+      -300
+    ],
+    "firing_feet_gltf": [
+      178,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0300M",
+    "kind": "INFANTRY",
+    "range_m": 300,
+    "front_center_blender": [
+      194,
+      400,
+      1.1
+    ],
+    "front_center_gltf": [
+      194,
+      1.1,
+      -400
+    ],
+    "firing_feet_gltf": [
+      194,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0300M",
+    "kind": "LARGE_PLATE",
+    "range_m": 300,
+    "front_center_blender": [
+      206,
+      400,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      206,
+      1.9500000000000002,
+      -400
+    ],
+    "firing_feet_gltf": [
+      206,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0400M",
+    "kind": "INFANTRY",
+    "range_m": 400,
+    "front_center_blender": [
+      222,
+      500,
+      1.1
+    ],
+    "front_center_gltf": [
+      222,
+      1.1,
+      -500
+    ],
+    "firing_feet_gltf": [
+      222,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0400M",
+    "kind": "LARGE_PLATE",
+    "range_m": 400,
+    "front_center_blender": [
+      234,
+      500,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      234,
+      1.9500000000000002,
+      -500
+    ],
+    "firing_feet_gltf": [
+      234,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0500M",
+    "kind": "INFANTRY",
+    "range_m": 500,
+    "front_center_blender": [
+      250,
+      600,
+      1.1
+    ],
+    "front_center_gltf": [
+      250,
+      1.1,
+      -600
+    ],
+    "firing_feet_gltf": [
+      250,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0500M",
+    "kind": "LARGE_PLATE",
+    "range_m": 500,
+    "front_center_blender": [
+      262,
+      600,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      262,
+      1.9500000000000002,
+      -600
+    ],
+    "firing_feet_gltf": [
+      262,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_0750M",
+    "kind": "INFANTRY",
+    "range_m": 750,
+    "front_center_blender": [
+      278,
+      850,
+      1.1
+    ],
+    "front_center_gltf": [
+      278,
+      1.1,
+      -850
+    ],
+    "firing_feet_gltf": [
+      278,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_0750M",
+    "kind": "LARGE_PLATE",
+    "range_m": 750,
+    "front_center_blender": [
+      290,
+      850,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      290,
+      1.9500000000000002,
+      -850
+    ],
+    "firing_feet_gltf": [
+      290,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_1000M",
+    "kind": "INFANTRY",
+    "range_m": 1000,
+    "front_center_blender": [
+      306,
+      1100,
+      1.1
+    ],
+    "front_center_gltf": [
+      306,
+      1.1,
+      -1100
+    ],
+    "firing_feet_gltf": [
+      306,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_1000M",
+    "kind": "LARGE_PLATE",
+    "range_m": 1000,
+    "front_center_blender": [
+      318,
+      1100,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      318,
+      1.9500000000000002,
+      -1100
+    ],
+    "firing_feet_gltf": [
+      318,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_1250M",
+    "kind": "INFANTRY",
+    "range_m": 1250,
+    "front_center_blender": [
+      334,
+      1350,
+      1.1
+    ],
+    "front_center_gltf": [
+      334,
+      1.1,
+      -1350
+    ],
+    "firing_feet_gltf": [
+      334,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_1250M",
+    "kind": "LARGE_PLATE",
+    "range_m": 1250,
+    "front_center_blender": [
+      346,
+      1350,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      346,
+      1.9500000000000002,
+      -1350
+    ],
+    "firing_feet_gltf": [
+      346,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_1500M",
+    "kind": "INFANTRY",
+    "range_m": 1500,
+    "front_center_blender": [
+      362,
+      1600,
+      1.1
+    ],
+    "front_center_gltf": [
+      362,
+      1.1,
+      -1600
+    ],
+    "firing_feet_gltf": [
+      362,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_1500M",
+    "kind": "LARGE_PLATE",
+    "range_m": 1500,
+    "front_center_blender": [
+      374,
+      1600,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      374,
+      1.9500000000000002,
+      -1600
+    ],
+    "firing_feet_gltf": [
+      374,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  },
+  {
+    "id": "TARGET_INFANTRY_2000M",
+    "kind": "INFANTRY",
+    "range_m": 2000,
+    "front_center_blender": [
+      390,
+      2100,
+      1.1
+    ],
+    "front_center_gltf": [
+      390,
+      1.1,
+      -2100
+    ],
+    "firing_feet_gltf": [
+      390,
+      0.05,
+      -100
+    ],
+    "width_m": 0.8,
+    "height_m": 2
+  },
+  {
+    "id": "TARGET_LARGE_PLATE_2000M",
+    "kind": "LARGE_PLATE",
+    "range_m": 2000,
+    "front_center_blender": [
+      402,
+      2100,
+      1.9500000000000002
+    ],
+    "front_center_gltf": [
+      402,
+      1.9500000000000002,
+      -2100
+    ],
+    "firing_feet_gltf": [
+      402,
+      0.05,
+      -100
+    ],
+    "width_m": 6,
+    "height_m": 3.2
+  }
+]

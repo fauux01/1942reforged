@@ -1,0 +1,19 @@
+// 1942reforged.com: the 4x edition as Workers static assets (features/deploy-list).
+// `npm run build` writes the upload folder and aliases.json; `npm run deploy` publishes.
+{
+  "name": "reforged-1942",
+  "main": "worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "../out/deploy-4x/site",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "1942reforged.com", "custom_domain": true },
+    { "pattern": "www.1942reforged.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "observability": { "enabled": true }
+}

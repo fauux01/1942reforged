@@ -1,0 +1,1517 @@
+// The page's sound: the listener and its limiter, the level's ambience and
+// area sounds, the sound buffers, the vehicle audio rack every occupied hull
+// claims a voice in, the world's gunfire for anyone not at the player's own
+// shoulder, the soldiers' footsteps, grunts and the hit indicator, and the
+// mix (`updateAudio`). Lifted out of map.html (features/vehicle-instance-
+// refactor Part 2); `engine-audio.js`, `vehicle-audio.js`, `world-fire.js` and
+// `effect-audio.js` stay the voices.
+
+import * as THREE from './vendor/three.module.js';
+import { WEAPON_HEADROOM } from './engine-audio.js';
+import { configureDs3dPanner, standDs3dPanner } from './ds3d-pan.js';
+import { VehicleAudioRack } from './vehicle-audio.js';
+import { WorldFire } from './world-fire.js';
+import { installAudioContext, installKRatePanning } from './audio-krate.js';
+import { footstepMaterial } from './collision-materials.js';
+import { emitterAt, isBed, loudestEmitter } from './area-sound.js';
+import { environmentPlays, scriptVolume } from './environment-sound.js';
+import { entryInMode } from './game-modes.js';
+import { ScrapeVoices } from './obstacle.js';
+import { createCombatAudio } from './combat-audio.js';
+import { weaponKind } from './tracers.js';
+
+/** A place a panner can take: Web Audio throws on a position that is not all
+ *  numbers, and a one-shot at no position is better not played than a frame
+ *  that stops (a replayed man whose record is broken, a camera that is). */
+const placeable = p => Number.isFinite(p?.x) && Number.isFinite(p?.y) && Number.isFinite(p?.z);
+
+/** `sound.setVolume(v)`, skipped when the gain already heads there: three's
+ *  setter schedules a ramp on the audio thread every call (`setTargetAtTime`),
+ *  and the beds were set every frame, 2.5 % of a 64-bot frame on Anzio. */
+function holdVolume(sound, v) {
+  if (sound.__heldVolume !== undefined && Math.abs(sound.__heldVolume - v) < 1e-4) return;
+  sound.__heldVolume = v;
+  sound.setVolume(v);
+}
+
+/**
+ * Built once by the page, where this code used to sit. `page` hands in
+ * what it reads of the rest of the page, as getters (a binding the page
+ * reassigns is read live):
+ * `AUDIO_OFF`, `bust`, `camera`, `currentDir`,
+ * `currentRoot`, `deployTeamId`, `effectAudio`, `ensureHandFireBus`, `extras`, `fireStates`,
+ * `handFireBus`, `mannedGuns`, `MAPS_BASE`, `MODELS_BASE`, `occupancy`,
+ * `scene`, `soldier`, `soundMaster` (OPTIONS > SOUND's MASTER VOLUME and
+ * DISABLE ALL SOUNDS as one 0..1 gain, `sound-options.js`), `teamNation`, `vehicleGuns`,
+ * `view`, `weaponSoundsManifest`.
+ */
+export function createPageAudio(page) {
+  const pageAudio = {};
+
+  pageAudio.audioListener = null;
+  pageAudio.audioLoader = null;
+  pageAudio.ambientAudio = null;
+  pageAudio.activeAreaAudios = [];
+  const audioBufferCache = new Map();
+  // Bumped by disposeSounds; an async setupSounds captures the value after its
+  // own dispose and bails if a later dispose/setup has superseded it, so a
+  // rapid map switch can never leak a loop that dispose can't reach.
+  pageAudio.soundsGeneration = 0;
+
+  /** The master limiter, installed by `ensureListener` below. */
+  pageAudio.audioLimiter = null;
+
+  /**
+   * The one AudioListener every player on this page hangs off, with a limiter
+   * between it and the speakers.
+   *
+   * The limiter is why the buses can play the `.ssc` mix at the volumes it
+   * writes. Web Audio sums into the destination and clips flat there, so before
+   * this the engine and weapon buses each carried a fixed divisor to keep the
+   * worst case under full scale — and paid for it everywhere else: a Sherman
+   * idling, from inside, peaked at 0.089 against the BAR's 0.596 and the map's
+   * own wind at 0.0156, while the same tank's cannon still came out at 1.75 and
+   * clipped anyway. A single divisor cannot do both jobs; a limiter does the
+   * one job it was ever really for, and only when a sound actually asks for
+   * more than the output has.
+   *
+   * Set as a limiter rather than a compressor: `knee 0` and `ratio 20` make it
+   * flat below the threshold and a ceiling above it, so nothing under -1 dBFS
+   * is touched at all. The 3 ms attack catches a cannon's own transient; the
+   * 150 ms release is long enough not to pump the ambient bed between rounds of
+   * a machine gun and short enough to let go before the next shot.
+   */
+  function ensureListener() {
+    if (page.AUDIO_OFF) return null;
+    if (!pageAudio.audioListener) {
+      // Local mod: the listener and the positional sounds placed a block at
+      // a time, not a sample at a time (audio-krate.js, play test 4).
+      installKRatePanning(THREE);
+      // Local mod: room in the output buffer (audio-krate.js, play test 5).
+      installAudioContext(THREE);
+      pageAudio.audioListener = new THREE.AudioListener();
+      page.camera.add(pageAudio.audioListener);
+      pageAudio.audioLoader = new THREE.AudioLoader();
+      const ctx = pageAudio.audioListener.context;
+      try {
+        const limiter = ctx.createDynamicsCompressor();
+        limiter.threshold.value = -1;
+        limiter.knee.value = 0;
+        limiter.ratio.value = 20;
+        limiter.attack.value = 0.003;
+        limiter.release.value = 0.15;
+        // three parents the listener's gain straight onto the destination in
+        // its constructor; this re-routes that one edge and nothing else, so
+        // every player that asks for `getInput()` still finds the same node.
+        pageAudio.audioListener.gain.disconnect();
+        pageAudio.audioListener.gain.connect(limiter);
+        limiter.connect(ctx.destination);
+        pageAudio.audioLimiter = limiter;
+      } catch {
+        // A context with no compressor node is still a context: the graph keeps
+        // its direct edge and the mix simply clips the way it used to.
+        pageAudio.audioListener.gain.connect(ctx.destination);
+      }
+    }
+    return pageAudio.audioListener;
+  }
+
+  function ensureAudioContext() {
+    if (!ensureListener()) return;
+    // Autoplay policy: a context created before any click starts suspended and
+    // stays that way until a gesture resumes it. Every caller of this is a real
+    // user gesture; the catch is for the ones that are not.
+    if (pageAudio.audioListener.context && pageAudio.audioListener.context.state === 'suspended') {
+      pageAudio.audioListener.context.resume().catch(() => {});
+    }
+  }
+
+  /**
+   * Decoded wav, cached on the un-busted path.
+   *
+   * The cache key must not carry `bust()`: with it, the dev origin re-keyed and
+   * re-decoded the same wav on every call, and the sequential decode stagger
+   * started identical loops 50-200 ms apart — a permanent slapback echo. bust()
+   * stays on the fetch URL only. Ambient, area and engine sound all come through
+   * here so the one-decode-per-wav rule holds across all three.
+   */
+  async function soundBuffer(dir, relPath) {
+    if (page.AUDIO_OFF) return null;
+    const key = `${dir}/${relPath}`;
+    if (audioBufferCache.has(key)) return audioBufferCache.get(key);
+    ensureListener();
+    // The pending decode is what goes in the cache, not just the finished
+    // buffer. Two setups that overlap — the pilot box ticked, unticked and
+    // ticked again while the first load is still awaiting — otherwise both miss
+    // and fetch the same wav twice, which is the one-decode-per-wav rule the
+    // hall-echo postmortem left behind (features/bf1942-3d-models/map-sounds.md).
+    // A failed load drops out of the cache again so a later attempt can retry.
+    const t0 = performance.now();
+    pendingLoads.set(key, t0);
+    const pending = fetchAndDecode(key, `${page.MAPS_BASE}/${key}${page.bust()}`)
+      .catch(e => {
+        console.warn(`Could not load sound ${key}:`, e);
+        // Only this load's own entry: a forgotten one may already have been
+        // replaced by the retry's, which must stay the one decode of it.
+        if (audioBufferCache.get(key) === pending) audioBufferCache.delete(key);
+        return null;
+      })
+      .finally(() => { if (pendingLoads.get(key) === t0) pendingLoads.delete(key); });
+    audioBufferCache.set(key, pending);
+    return pending;
+  }
+
+  /**
+   * One sample, fetched and decoded on the listener's context. Not three's
+   * `AudioLoader`: its `FileLoader` shares one in-flight request between
+   * every ask for the same URL, and with no cache-bust (any origin but the
+   * dev one) a retry after a stalled request joined that same request and
+   * stalled with it. This one can be aborted (`forgetSound`).
+   */
+  const loadControllers = new Map();
+  async function fetchAndDecode(key, url) {
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    if (ctl) loadControllers.set(key, ctl);
+    try {
+      const reply = await fetch(url, ctl ? { signal: ctl.signal } : undefined);
+      if (!reply.ok) throw new Error(`HTTP ${reply.status} for ${url}`);
+      const bytes = await reply.arrayBuffer();
+      const ctx = ensureListener()?.context ?? THREE.AudioContext.getContext();
+      return await ctx.decodeAudioData(bytes);
+    } finally {
+      if (ctl && loadControllers.get(key) === ctl) loadControllers.delete(key);
+    }
+  }
+
+  /** Drop a load that is taking too long from the cache, so the next ask
+   *  starts a fresh request; the stalled one is aborted. */
+  function forgetSound(key) {
+    audioBufferCache.delete(key);
+    pendingLoads.delete(key);
+    const ctl = loadControllers.get(key);
+    loadControllers.delete(key);
+    try { ctl?.abort(); } catch { /* a nicety */ }
+  }
+
+  const pendingLoads = new Map();
+  /** Loads still in flight, oldest first: `[{ key, ms }]`. */
+  pageAudio.pendingSounds = () => [...pendingLoads]
+    .map(([key, t0]) => ({ key, ms: Math.round(performance.now() - t0) }));
+
+  /**
+   * Same cache, models tree: the hand-weapon fire samples live under
+   * `models/sounds/`, not in any map directory. The `models:` prefix keeps the
+   * key out of the `${dir}/${relPath}` namespace above — a map directory cannot
+   * contain a colon, so the two families can never collide in the cache.
+   */
+  async function modelSoundBuffer(relPath) {
+    if (page.AUDIO_OFF) return null;
+    const key = `models:${relPath}`;
+    if (audioBufferCache.has(key)) return audioBufferCache.get(key);
+    ensureListener();
+    // The pending decode, for the reason soundBuffer gives above.
+    // Local mod: vanilla's file on a mod's level (`hand-fire-sound.js`
+    // `withVanillaWeapons`).
+    const vanilla = relPath.indexOf('@vanilla/');
+    const url = vanilla >= 0
+      ? `models/${relPath.slice(0, vanilla)}${relPath.slice(vanilla + '@vanilla/'.length)}`
+      : `${page.MODELS_BASE}/${relPath}`;
+    const pending = fetchAndDecode(key, `${url}${page.bust()}`)
+      .catch(e => {
+        console.warn(`Could not load sound ${key}:`, e);
+        // Only this load's own entry: a forgotten one may already have been
+        // replaced by the retry's, which must stay the one decode of it.
+        if (audioBufferCache.get(key) === pending) audioBufferCache.delete(key);
+        return null;
+      });
+    audioBufferCache.set(key, pending);
+    return pending;
+  }
+
+  function disposeSounds() {
+    pageAudio.soundsGeneration++;
+    disposeEngineAudio();
+    // Bots' gunfire goes with the level too, but not with a single wreck:
+    // `killOccupantInWreck` cuts only its own hull (`cutVehicleAudio`), and a
+    // bot's rifle must outlive the player's own hull.
+    pageAudio.worldFire?.dispose();
+    pageAudio.worldFire = null;
+    // Every pooled effect voice, armed latch and looping wreck fire, gone —
+    // called from both of `show()`'s own teardown points (directly, and again
+    // through `setupSounds`), so a level change is the one place the whole
+    // pool is guaranteed to hit zero committed voices, whatever handle chain
+    // did or did not run for the level being left. `silence()` keeps the pool
+    // itself — its scripts, its decoded buffers — so the next level's impacts
+    // do not re-decode anything.
+    page.effectAudio.silence();
+    if (pageAudio.ambientAudio) {
+      try {
+        if (pageAudio.ambientAudio.isPlaying) pageAudio.ambientAudio.stop();
+        pageAudio.ambientAudio.disconnect();
+      } catch (_) {}
+      pageAudio.ambientAudio = null;
+    }
+    for (const item of pageAudio.activeAreaAudios) {
+      try {
+        if (item.sound.isPlaying) item.sound.stop();
+        item.sound.disconnect();
+        if (item.anchor) page.scene.remove(item.anchor);
+      } catch (_) {}
+    }
+    pageAudio.activeAreaAudios = [];
+    pageAudio.scrape = null;
+  }
+
+  // --- barbed wire's scrape ------------------------------------------------
+  //
+  // `e_Barbwire.ssc`, the one-shot a wire's `e_Barbwire` child plays when the
+  // wire is messaged: by a soldier's or a vehicle's contact
+  // (`BFSoldier::handleCollision` 0x0827d3b0, `PlayerControlObject::
+  // handleCollision` 0x08318b00; `obstacle.js`). The level ships it as a
+  // one-point, non-looping static script per wire (`<template>_static`),
+  // which `setupSounds` keeps out of the bed pool and hands to this instead.
+  // `randomPlay 1` picks one of its samples each play; `randomStartPitch`
+  // jitters the rate; volume, `minDistance` and the 3..4 m `Volume <-
+  // Distance` ramp are `area-sound.js`'s `emitterAt`, the same law the beds
+  // use. One voice per wire at a time (`ScrapeVoices`, INFERRED; the .ssc rule).
+  pageAudio.scrape = null;
+  /** Wires matched to their script, by obstacle id: area or null. */
+  const scrapeAreaOf = new Map();
+  /** A one-shot static script whose point is within this of the wire's
+   *  origin is that wire's (the extractor puts it there, plus the sample's
+   *  own `relativePosition` height, which barbed wire does not set). */
+  const SCRAPE_MATCH = 0.5;
+
+  function scrapeAreaFor(ev) {
+    const scrape = pageAudio.scrape;
+    if (!scrape) return null;
+    if (scrapeAreaOf.has(ev.id)) return scrapeAreaOf.get(ev.id);
+    const o = ev.origin ?? [ev.x, ev.y, ev.z];
+    let best = null;
+    let bestD = SCRAPE_MATCH * SCRAPE_MATCH;
+    for (const area of scrape.areas) {
+      const [x, y, z] = area.points[0];
+      const d = (x - o[0]) ** 2 + (y - o[1]) ** 2 + (z - o[2]) ** 2;
+      if (d <= bestD) { bestD = d; best = area; }
+    }
+    scrapeAreaOf.set(ev.id, best);
+    return best;
+  }
+
+  /**
+   * One message to a wire (a `report.obstacles` entry of the world's step):
+   * start its scrape unless its last one is still sounding. Returns whether
+   * a voice started, for the test hook.
+   */
+  function playObstacleScrape(ev) {
+    const scrape = pageAudio.scrape;
+    if (!scrape || !ev || page.AUDIO_OFF || !pageAudio.audioListener) return false;
+    const ctx = pageAudio.audioListener.context;
+    const area = scrapeAreaFor(ev);
+    if (!area) return false;
+    const files = Array.isArray(area.randomPlay) && area.randomPlay.length
+      ? area.randomPlay : [area.file];
+    const file = files[Math.floor(Math.random() * files.length)];
+    const buffer = scrape.buffers.get(file);
+    if (!buffer) return false;
+    const [up = 0, down = 0] = area.randomStartPitch || [];
+    const rate = 1 + (Math.random() * (up + down) - down);
+    const now = ctx.currentTime;
+    if (!scrape.voices.touch(ev.id, now, buffer.duration / rate)) return false;
+    scrape.started++;
+    if (ctx.state !== 'running' || masterVolume() <= 0) return true;
+    const e = pageAudio.audioListener.matrixWorld?.elements;
+    const ear = e ? { x: e[12], y: e[13], z: e[14] } : { x: 0, y: 0, z: 0 };
+    const at = emitterAt(area, ear);
+    if (!at || !(at.gain > 0) || !placeable(at)) return true;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const gain = ctx.createGain();
+    gain.gain.value = at.gain * masterVolume();
+    const panner = ctx.createPanner();
+    // `emitterAt` owns the distance law, as it does for the beds.
+    panner.distanceModel = 'linear';
+    panner.rolloffFactor = 0;
+    standDs3dPanner(panner, e, at.x, at.y, at.z);
+    source.connect(gain);
+    gain.connect(panner);
+    panner.connect(pageAudio.audioListener.getInput());
+    source.onended = () => {
+      try { source.disconnect(); gain.disconnect(); panner.disconnect(); } catch (_) {}
+    };
+    try { source.start(); } catch (_) {}
+    return true;
+  }
+
+  // A depot's give sound, once `setupSounds` has pulled it out of the ambience:
+  // the decoded sample and the context time its last play runs until.
+  pageAudio.supplyGive = null;
+  const _depotPos = new THREE.Vector3();
+
+  /** Where this level's SupplyDepot nodes stand, for telling a depot's give
+   *  sound from real building ambience. One walk per level load. */
+  function supplyDepotPositions() {
+    const out = [];
+    page.currentRoot?.traverse(obj => {
+      if (obj.userData?.templateKind !== 'SupplyDepot') return;
+      obj.getWorldPosition(_depotPos);
+      out.push({ x: _depotPos.x, z: _depotPos.z });
+    });
+    return out;
+  }
+
+  /** The refill report: one pass of the sample per give that gave something,
+   *  never stacked on a pass still sounding. */
+  function playSupplyGive() {
+    if (!pageAudio.supplyGive || !pageAudio.audioListener || masterVolume() <= 0) return;
+    const ctx = pageAudio.audioListener.context;
+    if (ctx.state !== 'running' || ctx.currentTime < pageAudio.supplyGive.until) return;
+    const source = ctx.createBufferSource();
+    source.buffer = pageAudio.supplyGive.buffer;
+    source.connect(page.ensureHandFireBus(ctx));
+    source.onended = () => { try { source.disconnect(); } catch (_) {} };
+    try { source.start(); } catch (_) { return; }
+    pageAudio.supplyGive.until = ctx.currentTime + pageAudio.supplyGive.buffer.duration;
+  }
+
+  // Local mod: the click of a trigger pulled on an empty gun. The game has no
+  // dry-fire sound; this is the shortest metal click of its own weapon sounds,
+  // from the Walther's reload set (`rl5walt.wav`).
+  let dryClick = null;
+  function primeDryClick() {
+    if (!dryClick) {
+      dryClick = soundBuffer(page.currentDir, '../_shared/sounds/rl5walt.mp3').catch(() => null);
+      dryClick.then(buffer => { if (!buffer) dryClick = null; });
+    }
+    return dryClick;
+  }
+  /** One click, for one press of the trigger on a dry magazine. */
+  async function playDryClick() {
+    if (!pageAudio.audioListener || masterVolume() <= 0) return;
+    const buffer = await primeDryClick();
+    const ctx = pageAudio.audioListener.context;
+    if (!buffer || ctx.state !== 'running') return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(page.ensureHandFireBus(ctx));
+    source.onended = () => { try { source.disconnect(); } catch (_) {} };
+    try { source.start(); } catch (_) {}
+  }
+
+  // Local mod: the spawn screen's sounds, the patches of the game's own
+  // `menu/MenuSound.ssc`: `MouseOver` and `Ok` are menuback.wav, `SelectKit`
+  // menuapply.wav.
+  const MENU_SOUND = { hover: 'menuback', ok: 'menuback', kit: 'menuapply' };
+  const menuBuffers = {};
+  function menuBuffer(file) {
+    if (!menuBuffers[file]) {
+      menuBuffers[file] = soundBuffer(page.currentDir, `../_shared/sounds/${file}.mp3`).catch(() => null);
+      menuBuffers[file].then(buffer => { if (!buffer) delete menuBuffers[file]; });
+    }
+    return menuBuffers[file];
+  }
+  function primeMenuSounds() {
+    for (const file of Object.values(MENU_SOUND)) menuBuffer(file);
+    for (const layer of SELECT_ITEM) menuBuffer(layer.file);
+  }
+
+  // Local mod: the same script's `selectItem` patch, played when an item of
+  // the kit is raised (`hand-weapon.js` `enableItem`): the click of
+  // menuchange.wav, then cloth (SoFa) and webbing (SoMewa) a beat later. Each
+  // delayed sample is a `Volume <- Time` ramp that holds it silent to its
+  // time (`param t t 0 1`), so it is a delay; `randomStartPitch 0.03 / 0`
+  // raises the pitch by up to 3 %. That the HUD's item change is what
+  // triggers this patch is read from its name and contents, not traced in the
+  // binary.
+  const SELECT_ITEM = [
+    { file: 'menuchange' },
+    { file: 'SoFa1', volume: 0.6, delay: 0.2, pitch: 0.03 },
+    { file: 'SoMeWa1', delay: 0.23, pitch: 0.03 },
+    { file: 'SoMeWa3', delay: 0.36, pitch: 0.03 },
+    { file: 'SoFa3', volume: 0.3, delay: 0.5, pitch: 0.03 },
+  ];
+  /** The `selectItem` patch, at the master volume (the script's Menu
+   *  group, non-positional). */
+  async function playSelectItem() {
+    const volume = masterVolume();
+    if (page.AUDIO_OFF || volume <= 0) return;
+    ensureAudioContext();
+    const buffers = await Promise.all(SELECT_ITEM.map(layer => menuBuffer(layer.file)));
+    const ctx = pageAudio.audioListener?.context;
+    if (ctx?.state !== 'running') return;
+    const now = ctx.currentTime;
+    SELECT_ITEM.forEach((layer, i) => {
+      if (!buffers[i]) return;
+      const source = ctx.createBufferSource();
+      const gain = ctx.createGain();
+      gain.gain.value = volume * (layer.volume ?? 1);
+      source.buffer = buffers[i];
+      source.playbackRate.value = 1 + Math.random() * (layer.pitch ?? 0);
+      source.connect(gain).connect(pageAudio.audioListener.getInput());
+      source.onended = () => { try { source.disconnect(); gain.disconnect(); } catch (_) {} };
+      try { source.start(now + (layer.delay ?? 0)); } catch (_) {}
+    });
+  }
+  /** Local mod (features/lan-multiplayer): another player's change of
+   *  weapon, the same `selectItem` patch, heard from him (the owner,
+   *  2026-11-17: "I wanna hear all their noises"). */
+  async function playWorldSelectItem(position) {
+    if (page.AUDIO_OFF || masterVolume() <= 0 || !position) return;
+    ensureAudioContext();
+    const buffers = await Promise.all(SELECT_ITEM.map(layer => menuBuffer(layer.file)));
+    SELECT_ITEM.forEach((layer, i) => {
+      playSoldierOneShot(buffers[i], layer.volume ?? 1, layer.pitch ?? 0.03, layer.delay ?? 0,
+        position, false, { reach: 30, refDistance: 2, rolloff: 1.4 });
+    });
+  }
+
+  /** Local mod (vehicle-horn.js): a jeep's horn, the `.ssc`'s one sample
+   *  (`_shared/sounds/<file>.mp3`) at the hull, heard to about 50 m as its
+   *  patch says (`minDistance 30`, the distance ramp 10 -> 50 m). */
+  async function playWorldHorn(file, position) {
+    if (page.AUDIO_OFF || masterVolume() <= 0 || !position) return;
+    ensureAudioContext();
+    const buffer = await menuBuffer(file);
+    playSoldierOneShot(buffer, 0.9, 0, 0, position, false, { reach: 220, refDistance: 14, rolloff: 1 });
+  }
+
+  // Local mod: a soft thud when the player's own round hits a soldier (the
+  // owner, 2026-11-13: "a small hit sound when you hit a soldier with a
+  // bullet, not armour, just soft targets, like many modern games"). Retail
+  // has no such sound; the game's own patches are all positional, so it is
+  // made here: a low thump that drops in pitch and a short muffled tick of
+  // band-passed noise, about 70 ms in all, at most once per `gap` s.
+  const SOFT_HIT = { on: true, volume: 0.45, gap: 0.05 };
+  let softHitNoise = null;
+  let softHitLast = -1;
+  function playSoftHit() {
+    if (!SOFT_HIT.on || page.AUDIO_OFF) return;
+    const volume = masterVolume() * SOFT_HIT.volume;
+    if (volume <= 0) return;
+    ensureAudioContext();
+    const ctx = pageAudio.audioListener?.context;
+    if (ctx?.state !== 'running') return;
+    const now = ctx.currentTime;
+    if (now - softHitLast < SOFT_HIT.gap) return;
+    softHitLast = now;
+    if (!softHitNoise) {
+      const n = Math.round(ctx.sampleRate * 0.08);
+      softHitNoise = ctx.createBuffer(1, n, ctx.sampleRate);
+      const data = softHitNoise.getChannelData(0);
+      for (let i = 0; i < n; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const out = ctx.createGain();
+    out.gain.value = volume;
+    out.connect(pageAudio.audioListener.getInput());
+    const pitch = 1 + (Math.random() - 0.5) * 0.12;
+    // The thump.
+    const tone = ctx.createOscillator();
+    const toneGain = ctx.createGain();
+    tone.type = 'sine';
+    tone.frequency.setValueAtTime(210 * pitch, now);
+    tone.frequency.exponentialRampToValueAtTime(85 * pitch, now + 0.07);
+    toneGain.gain.setValueAtTime(0.0001, now);
+    toneGain.gain.exponentialRampToValueAtTime(0.9, now + 0.004);
+    toneGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    tone.connect(toneGain).connect(out);
+    // The tick.
+    const noise = ctx.createBufferSource();
+    const band = ctx.createBiquadFilter();
+    const noiseGain = ctx.createGain();
+    noise.buffer = softHitNoise;
+    band.type = 'bandpass';
+    band.frequency.value = 1700 * pitch;
+    band.Q.value = 1.4;
+    noiseGain.gain.setValueAtTime(0.0001, now);
+    noiseGain.gain.exponentialRampToValueAtTime(0.55, now + 0.002);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.035);
+    noise.connect(band).connect(noiseGain).connect(out);
+    tone.start(now); tone.stop(now + 0.09);
+    noise.start(now); noise.stop(now + 0.08);
+    tone.onended = () => { try { out.disconnect(); } catch (_) {} };
+  }
+  /** One of the screen's sounds, at the master volume. */
+  async function playMenuSound(kind) {
+    const volume = masterVolume();
+    if (!MENU_SOUND[kind] || volume <= 0) return;
+    ensureAudioContext();
+    const buffer = await menuBuffer(MENU_SOUND[kind]);
+    const ctx = pageAudio.audioListener?.context;
+    if (!buffer || ctx?.state !== 'running') return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    gain.gain.value = volume;
+    source.buffer = buffer;
+    source.connect(gain).connect(pageAudio.audioListener.getInput());
+    source.onended = () => { try { source.disconnect(); gain.disconnect(); } catch (_) {} };
+    try { source.start(); } catch (_) {}
+  }
+
+  /**
+   * `SoldierRefillAmmo.ssc`: a soldier's own refill, which his client plays
+   * when a depot resupplies him (`BFSoldier::triggerRefillAmmoSound`, lnxded
+   * 0x0827ebc0, told by SpecialGameEvent 0), played for a replayed player at
+   * `position` (replay.js). The script's HIGH patch: `Ammorefill.wav` with a
+   * 5 % pitch jitter, full to 10 m and gone at 15 m (`Volume <- Distance`
+   * ramp 10..15). The wave is the one the levels' depots ship, so a level
+   * whose own depot gave it this page already holds it (`supplyGive`), and
+   * any other finds it in its tree's shared sounds.
+   */
+  async function playRefillSound(position) {
+    if (page.AUDIO_OFF || !placeable(position) || masterVolume() <= 0) return;
+    ensureListener();
+    const buffer = pageAudio.supplyGive?.buffer
+      ?? await soundBuffer(page.currentDir, '../_shared/sounds/Ammorefill.mp3');
+    const ctx = pageAudio.audioListener?.context;
+    if (!buffer || !ctx || ctx.state !== 'running') return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 1 + (Math.random() * 2 - 1) * 0.05;
+    const gain = ctx.createGain();
+    gain.gain.value = masterVolume() * WEAPON_HEADROOM;
+    const panner = ctx.createPanner();
+    panner.distanceModel = 'linear';
+    panner.refDistance = 10;
+    panner.maxDistance = 15;
+    panner.rolloffFactor = 1;
+    standDs3dPanner(panner, pageAudio.audioListener.matrixWorld?.elements,
+                    position.x, position.y, position.z);
+    source.connect(gain);
+    gain.connect(panner);
+    panner.connect(pageAudio.audioListener.getInput());
+    source.onended = () => {
+      try { source.disconnect(); gain.disconnect(); panner.disconnect(); } catch (_) {}
+    };
+    try { source.start(); } catch (_) {}
+  }
+
+  async function setupSounds(report, dir) {
+    disposeSounds();
+    const gen = pageAudio.soundsGeneration;
+    const cfg = report.sounds;
+    if (!cfg || page.AUDIO_OFF) return;
+
+    ensureListener();
+    const getBuffer = (relPath) => soundBuffer(dir, relPath);
+
+    // Ambient atmospheric sound
+    if (cfg.ambient && cfg.ambient.file) {
+      const buf = await getBuffer(cfg.ambient.file);
+      if (gen !== pageAudio.soundsGeneration) return;
+      if (buf) {
+        pageAudio.ambientAudio = new THREE.Audio(pageAudio.audioListener);
+        pageAudio.ambientAudio.setBuffer(buf);
+        pageAudio.ambientAudio.setLoop(true);
+        const master = masterVolume();
+        // The script's volume as the engine plays it: 0..1 (SND-27). FH writes
+        // 80 on Road to Ramelle's bed, which read literally was +38 dB into
+        // the limiter, and everything else on the page went down under it.
+        holdVolume(pageAudio.ambientAudio,
+          scriptVolume(cfg.ambient.volume) * master * pageAudio.bedGate);
+        try { pageAudio.ambientAudio.play(); } catch (_) {}
+      }
+    }
+
+    // Shorelines and positional area sounds. One looping voice per unique wave
+    // file: several areas sharing Water_waves.wav used to get one loop each, and
+    // two loops of the same sample audible at once through separate panners
+    // reads as a hall echo, not louder surf. updateAudio moves the single
+    // anchor to whichever emitter in the group is loudest (`area-sound.js`).
+    // One-shot scripts on statics (barbed wire's scrape) are events, not beds,
+    // and stay out of the pool.
+    // Flags join the area pool as one-point emitters. They group by file like
+    // everything else, so every flag on the map shares a single looping voice
+    // anchored at whichever one is nearest — which is the same reason the
+    // shorelines do it, and the reason five flags do not phase against each
+    // other. `flag.ssc` supplies the near/far ramp the group already honours.
+    // An emitter on a static this mode does not place (its `modes` leaves the
+    // mode out) went with the node in `pruneToMode`, so its sound goes too.
+    const areaList = (cfg.areas || []).filter(area => entryInMode(area, report.gameplayMode));
+    const flags = cfg.flags;
+    if (flags && flags.file && flags.positions?.length) {
+      for (const point of flags.positions) {
+        areaList.push({
+          name: 'flag',
+          file: flags.file,
+          points: [point],
+          kind: 'point',
+          loop: true,
+          volume: flags.volume ?? 1.0,
+          minDistance: flags.minDistance,
+          distanceVolume: flags.distanceVolume,
+          nearDistance: flags.nearDistance ?? flags.minDistance ?? 4.0,
+          farDistance: flags.farDistance ?? 15.0,
+        });
+      }
+    }
+
+    // A SupplyDepot's sound script is its *give* sound — `Ammorefill.wav`, heard
+    // while the depot is actually handing over ammunition — and every scene.json
+    // extracted before the extractor learnt that ships it as building ambience:
+    // one for-ever loop beside each of vanilla's 621 ammo boxes and airfield
+    // depots. Those areas are taken out of the pool here, so published trees are
+    // right without a re-extract, and their sample becomes `supplyGive`, played
+    // from the depot's own give (`supplyTarget.refillAmmo`).
+    pageAudio.supplyGive = null;
+    const depotAt = supplyDepotPositions();
+    const isDepotGive = area => {
+      if (!/_static$/i.test(area.name || '') || area.points?.length !== 1) return false;
+      if (!depotAt.length) return /ammorefill/i.test(area.file || '');
+      const [x, , z] = area.points[0];
+      return depotAt.some(d => (d.x - x) ** 2 + (d.z - z) ** 2 < 36);
+    };
+    let giveFile = null;
+    for (let i = areaList.length - 1; i >= 0; i--) {
+      if (!isDepotGive(areaList[i])) continue;
+      giveFile = giveFile || areaList[i].file;
+      areaList.splice(i, 1);
+    }
+    if (giveFile) {
+      const buffer = await getBuffer(giveFile);
+      if (gen !== pageAudio.soundsGeneration) return;
+      if (buffer) pageAudio.supplyGive = { buffer, until: 0 };
+    }
+
+    // The one-shot static scripts (barbed wire's scrape): events, played by
+    // `playObstacleScrape` when the wire is messaged.
+    scrapeAreaOf.clear();
+    const scrapeAreas = areaList.filter(a => a.file && !isBed(a) && a.points?.length === 1);
+    if (scrapeAreas.length) {
+      const buffers = new Map();
+      const files = new Set();
+      for (const a of scrapeAreas) {
+        files.add(a.file);
+        for (const f of a.randomPlay || []) files.add(f);
+      }
+      for (const f of files) {
+        const buf = await getBuffer(f);
+        if (gen !== pageAudio.soundsGeneration) return;
+        if (buf) buffers.set(f, buf);
+      }
+      pageAudio.scrape = { areas: scrapeAreas, buffers, voices: new ScrapeVoices(), started: 0 };
+    }
+
+    if (areaList.length > 0) {
+      const groups = new Map();
+      for (const area of areaList) {
+        if (!area.file || !area.points || area.points.length === 0 || !isBed(area)) continue;
+        const key = area.file.toLowerCase();
+        if (!groups.has(key)) groups.set(key, { file: area.file, areas: [] });
+        groups.get(key).areas.push(area);
+      }
+
+      for (const group of groups.values()) {
+        const buf = await getBuffer(group.file);
+        if (gen !== pageAudio.soundsGeneration) return;
+        if (!buf) continue;
+
+        const first = group.areas[0];
+        const anchor = new THREE.Object3D();
+        anchor.position.set(first.points[0][0], first.points[0][1], first.points[0][2]);
+        page.scene.add(anchor);
+
+        const sound = new THREE.PositionalAudio(pageAudio.audioListener);
+        sound.setBuffer(buf);
+        sound.setLoop(true);
+        // updateAudio owns distance volume exclusively -- DirectSound's
+        // minDistance / d and the script's ramp, both from `area-sound.js` --
+        // so the panner's own inverse-distance curve is off (rolloff 0) and
+        // the two attenuations never multiply. The panner is kept for
+        // direction, as DirectSound's amplitude pan (`ds3d-pan.js`); it
+        // stands at the emitter itself, on Web Audio's equal-power curve,
+        // which is a few dB wider than DirectSound's at a wide angle.
+        sound.setRolloffFactor(0);
+        configureDs3dPanner(sound.panner);
+        anchor.add(sound);
+
+        pageAudio.activeAreaAudios.push({ anchor, sound, areas: group.areas });
+        try { sound.play(); } catch (_) {}
+      }
+    }
+    updateAudio();
+  }
+  /** The rack. Built once at first use; `disposeSounds` disposes it on a level
+   *  change and the next claim rebuilds. */
+  pageAudio.vehicleAudio = null;
+
+  /**
+   * Every vehicle's engine and gun patches for this tree
+   * (`_shared/vehicle-sounds.json`, extract_vehicle_sounds.py), as a level
+   * report (`{ sounds: { vehicles } }`) whose sample paths are a level's own
+   * (`../_shared/sounds/...`): what the rack falls back to for a template the
+   * level's `scene.json` does not place. A round replay's server can spawn any
+   * (MoonGamers' Midway: Elco80 and Type38 PT boats and their rafts,
+   * Kubelwagens, Stationary MG42s, a B17), and each was silent. Fetched once
+   * per tree, on first need; null where the tree has no table.
+   */
+  const sharedVehicleSoundsByUrl = new Map();
+  function sharedVehicleSounds() {
+    const url = `${page.MAPS_BASE}/_shared/vehicle-sounds.json`;
+    if (!sharedVehicleSoundsByUrl.has(url)) {
+      // A request that never answers is given up after 30 s and, like any
+      // other failed request (not a 404, which is an answer), forgotten so
+      // the next build asks again (features/vehicle-sound-coverage
+      // 2026-10-28).
+      const signal = globalThis.AbortSignal?.timeout?.(30000);
+      sharedVehicleSoundsByUrl.set(url, fetch(`${url}${page.bust()}`, signal ? { signal } : undefined)
+        .then(r => (r.ok ? r.json() : null))
+        .then(doc => (Array.isArray(doc?.vehicles) ? { sounds: { vehicles: doc.vehicles } } : null))
+        .catch(e => {
+          console.warn('Could not load the shared vehicle sound table:', e);
+          sharedVehicleSoundsByUrl.delete(url);
+          return null;
+        }));
+    }
+    return sharedVehicleSoundsByUrl.get(url);
+  }
+
+  function ensureVehicleAudio() {
+    if (pageAudio.vehicleAudio && !pageAudio.vehicleAudio.disposed) return pageAudio.vehicleAudio;
+    pageAudio.vehicleAudio = new VehicleAudioRack({
+      listener: () => ensureListener(),
+      getBuffer: (dir, relPath) => soundBuffer(dir, relPath),
+      // A sample the rack's build deadline gave up on: the next build asks
+      // the server again rather than awaiting the same stalled load.
+      forget: (dir, relPath) => forgetSound(`${dir}/${relPath}`),
+      report: () => page.extras ?? null,
+      shared: () => sharedVehicleSounds(),
+      dir: () => page.currentDir,
+      master: () => masterVolume(),
+      // A seated gun's magazine change, off its `FireState` (SND-17).
+      reloadOf: node => page.fireStates?.get(node)?.reloadRemaining ?? 0,
+    });
+    // Local mod (combat-audio.js): a hull's guns hand their far field over.
+    pageAudio.vehicleAudio.weaponWeight = node => {
+      node.updateWorldMatrix?.(true, false);
+      const e = node.matrixWorld?.elements;
+      return e ? (distantFire()?.patchWeight({ x: e[12], y: e[13], z: e[14] }, 'vehicle') ?? 1) : 1;
+    };
+    return pageAudio.vehicleAudio;
+  }
+
+  /** A seat came aboard a hull (the player's mount, or a bot's). */
+  function claimVehicleAudio(seatKey, node, drive, groups) {
+    if (page.AUDIO_OFF || !node) return;
+    ensureAudioContext();
+    const rack = ensureVehicleAudio();
+    rack.claim({
+      seatKey,
+      node,
+      template: node.userData?.control || node.name,
+      drive: drive ?? null,
+      groups: groups ?? [],
+    });
+  }
+
+  /** A seat left. The hull keeps sounding while anyone remains aboard. */
+  function releaseVehicleAudio(seatKey, node) {
+    pageAudio.vehicleAudio?.releaseClaim(seatKey, node);
+  }
+
+  function disposeEngineAudio() {
+    pageAudio.vehicleAudio?.dispose();
+    pageAudio.vehicleAudio = null;
+  }
+
+  /** One destroyed hull's engine and guns, silent now; every other hull on
+   *  the rack -- the bots' -- keeps its claims. */
+  function cutVehicleAudio(node) {
+    pageAudio.vehicleAudio?.cut(node);
+  }
+
+  /**
+   * Gunfire from anyone who is not the player's own first-person ear.
+   *
+   * `playHandFire` stays the shooter's path (one muzzle pick, 2D, at the
+   * shoulder). A bot across the field needs the whole fire patch — the near and
+   * far layers hand over on `Volume <- Distance` — spatialised at the shooter,
+   * which is what `world-fire.js` plays out of the `layers` the weapon
+   * extractor now ships beside the first-person pick. Built lazily off the same
+   * `weapons.json` the hand path already fetches.
+   */
+  pageAudio.worldFire = null;
+
+  async function ensureWorldFire() {
+    if (pageAudio.worldFire && !pageAudio.worldFire.disposed) return pageAudio.worldFire;
+    if (page.AUDIO_OFF) return null;
+    const manifest = await page.weaponSoundsManifest();
+    if (!manifest) return null;
+    if (pageAudio.worldFire && !pageAudio.worldFire.disposed) return pageAudio.worldFire;
+    ensureAudioContext();
+    pageAudio.worldFire = new WorldFire({
+      listener: () => ensureListener(),
+      getBuffer: (relPath) => modelSoundBuffer(relPath.startsWith('sounds/')
+        ? relPath : `sounds/${relPath}`),
+      manifest,
+      master: () => masterVolume(),
+      // Local mod: the air and the walls (audio-environment.js), and the
+      // near field's share of a round (combat-audio.js takes it over far off).
+      shade: position => {
+        const shaded = page.audioShade?.(position) ?? null;
+        const weight = distantFire()?.patchWeight(position, 'gun') ?? 1;
+        return { cutoff: shaded?.cutoff ?? 20000, gain: (shaded?.gain ?? 1) * weight };
+      },
+    });
+    return pageAudio.worldFire;
+  }
+
+  // Local mod: gunfire and blasts by distance, made from their near sounds
+  // (combat-audio.js; it replaced distant-fire.js's far recordings). Still
+  // reached as `distantFire()` by every caller that played the far layer.
+  let distant = null;
+  const weaponSamples = new Map();
+  function weaponSample(name) {
+    const key = String(name).toLowerCase();
+    if (!weaponSamples.has(key)) {
+      weaponSamples.set(key, Promise.resolve(page.weaponSoundsManifest?.()).then(manifest => {
+        const weapons = manifest?.weapons ?? {};
+        const entry = weapons[name] ?? Object.entries(weapons).find(([k]) => k.toLowerCase() === key)?.[1];
+        if (!entry?.file) return null;
+        return modelSoundBuffer(`sounds/${entry.file}`).then(buffer => (buffer ? { buffer, loop: !!entry.loop } : null));
+      }).catch(() => null));
+    }
+    return weaponSamples.get(key);
+  }
+  function distantFire() {
+    if (page.AUDIO_OFF) return null;
+    distant ??= createCombatAudio({
+      farNodes: () => pageAudio.farNodes?.() ?? null,
+      listener: () => pageAudio.audioListener,
+      buffer: rel => soundBuffer(page.currentDir, rel),
+      weaponSample,
+      master: () => masterVolume(),
+      envState: () => pageAudio.envState?.() ?? null,
+      collider: () => pageAudio.collider?.() ?? null,
+      levelName: () => page.currentDir,
+    });
+    return distant;
+  }
+
+  /** Local mod: a soldier's shout, from him (bot-shouts.js). */
+  function playShout(nation, line, position) {
+    if (page.AUDIO_OFF || !nation) return;
+    soundBuffer(page.currentDir, `../_shared/voices/${nation}/${line}.mp3`)
+      .then(buffer => playSoldierOneShot(buffer, 0.95, 0.02, 0, position, false, { reach: 170, refDistance: 7, rolloff: 1 }))
+      .catch(() => {});
+  }
+
+  /** One round from a bot's hand weapon, at the bot. Fire-and-forget.
+   *  `owner` stands for the shooter (the bot, a replayed soldier): his rounds
+   *  share one patch and so one clock (`world-fire.js`, ledger SND-33). */
+  function playWorldShot(weaponName, x, y, z, owner = null) {
+    // Local mod (ACCESSIBILITY > Sound direction markers): marked whether or
+    // not it can be heard (that is the point).
+    if (weaponName) page.onWorldShot?.({ x, y, z });
+    if (!weaponName || page.AUDIO_OFF) return;
+    // Local mod (combat-audio.js): the round by distance, from its near
+    // sound; the weapon's own patch only where it still has a share.
+    const combat = distantFire();
+    combat?.shot(weaponName, weaponKind(weaponName), x, y, z, owner);
+    if ((combat?.patchWeight({ x, y, z }, 'gun') ?? 1) < 0.02) return;
+    ensureWorldFire().then(fire => {
+      fire?.play(weaponName, { x, y, z }, owner);
+    });
+  }
+
+  /**
+   * Decode `weaponName`'s samples ahead of its first round. `WorldFire.play`
+   * drops a round whose weapon has no slot yet (a bot's first shot of a fight
+   * is one of many); the player's own stab is one press, so `hand-weapon.js`
+   * primes its report as the weapon is raised. A property of `playWorldShot`
+   * so every surface that already carries the one carries the other.
+   */
+  playWorldShot.prime = weaponName => {
+    if (!weaponName || page.AUDIO_OFF) return Promise.resolve(null);
+    return ensureWorldFire().then(fire => fire?.primeWeapon(weaponName) ?? null, () => null);
+  };
+
+  /** A bot's magazine change, at the bot: the weapon's Reload slot (SND-17). */
+  function playWorldReload(weaponName, x, y, z, owner = null) {
+    if (!weaponName || page.AUDIO_OFF) return;
+    ensureWorldFire().then(fire => {
+      fire?.playReload(weaponName, { x, y, z }, owner);
+    });
+  }
+
+  /** A bot's clip leaving his rifle, at the bot: the weapon's eject slot
+   *  (`FireArms::EjectClip`, ledger FA-7, SND-35). */
+  function playWorldEject(weaponName, x, y, z, owner = null) {
+    if (!weaponName || page.AUDIO_OFF) return;
+    ensureWorldFire().then(fire => {
+      fire?.playEject(weaponName, { x, y, z }, owner);
+    });
+  }
+
+  // The `Default` volume group every voice of the game sits in (SND-28):
+  // OPTIONS > SOUND's MASTER VOLUME, 0 with DISABLE ALL SOUNDS.
+  function masterVolume() {
+    return page.soundMaster();
+  }
+
+  // The wind bed sounds while the player is on foot or in a seat that is
+  // outside (a jeep, a hatch gun), and is released in any other seat: the
+  // client's own per-frame rule for `EnvironmentSound` (SND-11, 0x005375e0).
+  // The engine stops and starts it outright; the short ease here is only so
+  // a Web Audio gain does not click. The placed ambience (shorelines,
+  // buildings, flags) is ordinary world voices and has no such rule.
+  const BED_GATE_TAU = 0.08;
+  pageAudio.bedGate = 1;
+  const _ear = new THREE.Vector3();
+  const _facing = new THREE.Vector3();
+
+  /** The seat the listener's camera belongs to, for the rack's
+   *  `setAttachToListener` test (SND-2): the hull, the PlayerControlObject
+   *  the player sits in, and whether the view is the Inside one (mode 3). */
+  function listenerSeat() {
+    const seat = page.occupancy;
+    const view = page.view;
+    if (!seat || !view) return null;
+    return { root: seat.root, rootId: seat.rootId, seatId: seat.activeSeatId, inside: !!view.inside };
+  }
+
+  function updateAudio(dt = 0) {
+    const master = masterVolume();
+    const occupancy = page.occupancy;
+    const seat = occupancy?.activeSeatId != null
+      ? (occupancy.seatInfo?.(occupancy.activeSeatId) ?? {}) : null;
+    const gateTarget = environmentPlays(seat) ? 1 : 0;
+    pageAudio.bedGate += (gateTarget - pageAudio.bedGate)
+      * (dt > 0 ? Math.min(1, dt / BED_GATE_TAU) : 1);
+    // The listener is the camera (the client's own rule, SND-5: 0x00537390
+    // places DirectSound's listener on the local player's camera transform).
+    const ear = page.camera.getWorldPosition(_ear);
+    const facing = page.camera.getWorldDirection(_facing);
+    // Every claimed hull at once: the player's own, and every bot-driven one
+    // within earshot. The rack holds the far ones at master 0 and evaluates
+    // each patch's own `Volume <- Distance` ramps against the camera.
+    if (pageAudio.vehicleAudio) {
+      pageAudio.vehicleAudio.playerGroups = [...(page.vehicleGuns ?? []), ...(page.mannedGuns ?? [])];
+      pageAudio.vehicleAudio.listenerSeat = listenerSeat();
+      pageAudio.vehicleAudio.update(dt, ear, facing);
+    }
+    // Bots' rounds: every pooled patch measured from the camera, and its clock
+    // run, which is what brings a round's delayed layers due (bug A).
+    pageAudio.worldFire?.update(dt, ear, facing);
+    // Local mod: the combat layer's environment and ray budget (combat-audio.js).
+    distant?.update(dt);
+    if (page.handFireBus) {
+      // The hand-shot bus tracks the master like the engine bus does.
+      const target = master * WEAPON_HEADROOM;
+      if (Math.abs(page.handFireBus.gain.value - target) > 1e-4) {
+        page.handFireBus.gain.setTargetAtTime(
+          target, pageAudio.audioListener.context.currentTime, 0.05);
+      }
+    }
+    if (pageAudio.ambientAudio) {
+      const base = scriptVolume(page.extras.sounds?.ambient?.volume);
+      holdVolume(pageAudio.ambientAudio, base * master * pageAudio.bedGate);
+    }
+
+    if (pageAudio.activeAreaAudios.length === 0) return;
+
+    // Each group's loudest emitter, measured from the camera the way the game
+    // measures it (`area-sound.js`): an AreaObject's voice at the nearest
+    // point of its closed outline in XZ, stopped beyond its trigger radius;
+    // every voice falling off as minDistance / d with the script's own
+    // distance ramp on top. `ear` is the camera's world point (SND-5).
+    for (const item of pageAudio.activeAreaAudios) {
+      const hit = loudestEmitter(item.areas, ear);
+      if (hit) item.anchor.position.set(hit.x, hit.y, hit.z);
+      holdVolume(item.sound, (hit ? hit.gain : 0) * master);
+    }
+  }
+
+  /**
+   * A bot's own bootfalls, for a listener who is not wearing them.
+   *
+   * The player's steps come off `soldier.drainFootstepEvents()`, a clock in the
+   * first-person soldier. A bot has no such body, so the cadence is driven here
+   * from how far the controller actually moved. The periods are the engine's,
+   * verbatim from `Objects/Soldiers/Common/Sounds/SoldierSound.inc`:
+   * `setRunFrequency 0.36`, `setWalkFrequency 0.66` (the crawl's 0.6 and the
+   * crouch's 0.50 are not distinguished here — a bot's gait is its speed).
+   * Positional, so a squad crossing a field is a line of small boots rather
+   * than one 2D overlay; `handleSoldierFootstep` does the surface pick.
+   */
+  const BOT_GAIT_RUN = 0.36;
+  const BOT_GAIT_WALK = 0.66;
+  function botFootstepTick(bot, dt) {
+    if (bot.vehicle || page.AUDIO_OFF || masterVolume() <= 0) return;
+    const at = bot.getPosition();
+    const prev = bot._stepFrom;
+    bot._stepFrom = [at[0], at[1], at[2]];
+    if (!prev) return;
+    const dx = at[0] - prev[0], dy = at[1] - prev[1], dz = at[2] - prev[2];
+    const speed = Math.hypot(dx, dy, dz) / Math.max(dt, 1e-6);
+    if (speed < 0.4) { bot._stepPhase = 0; return; }
+    const period = speed > 3 ? BOT_GAIT_RUN : BOT_GAIT_WALK;
+    bot._stepPhase = (bot._stepPhase ?? Math.random()) + dt / period;
+    if (bot._stepPhase < 1) return;
+    bot._stepPhase -= 1;
+    handleSoldierFootstep(
+      { x: at[0], y: at[1], z: at[2], gait: speed > 3 ? 'run' : 'walk' },
+      { x: at[0], y: at[1], z: at[2] });
+  }
+
+  // --- soldier footsteps, damage direction & hurt audio ------------------------
+
+  pageAudio.soldierSoundsIndex = null;
+  pageAudio.lastHurtSoundTime = 0;
+  pageAudio.lastWorldHurtSoundTime = 0;
+
+  // A tree that has no `soldier.json` answers 404 for good: remembered per
+  // models base, so every footstep of a round does not ask again. Anything
+  // else that comes back empty (a network hiccup, a fetch that lost the load
+  // storm) is still asked again next time.
+  pageAudio.soldierSoundsMissing = null;
+
+  function soldierSoundsManifest() {
+    const base = page.MODELS_BASE;
+    if (pageAudio.soldierSoundsMissing === base) return Promise.resolve(null);
+    if (!pageAudio.soldierSoundsIndex) {
+      pageAudio.soldierSoundsIndex = fetch(`${base}/sounds/soldier.json${page.bust()}`)
+        .then(r => {
+          if (r.status === 404) pageAudio.soldierSoundsMissing = base;
+          return r.ok ? r.json() : null;
+        })
+        .catch(() => null)
+        .then(doc => { if (!doc) pageAudio.soldierSoundsIndex = null; return doc; });
+    }
+    return pageAudio.soldierSoundsIndex;
+  }
+
+  /**
+   * One soldier sample. `position` is world space when the sound belongs to
+   * someone other than the listener's own body — a bot's footstep or his hurt
+   * grunt. Omitted (or null) is the first-person ear: 2D, at the shoulder, the
+   * way the player's own feet have always played. The soldier manifest carries
+   * no `Volume <- Distance` ramps (it is foley, not a sound script), so a
+   * positional voice takes the panner's own inverse curve with a 1 m reference
+   * and a 40 m cut, which is the band a boot actually reaches across.
+   *
+   * Returns a handle whose `stop()` fades the voice out over 50 ms, for a
+   * layer that belongs to a state the soldier can leave (the free-fall wind);
+   * `loop` keeps it going until then.
+   */
+  function playSoldierOneShot(buffer, volume = 1, pitchJitter = 0.03, delay = 0,
+                              position = null, loop = false,
+                              { reach = 40, refDistance = 1, rolloff = 1 } = {}) {
+    if (!buffer || !pageAudio.audioListener || masterVolume() <= 0) return null;
+    const ctx = pageAudio.audioListener.context;
+    if (ctx.state === 'suspended') return null;
+    if (position && !placeable(position)) return null;
+    if (position) {
+      // Beyond the panner's own 40 m cut a bot's foley is ~-32 dB; skip the
+      // voice entirely. Twelve bots walking was a hundred one-shot panners a
+      // second, most of them built for nobody.
+      const e = pageAudio.audioListener.matrixWorld?.elements;
+      if (e) {
+        const dx = e[12] - position.x, dy = e[13] - position.y, dz = e[14] - position.z;
+        if (dx * dx + dy * dy + dz * dz > reach * reach) return null;
+      }
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = loop;
+    if (pitchJitter > 0) {
+      source.playbackRate.value = 1 + (Math.random() * 2 - 1) * pitchJitter;
+    }
+    const gain = ctx.createGain();
+    gain.gain.value = Math.min(Math.max(volume, 0), 1) * masterVolume() * WEAPON_HEADROOM;
+    source.connect(gain);
+    let panner = null;
+    if (position) {
+      panner = ctx.createPanner();
+      panner.distanceModel = 'inverse';
+      // Local mod: `reach`/`refDistance`/`rolloff` for a voice that carries
+      // (the human's own hit's cry, `playSoldierHurtSound` `loud`).
+      panner.refDistance = refDistance;
+      panner.maxDistance = reach;
+      panner.rolloffFactor = rolloff;
+      standDs3dPanner(panner, pageAudio.audioListener.matrixWorld?.elements,
+                      position.x, position.y, position.z);
+      gain.connect(panner);
+    }
+    (panner ?? gain).connect(pageAudio.audioListener.getInput());
+    source.onended = () => {
+      try {
+        source.disconnect();
+        gain.disconnect();
+        panner?.disconnect();
+      } catch (_) {}
+    };
+    const when = delay > 0 ? ctx.currentTime + delay : 0;
+    try { source.start(when); } catch (_) {}
+    return {
+      stop() {
+        const now = ctx.currentTime;
+        try {
+          gain.gain.setValueAtTime(gain.gain.value, now);
+          gain.gain.linearRampToValueAtTime(0, now + 0.05);
+          source.stop(now + 0.06);
+        } catch (_) {}
+      },
+    };
+  }
+
+  // The footstep's own cast record, reused. It used to borrow the soldier's
+  // (`soldier._hit`), which soldier.js fills for its own casts.
+  const footstepHit = {
+    t: 0, x: 0, y: 0, z: 0, nx: 0, ny: 1, nz: 0,
+    dx: 0, dy: -1, dz: 0, material: 0, kind: '', owner: -1, triangle: -1,
+  };
+
+  async function handleSoldierFootstep(step, position = null) {
+    if (page.AUDIO_OFF || masterVolume() <= 0) return;
+    const manifest = await soldierSoundsManifest();
+    if (!manifest) return;
+
+    let matId = 0;
+    const collider = page.soldier?.collider;
+    if (collider) {
+      let onStatic = false;
+      let best = -Infinity;
+      if (collider.statics) {
+        const record = footstepHit;
+        record.dx = 0; record.dy = -1; record.dz = 0;
+        const hit = collider.statics.cast(step.x, step.y + 0.5, step.z, 0, -1, 0, 1.0, -1, record);
+        if (hit) {
+          best = hit.y;
+          matId = hit.material;
+          onStatic = true;
+        }
+      }
+      const ground = collider.surfaceHeight ? collider.surfaceHeight(step.x, step.z) : NaN;
+      if (!onStatic || (Number.isFinite(ground) && ground >= best)) {
+        matId = collider.heightfield?.material ? collider.heightfield.material(step.x, step.z) : 0;
+      }
+    }
+
+    const matName = footstepMaterial(matId);
+    const triggerName = step.gait === 'run' ? 'c_SstRun' : 'c_SstWalk';
+    const trigger = manifest.triggers?.[triggerName];
+    if (!trigger?.patches) return;
+
+    const surfacePatch = trigger.patches.find(p => p.material === matName) || trigger.patches[0];
+    if (surfacePatch?.layers?.length) {
+      const choice = surfacePatch.layers[Math.floor(Math.random() * surfacePatch.layers.length)];
+      const buf = await modelSoundBuffer(`sounds/${choice.sample}.mp3`);
+      if (buf) playSoldierOneShot(buf, choice.volume ?? 1, 0.03, 0, position);
+    }
+
+    const fabricPatch = trigger.patches.find(p => p.material === 'fabric');
+    if (fabricPatch?.layers?.length) {
+      const choice = fabricPatch.layers[Math.floor(Math.random() * fabricPatch.layers.length)];
+      const buf = await modelSoundBuffer(`sounds/${choice.sample}.mp3`);
+      if (buf) playSoldierOneShot(buf, (choice.volume ?? 1) * 0.5, 0.03, choice.at ?? 0.2, position);
+    }
+
+    const harnessPatch = trigger.patches.find(p => p.material === 'harness');
+    if (harnessPatch?.layers?.length) {
+      const choice = harnessPatch.layers[Math.floor(Math.random() * harnessPatch.layers.length)];
+      const buf = await modelSoundBuffer(`sounds/${choice.sample}.mp3`);
+      if (buf) playSoldierOneShot(buf, (choice.volume ?? 1) * 0.4, 0.03, choice.at ?? 0.1, position);
+    }
+  }
+
+
+  /**
+   * One of the soldier's own `@Language` lines -- a grunt, a death, the
+   * free-fall scream -- in `nation`'s tongue.
+   *
+   * `extract_soldier_voices.py` lays them out beside the radio's, under
+   * `_shared/voices/<nation>/`, because the engine loads them from
+   * `Sound/@RTD/@Language/` and `@Language` is the speaker's side
+   * (`setRadioLanguage`): a Marine swears in UsEnglish, a German in German. A
+   * mod tree borrows vanilla's folder, and a tree extracted before any of this
+   * falls back to the one language `soldier.json` resolved.
+   */
+  const missingSoldierVoices = new Set();
+  async function soldierVoiceBuffer(stem, nation) {
+    if (page.AUDIO_OFF || !stem || nation === false) return null;
+    ensureListener();
+    const shared = page.MAPS_BASE === 'maps' ? 'maps/_shared' : `${page.MAPS_BASE}/_shared`;
+    const dirs = [];
+    if (nation && nation !== 'unknown') {
+      dirs.push(`${shared}/voices/${nation}`);
+      if (shared !== 'maps/_shared') dirs.push(`maps/_shared/voices/${nation}`);
+    }
+    for (const dir of dirs) {
+      const url = `${dir}/${stem}.mp3`;
+      if (missingSoldierVoices.has(url)) continue;
+      const key = `voices:${url}`;
+      let pending = audioBufferCache.get(key);
+      if (!pending) {
+        pending = pageAudio.audioLoader.loadAsync(`${url}${page.bust()}`).catch(() => {
+          // Remembered, not retried: a tongue this tree does not carry would
+          // otherwise be fetched again on every grunt.
+          missingSoldierVoices.add(url);
+          audioBufferCache.delete(key);
+          return null;
+        });
+        audioBufferCache.set(key, pending);
+      }
+      const buffer = await pending;
+      if (buffer) return buffer;
+    }
+    return modelSoundBuffer(`sounds/${stem}.mp3`);
+  }
+
+  /** The local soldier's side, as a voice folder. */
+  function localNation() {
+    return (page.teamVoice ?? page.teamNation)?.(page.deployTeamId) ?? null;
+  }
+
+  // Local mod: a soldier's voice ends with him (the owner, 2026-11-13: hit
+  // several times before he dies, "they scream long after they're dead if it
+  // wasn't the last scream"). `voice` is whose it is (a bot's player id,
+  // 'self', a replayed actor): his death stops the cry he is still giving,
+  // and one still loading when he dies is never started.
+  const voices = new Map();     // voice -> the playing handle
+  const voiceDiedAt = new Map(); // voice -> performance.now() of his death
+  function ownVoice(voice, handle) {
+    if (voice == null || !handle) return;
+    voices.set(voice, handle);
+  }
+  function silenceVoice(voice) {
+    if (voice == null) return;
+    voices.get(voice)?.stop();
+    voices.delete(voice);
+    voiceDiedAt.set(voice, performance.now());
+  }
+  const diedSince = (voice, since) => voice != null && (voiceDiedAt.get(voice) ?? -Infinity) >= since;
+
+  async function playSoldierHurtSound(isFriendlyFire = false, position = null, nation = undefined,
+                                      cooled = true, loud = false, voice = null) {
+    if (page.AUDIO_OFF || masterVolume() <= 0) return;
+    const asked = performance.now();
+    const now = performance.now() * 0.001;
+    // Two cooldowns: the listener's own grunt and the world's. A shared one
+    // meant a bot hit a second after the player took a round played nothing.
+    // `cooled` false skips them: a replay's grunts come one per recorded blow
+    // (replay-bodies.js `hurt`), and one grenade that hurts three men is three
+    // grunts (8t224pppqe at 154.93 s), which a world cooldown cut to one.
+    if (cooled) {
+      const last = position ? pageAudio.lastWorldHurtSoundTime : pageAudio.lastHurtSoundTime;
+      if (now - last < 0.9) return;
+      if (position) pageAudio.lastWorldHurtSoundTime = now;
+      else pageAudio.lastHurtSoundTime = now;
+    }
+
+    const manifest = await soldierSoundsManifest();
+    if (!manifest) return;
+    const triggerName = isFriendlyFire ? 'c_SstFFHitDamage' : 'c_SstHitDamage';
+    const trigger = manifest.triggers?.[triggerName];
+    const patch = trigger?.patches?.[0];
+    if (!patch?.layers?.length) return;
+    const choice = patch.layers[Math.floor(Math.random() * patch.layers.length)];
+    const buf = await soldierVoiceBuffer(choice.sample,
+      nation === undefined ? (position ? null : localNation()) : nation);
+    // Local mod: `loud`, the human's own hit (map.html `onHurt`): at full
+    // voice and from the man himself, carrying past the 40 m a bot's voice
+    // is cut at, fading with the distance (`CARRYING_VOICE`). The first cut
+    // played a far one at the listener's ear: a scream in the head for a man
+    // 150 m off (the owner's play test).
+    if (!buf || diedSince(voice, asked)) return;
+    if (loud && position) {
+      ownVoice(voice, playSoldierOneShot(buf, 1, 0.06, 0, position, false, CARRYING_VOICE));
+      return;
+    }
+    ownVoice(voice, playSoldierOneShot(buf, choice.volume ?? 0.7, 0.05, 0, position));
+  }
+
+  /**
+   * `c_SstKilled`: `SoldierKilled.ssc`'s `randomPlay 1` over `Dying1..8`, the
+   * last word. A man who rides a free fall into the ground without pulling
+   * the cord hears this -- it is the fall that kills him, not a landing
+   * sound; `SoldierParachuteLand.ssc` does not ship (see `parachute.js`).
+   */
+  /** Local mod: how far the cry of a man the human hit or killed carries,
+   *  and how it fades: 3 m at full voice, about a tenth at 50 m, a
+   *  thirtieth at 150 m, nothing past 300 m. */
+  const CARRYING_VOICE = { reach: 300, refDistance: 3, rolloff: 0.6 };
+  const DYING_STEMS = ['Dying1', 'Dying2', 'Dying3', 'Dying4', 'Dying5', 'Dying6', 'Dying7', 'Dying8'];
+  // Local mod: a short grunt, not a scream (the owner, 2026-11-13: "if they
+  // die they die, they can't scream"; "short grunt only"). Retail plays any
+  // of `Dying1..8`, up to 5 s (Russian). The pick is from the death and the
+  // being-hit samples of his tongue that last `maxLength` s or less; a tongue
+  // with none that short (none of the German or Russian deaths is) has its
+  // shortest cut to that length, fading out over its last `fade` s.
+  const DEATH_GRUNT = { on: true, maxLength: 0.95, fade: 0.15 };
+  const HIT_STEMS = ['BeingHit1', 'BeingHit2', 'BeingHit3', 'BeingHit4', 'BeingHit5', 'BeingHit6'];
+  const cutGrunts = new WeakMap();
+  function cutGrunt(buffer) {
+    let cut = cutGrunts.get(buffer);
+    if (cut) return cut;
+    const ctx = pageAudio.audioListener?.context;
+    if (!ctx) return buffer;
+    const n = Math.min(buffer.length, Math.round(DEATH_GRUNT.maxLength * buffer.sampleRate));
+    const fade = Math.round(DEATH_GRUNT.fade * buffer.sampleRate);
+    cut = ctx.createBuffer(buffer.numberOfChannels, n, buffer.sampleRate);
+    for (let c = 0; c < buffer.numberOfChannels; c++) {
+      const src = buffer.getChannelData(c), out = cut.getChannelData(c);
+      for (let i = 0; i < n; i++) out[i] = src[i] * Math.min(1, (n - i) / fade);
+    }
+    cutGrunts.set(buffer, cut);
+    return cut;
+  }
+  async function deathGrunt(stems, nation) {
+    const all = [...new Set([...stems, ...HIT_STEMS])];
+    const buffers = (await Promise.all(all.map(stem => soldierVoiceBuffer(stem, nation)))).filter(Boolean);
+    if (!buffers.length) return null;
+    const short = buffers.filter(b => b.duration <= DEATH_GRUNT.maxLength);
+    if (short.length) return short[Math.floor(Math.random() * short.length)];
+    return cutGrunt(buffers.reduce((a, b) => (b.duration < a.duration ? b : a)));
+  }
+  async function playSoldierDeathSound(position = null, nation = undefined, loud = false, voice = null) {
+    silenceVoice(voice);
+    if (page.AUDIO_OFF || masterVolume() <= 0) return;
+    const manifest = await soldierSoundsManifest();
+    const layers = manifest?.triggers?.c_SstKilled?.patches?.[0]?.layers;
+    const stems = layers?.length ? layers.map(l => l.sample) : DYING_STEMS;
+    const tongue = nation === undefined ? (position ? null : localNation()) : nation;
+    const buf = DEATH_GRUNT.on ? await deathGrunt(stems, tongue)
+      : await soldierVoiceBuffer(stems[Math.floor(Math.random() * stems.length)], tongue);
+    // Local mod: a man the human killed dies aloud from where he fell
+    // (`CARRYING_VOICE`), never in the listener's ear.
+    if (buf) playSoldierOneShot(buf, 1, 0.09, 0, position, false, loud && position ? CARRYING_VOICE : undefined);
+  }
+
+  // --- the bail-out -------------------------------------------------------------
+  //
+  // `parachute.js` names each trigger at the moment the engine fires it; this
+  // plays them at the listener's own ear. `c_SstFallingHigh` belongs to the
+  // free-fall animation state, so its layers -- the two looping winds, the
+  // whooshes at 1.2 and 2.3 s, the scream at 3.3 and the 11.5 s egg -- live
+  // exactly as long as the state does: pulling the cord, landing, dying into
+  // another state or a respawn cuts them. The canopy's crack is its own
+  // script and plays out whatever happens next.
+
+  /** The running `c_SstFallingHigh` layers, each a `playSoldierOneShot` handle. */
+  pageAudio.fallVoices = [];
+  /** Bumped whenever the fall script is cut, so a buffer that finishes
+   *  decoding after the fall ended does not start into silence. */
+  pageAudio.fallGeneration = 0;
+
+  function stopFallSound() {
+    pageAudio.fallGeneration++;
+    for (const voice of pageAudio.fallVoices) voice.stop();
+    pageAudio.fallVoices.length = 0;
+  }
+
+  async function handleParachuteEvent(event) {
+    if (event.type === 'state') {
+      if (event.state !== 'falling') stopFallSound();
+      return;
+    }
+    if (event.type !== 'sound' || !event.sample || page.AUDIO_OFF || masterVolume() <= 0) return;
+    if (event.trigger === 'c_SstFallingHigh') {
+      const generation = pageAudio.fallGeneration;
+      const buf = event.voice
+        ? await soldierVoiceBuffer(event.sample, localNation())
+        : await modelSoundBuffer(`sounds/${event.sample}.mp3`);
+      if (!buf || generation !== pageAudio.fallGeneration) return;
+      const voice = playSoldierOneShot(buf, event.volume ?? 1, 0, 0, null, !!event.loop);
+      if (voice) pageAudio.fallVoices.push(voice);
+      return;
+    }
+    // `c_SstOpenParachute`: one of three, each with its own `Volume <- Time`
+    // gate, so the crack lands a third of a second after the pull.
+    const buf = await modelSoundBuffer(`sounds/${event.sample}.mp3`);
+    if (buf) playSoldierOneShot(buf, event.volume ?? 1, 0, event.at ?? 0);
+  }
+
+  // --- the end of a round: the win and lose cues -----------------------------
+  //
+  // The debriefing plays `BfMenu::setMusic(3)` when the local side won and
+  // `setMusic(5)` when it lost, once per round, and nothing on a draw (ledger
+  // ROUND-8). The cues are the mod's `Game.setWinMusicFilename` /
+  // `setLoseMusicFilename` (`extract_menu_music.py`: `music/win.mp3` and
+  // `music/lose.mp3` under the tree's `_shared`), streamed, not looped; a mod
+  // tree without its own falls back to vanilla's recording, which is what
+  // Desert Combat ships anyway.
+  pageAudio.roundMusic = null;
+
+  /** Play the `win` or `lose` cue. Resolves to the URL that played, or null
+   *  (sound off, the cue missing in both trees, the browser refusing). */
+  async function playRoundMusic(kind) {
+    stopRoundMusic();
+    if (page.AUDIO_OFF || (kind !== 'win' && kind !== 'lose')) return null;
+    const volume = masterVolume();
+    if (!(volume > 0)) return null;
+    const shared = page.MAPS_BASE === 'maps' ? ['maps/_shared'] : [`${page.MAPS_BASE}/_shared`, 'maps/_shared'];
+    for (const dir of shared) {
+      const url = `${dir}/music/${kind}.mp3`;
+      const audio = new Audio(`${url}${page.bust()}`);
+      audio.loop = false;
+      audio.volume = Math.min(1, volume);
+      pageAudio.roundMusic = { kind, url: null, audio };
+      try {
+        await audio.play();
+        if (pageAudio.roundMusic?.audio !== audio) return null;   // stopped meanwhile
+        pageAudio.roundMusic.url = url;
+        return url;
+      } catch (error) {
+        if (pageAudio.roundMusic?.audio !== audio) return null;
+        // A 404 is a media error: try the next tree. A refused autoplay is
+        // not, and no other tree will fare better.
+        if (error?.name === 'NotAllowedError') { pageAudio.roundMusic = null; return null; }
+      }
+    }
+    pageAudio.roundMusic = null;
+    return null;
+  }
+
+  /** Stop the cue (the next round has started, or another cue replaces it). */
+  function stopRoundMusic() {
+    const playing = pageAudio.roundMusic;
+    pageAudio.roundMusic = null;
+    if (!playing?.audio) return;
+    try { playing.audio.pause(); } catch (_) { /* nothing to stop */ }
+    playing.audio.removeAttribute('src');
+  }
+
+  Object.assign(pageAudio, {
+    audioBufferCache,
+    botFootstepTick,
+    claimVehicleAudio,
+    cutVehicleAudio,
+    disposeEngineAudio,
+    disposeSounds,
+    ensureAudioContext,
+    ensureListener,
+    ensureWorldFire,
+    handleParachuteEvent,
+    handleSoldierFootstep,
+    masterVolume,
+    modelSoundBuffer,
+    playSoldierDeathSound,
+    playSoldierHurtSound,
+    playObstacleScrape,
+    playRefillSound,
+    playRoundMusic,
+    playSoldierOneShot,
+    playDryClick,
+    playMenuSound,
+    playSoftHit,
+    playSelectItem,
+    playWorldSelectItem,
+    playWorldHorn,
+    primeDryClick,
+    primeMenuSounds,
+    playSupplyGive,
+    distantFire,
+    playShout,
+    playWorldShot,
+    playWorldReload,
+    playWorldEject,
+    releaseVehicleAudio,
+    setupSounds,
+    soundBuffer,
+    stopFallSound,
+    stopRoundMusic,
+    updateAudio,
+  });
+  return pageAudio;
+}

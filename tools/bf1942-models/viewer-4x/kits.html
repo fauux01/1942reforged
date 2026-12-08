@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>BF1942 mesh &middot; kits</title>
+<link rel="icon" href="./favicon.ico">
+<script>
+// mesh.bfstats.io has no map page (mesh/nginx.conf sends it to play.bfstats.io),
+// so its bar drops the Maps tab (shell.css). Set before the bar paints.
+if (location.hostname === 'mesh.bfstats.io') document.documentElement.classList.add('shell-no-maps');
+// The controls built for testing the extracts (wireframe, axes, part trees and
+// the like) stay out of a visitor's way; `?dev=1` brings them back (shell.css).
+if (new URLSearchParams(location.search).get('dev') === '1') document.documentElement.classList.add('shell-dev');
+</script>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./shell.css">
+<link rel="stylesheet" href="./kits.css">
+</head>
+<body>
+<nav class="shell-nav">
+  <div class="shell-bar">
+    <span class="shell-brand"><img class="shell-brand-sigil" src="./bfstats-logo.webp" alt="bfstats.io" width="26" height="26"><b>mesh</b></span>
+    <span class="shell-tabs">
+      <a href="./index.html">Models</a>
+      <a class="shell-tab-maps" href="./play/index.html">Maps</a>
+      <a href="./kits.html" aria-current="page">Kits</a>
+    </span>
+    <span class="shell-sub">what a soldier wears, carries and fires &middot; in every stance</span>
+    <span class="shell-spacer"></span>
+    <a class="shell-search" href="./index.html?browse">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <span>Search name, faction, map&hellip;</span><kbd>/</kbd>
+    </a>
+  </div>
+</nav>
+<aside id="inspector-aside">
+  <div class="inspector-header">
+    <h1>Kit inspector</h1>
+    <button type="button" class="controls-collapse-btn" id="controls-collapse-btn" aria-label="Collapse controls" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 6 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Hide</span>
+    </button>
+  </div>
+
+  <div class="field-grid">
+    <div class="field"><span>Nation</span><select id="nation"></select></div>
+    <div class="field"><span>Class</span><select id="class"></select></div>
+    <div class="field span-full"><span>Wears</span><select id="soldier"></select></div>
+  </div>
+
+  <h2>Worn</h2>
+  <div class="worn" id="worn"></div>
+  <div class="hint">Click a row to hide that part. The engine gives a kit three
+  attachment points and no more &mdash; <code>A</code> under the head bone,
+  <code>backpack</code> and <code>HipPack</code>.</div>
+
+  <h2>Stance</h2>
+  <div class="views stances">
+    <button type="button" data-stance="stand" class="active">standing</button>
+    <button type="button" data-stance="crouch">kneeling</button>
+    <button type="button" data-stance="lie">prone</button>
+  </div>
+  <div class="views motions" style="margin-top:6px">
+    <button type="button" data-motion="idle" class="active">still</button>
+    <button type="button" data-motion="walk">walk</button>
+    <button type="button" data-motion="run">run</button>
+  </div>
+  <div class="hint">Walk and run play the game's own <code>.baf</code> gaits at
+  the engine's rate. Kneeling and prone have one moving clip each, so walk and
+  run land on the same gait there, as they do in the game.</div>
+
+  <h2>Fire</h2>
+  <div id="fire"></div>
+  <div id="fire-note" class="hint" hidden></div>
+
+  <div data-dev>
+  <h2>Display</h2>
+  <label class="toggle"><input type="checkbox" id="spin"> auto-rotate</label>
+  <label class="toggle"><input type="checkbox" id="wireframe"> wireframe</label>
+  <label class="toggle"><input type="checkbox" id="axes" checked> axes + ground grid</label>
+  <div class="views" style="margin-top:8px">
+    <button type="button" id="view-figure" class="active">figure</button>
+    <button type="button" id="view-head">head</button>
+  </div>
+  </div>
+
+  <h2>Fields on</h2>
+  <div class="stat"><span>maps</span><span id="map-count">&mdash;</span></div>
+  <div id="maps"></div>
+  <div id="variants" hidden></div>
+  <div id="note" hidden></div>
+
+  <h2>All kits</h2>
+  <input id="filter" type="search" placeholder="filter kits, weapons, maps" aria-label="Filter kits">
+  <div id="kits"></div>
+  <div class="hint" id="kit-count"></div>
+</aside>
+<main>
+  <div id="stage">
+    <div id="status">loading&hellip;</div>
+    <div id="crumb"></div>
+    <button type="button" class="stage-controls-fab" id="stage-controls-fab" aria-label="Show controls" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h7M13 4h1M2 8h2M8 8h6M2 12h9M15 12h-1M9 2.5v3M4 6.5v3M11 10.5v3"/></svg>
+      <span>Controls</span>
+    </button>
+  </div>
+  <div id="hints">Drag orbit &middot; scroll zoom &middot; <kbd>1</kbd>&ndash;<kbd>9</kbd> weapon &middot; <kbd>q</kbd>/<kbd>w</kbd>/<kbd>e</kbd> stance &middot; <kbd>a</kbd>/<kbd>s</kbd>/<kbd>d</kbd> still, walk, run &middot; <kbd>Space</kbd> fire &middot; <kbd>&uarr;</kbd>/<kbd>&darr;</kbd> kit</div>
+  <div id="rack"></div>
+</main>
+
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<script type="module">
+import './asset-retry-install.js';
+import * as THREE from 'three';
+import { GLTFLoader } from './glb-loader.js';
+import { OrbitControls } from './vendor/controls/OrbitControls.js';
+import { selectMod } from './mods.js';
+import { disposeModel } from './dispose-model.js';
+import { createCameraGlide } from './camera-glide.js';
+import { createKitCatalogue } from './kit-catalogue.js';
+import { createPoseMotion } from './pose-motion.js';
+import { createGunTriggers } from './model-guns.js';
+import { createKitPanels } from './kit-panels.js';
+import { createKitPicker } from './kit-picker.js';
+import { createKitView } from './kit-view.js';
+import { createKitWorn } from './kit-worn.js';
+import { createPoseComposer } from './pose-compose.js';
+import { installControlsCollapse } from './controls-collapse.js';
+// Local mod (features/ppsh41): the PPSh-41's left hand under its jacket, as
+// the game holds it (the MP18's clip leaves the hand out at a magazine).
+import { holdPpsh } from './ppsh-hold.js';
+// And the carried MG 42's left hand on its folded bipod leg (features/mg42-lmg).
+import { holdMg42 } from './mg42-hold.js';
+
+// Vanilla reads 'models' + 'models/poses'; a mod reads its own subtree. Same
+// resolution the other three pages do, and it draws the mod picker as a side
+// effect.
+const activeMod = await selectMod('models');
+const DEV_ORIGIN = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+const NO_CACHE = DEV_ORIGIN || new URLSearchParams(location.search).has('nocache');
+const bust = () => (NO_CACHE ? `?t=${Date.now()}` : '');
+
+const stage = document.getElementById('stage');
+const statusLine = document.getElementById('status');
+const crumb = document.getElementById('crumb');
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c0c0c);           // --mm-stage
+const camera = new THREE.PerspectiveCamera(42, 1, 0.02, 500);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.addEventListener('change', () => startAnimating());
+controls.addEventListener('start', () => { cameraGlide.cancel(); });
+const cameraGlide = createCameraGlide({
+  get camera() { return camera; }, get controls() { return controls; },
+  get invalidate() { return invalidate; }, get startAnimating() { return startAnimating; },
+});
+
+// The same neutral three-point rig as the model and pose inspectors: the point
+// is to see what the extraction produced, not to flatter it.
+scene.add(new THREE.HemisphereLight(0xbfc6d0, 0x2a2b20, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(4, 7, 5); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(-5, 2, -4); scene.add(fill);
+
+const helpers = new THREE.Group();
+helpers.add(new THREE.GridHelper(4, 8, 0x333333, 0x1c1c1c), new THREE.AxesHelper(1));
+scene.add(helpers);
+
+const loader = new GLTFLoader();
+/** Where a posed figure comes from: the split tree's recipe + rig + weapon
+ *  where the tree has them, the monolithic `.pose.glb` where it does not
+ *  (`pose-compose.js`). Uncached -- this page disposes the figure it replaces. */
+const poses = createPoseComposer({
+  loader: () => loader,
+  modelsBase: () => MODEL_BASES[0],
+  bust: () => bust(),
+  cache: false,
+});
+
+// --- Manifests --------------------------------------------------------------
+const catalogue = await createKitCatalogue({
+  get activeMod() { return activeMod; }, get bust() { return bust; },
+});
+const { kitData, kits, MODEL_BASES, modelByName, posed, posedPair } = catalogue;
+
+if (!kitData || !(kitData.kits || []).length) {
+  statusLine.textContent = 'no kits extracted — run extract_kits.py';
+  crumb.textContent = '';
+}
+
+// The kit on show, who wears it and what he holds. The loader (`showKit`) sets
+// them; the panels and the picker read them.
+const state = {
+  kit: null,
+  soldier: null,
+  held: null,
+};
+
+let current = null;
+let loadSequence = 0;
+
+// Stances (standing, kneeling, prone) and locomotion (still, walk, run): the
+// one-pose stance clips the pose glb carries and the gait pairs it names in
+// `gaitAssets`, blended by weight. A kit part parented to a bone rides the
+// blend for free, which is the whole reason it is parented rather than welded.
+const kitStance = createPoseMotion({
+  get bust() { return bust; }, get current() { return current; },
+  get loader() { return loader; }, get POSES_BASE() { return activeMod.paths.poses; },
+  get startAnimating() { return startAnimating; },
+  get stanceMetricsHook() { return () => kitPicker.writeHash(); },
+});
+
+// Firing the held weapon from its own muzzle node: every pose glb bakes a
+// `HandFireArms` node with the template's `fireArms` extras, which is the shape
+// `GunFire.collect` indexes, so the model browser's turntable-gun wiring
+// (`model-guns.js`) drives the figure here too.
+function attr(value) {
+  return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+const firePanel = document.getElementById('fire');
+const fireNote = document.getElementById('fire-note');
+const gunTriggers = createGunTriggers({
+  get attr() { return attr; }, get camera() { return camera; },
+  // No texture toggles here, so a cloned flash material needs no bookkeeping.
+  get rememberMap() { return () => {}; },
+  get scene() { return scene; }, get startAnimating() { return startAnimating; },
+});
+function refreshFirePanel() {
+  firePanel.textContent = '';
+  for (const group of gunTriggers.fireGroups) {
+    if (group.firing) gunTriggers.stopFiring(group);
+    firePanel.appendChild(gunTriggers.buildTrigger(group, group.node, 'Space'));
+  }
+  fireNote.textContent = 'Nothing fireable in this hand.';
+  fireNote.hidden = gunTriggers.fireGroups.length > 0;
+}
+
+// --- Camera ----------------------------------------------------------------
+
+const kitView = createKitView({
+  get camera() { return camera; }, get controls() { return controls; },
+  get current() { return current; }, get moveCamera() { return cameraGlide.moveCamera; },
+});
+
+function applyWireframe() {
+  const on = document.getElementById('wireframe').checked;
+  current?.traverse(obj => {
+    for (const material of [obj.material].flat().filter(Boolean)) material.wireframe = on;
+  });
+  invalidate();
+}
+
+// --- Grafting ---------------------------------------------------------------
+
+const kitWorn = createKitWorn({
+  get applyWireframe() { return applyWireframe; }, get bust() { return bust; },
+  get current() { return current; }, get invalidate() { return invalidate; },
+  get loader() { return loader; }, get MODEL_BASES() { return MODEL_BASES; },
+  // The weapon the figure holds, for the gear that leaves while it is drawn.
+  get held() { return state.held; },
+});
+
+// --- Loading ----------------------------------------------------------------
+
+function firstPosedWeapon(kit, soldier) {
+  return (kit.items || []).find(item => posed(soldier, item.template))?.template || null;
+}
+
+function soldierFor(kit, wanted) {
+  const names = kit.soldiers || [];
+  return names.find(name => name.toLowerCase() === String(wanted || '').toLowerCase())
+    || names.find(name => firstPosedWeapon(kit, name))
+    || names[0] || null;
+}
+
+async function showKit(kit, { soldier, held, stance } = {}) {
+  if (!kit) return;
+  const sequence = ++loadSequence;
+  state.kit = kit;
+  state.soldier = soldierFor(kit, soldier ?? state.soldier);
+  if (stance) kitStance.presetStance(stance);
+  state.held = (kit.items || []).some(item => item.template === held)
+      && posed(state.soldier, held)
+    ? held
+    : firstPosedWeapon(kit, state.soldier);
+
+  // No pose clip for anything this kit carries — a soldier the pose extraction
+  // never covered. The kit is still worth showing: fall back to the static
+  // armoury figure so the worn parts and the rack still read.
+  const figure = modelByName.get(String(state.soldier || '').toLowerCase());
+  const pair = posedPair(state.soldier, state.held);
+  const staticUrl = !pair && figure?.glb
+    ? `${figure.base}/${figure.glb}${bust()}` : null;
+
+  if (!pair && !staticUrl) {
+    statusLine.hidden = false;
+    statusLine.textContent = `${kit.template}: no figure extracted for ${state.soldier}`;
+    return;
+  }
+
+  let gltf = pair ? await poses.pose(pair.soldier, pair.weapon) : null;
+  // The gait sidecars this pose names, cached for the session after the first.
+  const sharedClips = gltf ? await kitStance.loadGaitClips(gltf.userData?.gaitAssets) : [];
+  if (!gltf && staticUrl) {
+    try {
+      gltf = await loader.loadAsync(staticUrl);
+    } catch { gltf = null; }
+  }
+  if (!gltf) {
+    if (sequence === loadSequence) {
+      statusLine.hidden = false;
+      const shown = pair ? `${pair.soldier}__${pair.weapon}.pose.glb` : staticUrl.split('/').pop();
+      statusLine.textContent = `failed to load ${shown}`;
+    }
+    return;
+  }
+  if (sequence !== loadSequence) { disposeModel(gltf.scene); return; }
+
+  if (current) { scene.remove(current); disposeModel(current); }
+  kitWorn.forgetGrafts();
+  current = gltf.scene;
+  // A posed figure leaves its rest-pose bounds, so culling by them blanks limbs
+  // mid-orbit.
+  current.traverse(obj => { if (obj.isSkinnedMesh) obj.frustumCulled = false; });
+  scene.add(current);
+
+  cameraGlide.cancel();
+  kitStance.bindFigure(gltf, sharedClips);
+  // `collect` replaces, so the last figure's gun and its rounds go with it.
+  gunTriggers.guns.collect(current);
+  refreshFirePanel();
+
+  await kitWorn.applyWorn(kit);
+  kitView.refit();
+  applyWireframe();
+
+  statusLine.hidden = true;
+  crumb.innerHTML = `<b>${kit.nation || '&mdash;'} ${kit.class}</b> &middot; ${state.soldier}`
+    + (state.held ? ` &middot; ${state.held}` : ' &middot; unposed');
+  kitWorn.renderWorn(kit);
+  kitPanels.renderRack(kit);
+  kitPanels.renderMaps(kit);
+  kitPicker.syncSelects(kit);
+  kitPicker.markKit(kit);
+  kitPicker.writeHash();
+}
+
+// --- Panels -----------------------------------------------------------------
+
+const kitPanels = createKitPanels({
+  get held() { return state.held; }, get posed() { return posed; },
+  get showKit() { return showKit; }, get soldier() { return state.soldier; },
+});
+
+// --- Selects, list, hash and keys ------------------------------------------
+
+const kitPicker = createKitPicker({
+  get held() { return state.held; }, get kit() { return state.kit; },
+  get kits() { return kits; }, get posed() { return posed; },
+  get setStance() { return kitStance.setStance; }, get showKit() { return showKit; },
+  get soldier() { return state.soldier; }, get stance() { return kitStance.stance; },
+});
+
+// --- Render loop ------------------------------------------------------------
+
+// Test hooks (`?shots=1`): the figure, the scene and the renderer, for close
+// renders of a kit part from a chosen camera.
+if (new URLSearchParams(location.search).get('shots') === '1') {
+  window.__kitPage = { get current() { return current; }, scene, camera, renderer, THREE, showKit, kits,
+    get state() { return state; } };
+}
+
+let renderScheduled = false;
+let animating = false;
+
+function invalidate() {
+  if (renderScheduled || animating) return;
+  renderScheduled = true;
+  requestAnimationFrame(() => {
+    renderScheduled = false;
+    controls.update();
+    if (current) holdPpsh(current, { dt: 1 });
+    if (current) holdMg42(current, { prone: kitStance.stance === 'prone', dt: 1 });
+    renderer.render(scene, camera);
+  });
+}
+
+function startAnimating() {
+  if (animating) return;
+  animating = true;
+  renderScheduled = false;
+  let last = performance.now();
+  (function tick(now = performance.now()) {
+    const delta = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    const landed = kitStance.advancePoseBlend(now);
+    if (kitStance.mixer) kitStance.mixer.update(delta);
+    if (current) holdPpsh(current, { dt: delta });
+    if (current) holdMg42(current, { prone: kitStance.stance === 'prone', dt: delta });
+    // Muzzle flashes, recoil and rounds in the air keep the loop hot.
+    const hasFire = gunTriggers.guns.advance(delta);
+    if (landed) kitView.refit({ glide: true });
+    cameraGlide.advanceCamera(now);
+    const moving = controls.update();
+    renderer.render(scene, camera);
+    if (hasFire || moving || controls.autoRotate || kitStance.blending || kitStance.activeGait()
+        || cameraGlide.moving) requestAnimationFrame(tick);
+    else animating = false;
+  })();
+}
+
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  if (!w || !h) return;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  invalidate();
+}
+addEventListener('resize', resize);
+new ResizeObserver(() => resize()).observe(stage);
+
+installControlsCollapse({ get resize() { return resize; } });
+
+// --- Display toggles --------------------------------------------------------
+
+document.getElementById('spin').addEventListener('change', event => {
+  controls.autoRotate = event.target.checked;
+  controls.autoRotateSpeed = 1.4;
+  startAnimating();
+});
+document.getElementById('wireframe').addEventListener('change', applyWireframe);
+
+// Space or F holds the trigger; a/s/d pick still, walk, run. A focused control
+// keeps its own Space, and losing the window lets go of the trigger.
+function releaseFire() {
+  for (const group of gunTriggers.fireGroups) if (group.firing) gunTriggers.stopFiring(group);
+}
+addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat) return;
+  if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+  const key = event.key.toLowerCase();
+  const motion = { a: 'idle', s: 'walk', d: 'run' }[key];
+  if (motion) { kitStance.setMotion(motion); event.preventDefault(); return; }
+  if (key !== ' ' && key !== 'f') return;
+  if (event.target.closest?.('#fire')) return;
+  // A focused button keeps its Space, bar the stance and gait ones just clicked.
+  if (key === ' ' && event.target.tagName === 'BUTTON' && !event.target.closest('.views')) return;
+  const group = gunTriggers.fireGroups[0];
+  if (!group) return;
+  event.preventDefault();
+  gunTriggers.startFiring(group);
+});
+addEventListener('keyup', event => {
+  if (event.key === ' ' || event.key.toLowerCase() === 'f') releaseFire();
+});
+addEventListener('blur', releaseFire);
+document.getElementById('axes').addEventListener('change', event => {
+  helpers.visible = event.target.checked;
+  invalidate();
+});
+
+// --- Boot -------------------------------------------------------------------
+
+resize();
+if (kits.length) {
+  kitPicker.renderList();
+  const wanted = kitPicker.fromHash();
+  await showKit(wanted?.kit || kits[0], wanted || {});
+  resize();
+}
+</script>
+</body>
+</html>

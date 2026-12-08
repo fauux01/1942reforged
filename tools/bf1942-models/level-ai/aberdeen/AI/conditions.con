@@ -1,0 +1,17 @@
+rem *** Create Conditions ***
+rem *** Aberdeen (gen_land_ai.py, features/bots-on-every-map) ***
+
+aiStrategy.createConstantCondition maxOneCPCond Crisp EqualSmaller Friendly ControlPoint 1
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition twoCPCond Crisp EqualGreater Friendly ControlPoint 2
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition maxThreeCPCond Crisp EqualSmaller Friendly ControlPoint 3
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition fourCPCond Crisp EqualGreater Friendly ControlPoint 4
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition fiveCPCond Crisp EqualGreater Friendly ControlPoint 5
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition home1LostCond Crisp Equal Friendly Home1 0
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition home2LostCond Crisp Equal Friendly Home2 0
+aiStrategy.setConditionStrength Required

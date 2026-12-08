@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <title>Sidecar settings</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main>
+    <form id="form" autocomplete="off">
+      <h1>Settings</h1>
+
+      <fieldset class="choice" id="nameSource">
+        <legend>Player name</legend>
+        <label class="option"><input type="radio" name="nameSource" value="account">
+          <span><strong>Your bfstats.io profile</strong>
+          <span class="muted">The active game profile on your account; sign in from the panel. Signed out, the viewer sends its profile's name as it opens; without one in 15 s the custom name below is used.</span></span></label>
+        <label class="option"><input type="radio" name="nameSource" value="install">
+          <span><strong>A profile from this PC's game install</strong>
+          <span class="muted" id="install-note">Looking for the game...</span></span></label>
+        <div class="indent" id="install-fields">
+          <select id="installProfile"></select>
+          <label for="gameDir">Game folder (empty: found automatically)</label>
+          <div class="row">
+            <input id="gameDir" type="text" spellcheck="false" placeholder="Battlefield 1942 folder">
+            <button type="button" class="fit" id="rescan">Find</button>
+          </div>
+          <div class="error" data-error="gameDir"></div>
+        </div>
+        <label class="option"><input type="radio" name="nameSource" value="custom">
+          <span><strong>Custom name</strong></span></label>
+      </fieldset>
+
+      <label for="playerName">Custom name (also the fallback)</label>
+      <input id="playerName" type="text" maxlength="32" spellcheck="false">
+      <div class="error" data-error="playerName"></div>
+
+      <label for="team">Team</label>
+      <select id="team">
+        <option value="0">Auto</option>
+        <option value="1">Team 1</option>
+        <option value="2">Team 2</option>
+      </select>
+
+      <label for="viewerBase">Viewer</label>
+      <div class="row">
+        <input id="viewerBase" type="text" spellcheck="false">
+        <button type="button" class="fit" id="preset-live">Live</button>
+        <button type="button" class="fit" id="preset-local">Local</button>
+      </div>
+      <div class="error" data-error="viewerBase"></div>
+      <div class="muted">Joins open <span class="mono" id="viewer-example"></span></div>
+
+      <label for="siteBase">bfstats.io address (sign-in and profiles; used from the next start)</label>
+      <input id="siteBase" type="text" spellcheck="false">
+      <div class="error" data-error="siteBase"></div>
+      <label for="apiBase">Account API (empty: the address above)</label>
+      <input id="apiBase" type="text" spellcheck="false" placeholder="Same as the bfstats.io address">
+      <div class="error" data-error="apiBase"></div>
+
+      <label for="wsPort">Sidecar socket port (the next free one is used if taken)</label>
+      <input id="wsPort" type="number" min="1024" max="65535">
+      <div class="error" data-error="wsPort"></div>
+
+      <label for="engine">Sidecar engine (used from the next join)</label>
+      <select id="engine">
+        <option value="kotlin">Native (Kotlin)</option>
+        <option value="node">Node</option>
+      </select>
+      <div class="error" data-error="engine"></div>
+      <div class="muted" id="engine-note"></div>
+
+      <label class="inline" id="startAtLogin-row" hidden><input id="startAtLogin" type="checkbox"> Start at login</label>
+
+      <div class="actions">
+        <span id="saved" class="muted" aria-live="polite"></span>
+        <button type="button" id="cancel">Close</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </main>
+  <script src="settings.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+rem *** Create strategic areas ***
+rem *** `create <name> <corner> <position> <radius>`: a corner, then the area's
+rem *** centre (the box is the corner mirrored through it).
+rem *** Coral Sea (written for 1942 Reforged). Engine x/z (the viewer's x, -z).
+rem *** Two areas: each side's patrol line, forward of its carrier past the
+rem *** middle of the sea (Japan's 620 m from the Hornet, the US's 640 m from
+rem *** the Hiryu). The level has no flag, so the SAI only guards its own areas,
+rem *** and an air guard flies to the area's centre (`orderAirBot`): the two
+rem *** patrols cross 270 m apart and each pilot is within radio range (900 m,
+rem *** air-tasking.js) of the enemy's planes and carrier. The islands (the US
+rem *** guns) are no area: as areas they drew the Japanese planes to circle
+rem *** empty islands (no one spawns there), and carrier areas at the carriers
+rem *** kept every plane circling its own deck.
+
+aiStrategicArea.create JapanesePatrol 850/750 1000/900 200
+aiStrategicArea.create AmericanPatrol 950/1000 1100/1150 200
+
+aiStrategicArea.setActive JapanesePatrol
+AIStrategicArea.addNeighbour AmericanPatrol
+aiStrategicArea.addObjectTypeFlag Carrier1
+AIStrategicArea.setOrderPosition Infantery 1316/1757
+AIStrategicArea.setOrderPosition Plane 1000/900
+AIStrategicArea.setOrderPosition Boat 1316/1700
+AIStrategicArea.setOrderPosition LandingCraft 1316/1700
+aiStrategicArea.setSide 1
+
+aiStrategicArea.setActive AmericanPatrol
+AIStrategicArea.addNeighbour JapanesePatrol
+aiStrategicArea.addObjectTypeFlag Carrier2
+AIStrategicArea.setOrderPosition Infantery 800/312
+AIStrategicArea.setOrderPosition Plane 1100/1150
+AIStrategicArea.setOrderPosition Boat 800/370
+AIStrategicArea.setOrderPosition LandingCraft 800/370
+aiStrategicArea.setSide 2

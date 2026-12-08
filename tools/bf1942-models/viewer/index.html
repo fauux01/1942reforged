@@ -1,0 +1,734 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store">
+<title>BF1942 mesh &middot; models</title>
+<link rel="icon" href="./favicon.ico">
+<script>
+// mesh.bfstats.io has no map page (mesh/nginx.conf sends it to play.bfstats.io),
+// so its bar drops the Maps tab (shell.css). Set before the bar paints.
+if (location.hostname === 'mesh.bfstats.io') document.documentElement.classList.add('shell-no-maps');
+// The controls built for testing the extracts (wireframe, axes, part trees and
+// the like) stay out of a visitor's way; `?dev=1` brings them back (shell.css).
+if (new URLSearchParams(location.search).get('dev') === '1') document.documentElement.classList.add('shell-dev');
+</script>
+<link rel="stylesheet" href="./tokens.css">
+<link rel="stylesheet" href="./shell.css">
+<link rel="stylesheet" href="./index.css">
+</head>
+<body>
+<nav class="shell-nav">
+  <div class="shell-bar">
+    <span class="shell-brand"><img class="shell-brand-sigil" src="./bfstats-logo.webp" alt="bfstats.io" width="26" height="26"><b>mesh</b></span>
+    <span class="shell-tabs">
+      <a href="./index.html" aria-current="page">Models</a>
+      <a class="shell-tab-maps" href="./play/index.html">Maps</a>
+      <a href="./kits.html">Kits</a>
+    </span>
+    <span class="shell-spacer"></span>
+    <button type="button" class="shell-search" id="shell-search" aria-haspopup="dialog">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <span>Search name, faction, map&hellip;</span><kbd>/</kbd>
+    </button>
+  </div>
+</nav>
+<aside id="inspector-aside">
+  <div class="inspector-header">
+    <h1 class="inspector-title">Model inspector</h1>
+    <button type="button" class="controls-collapse-btn" id="controls-collapse-btn" aria-label="Collapse controls" aria-expanded="true">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="m3 6 5 5 5-5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Hide</span>
+    </button>
+  </div>
+  <div id="current">
+    <div id="current-card" class="side-none">
+      <img id="current-thumb" alt="" hidden>
+      <div class="current-text">
+        <div id="current-name">&mdash;</div>
+        <div id="current-meta"></div>
+        <div id="current-side"></div>
+      </div>
+    </div>
+    <button type="button" class="browse" id="browse-open">
+      <span>Browse armoury</span><kbd>/</kbd>
+    </button>
+  </div>
+
+  <section class="panel" id="variant-panel" hidden>
+    <h2 class="panel-title">Variant</h2>
+    <div class="field-grid">
+      <label class="field"><span>Build</span><select id="configuration" class="select"></select></label>
+      <label class="field"><span>Skin</span><select id="skin" class="select"></select></label>
+    </div>
+    <div id="variant-summary" class="callout"></div>
+  </section>
+
+  <section class="panel" id="display-panel" data-dev>
+    <h2 class="panel-title">Display</h2>
+    <div class="toggle-row">
+      <label class="toggle"><input type="checkbox" id="spin"><span>auto-rotate</span></label>
+      <label class="toggle"><input type="checkbox" id="axes" checked><span>axes + ground grid</span></label>
+    </div>
+    <label class="field" id="envmap-field" hidden>
+      <span>Reflected sky</span><select id="envmap-level" class="select"></select>
+    </label>
+    <div id="envmap-summary" class="note" hidden></div>
+    <details class="disclosure">
+      <summary>Technical display options</summary>
+      <div class="disclosure-body">
+        <label class="toggle"><input type="checkbox" id="wireframe"><span>wireframe</span></label>
+        <label class="toggle"><input type="checkbox" id="untextured"><span>flat grey</span></label>
+        <label class="toggle"><input type="checkbox" id="doubleside"><span>force double-sided</span></label>
+        <label class="toggle"><input type="checkbox" id="explode"><span>explode parts</span></label>
+        <div class="range-row" id="explode-row" hidden>
+          <input type="range" class="range" id="explode-amount" min="0" max="1" step="0.01" value="0.5" aria-label="Explode distance">
+          <output id="explode-output" title="Furthest any part has moved from its assembled position">0.00 m</output>
+        </div>
+      </div>
+    </details>
+  </section>
+
+  <section class="panel" id="armour-panel">
+    <h2 class="panel-title">Armour</h2>
+    <label class="toggle"><input type="checkbox" id="collision"><span>show armour regions</span></label>
+    <label class="field"><span>Enemy weapon</span><select id="weapon" class="select"></select></label>
+    <div id="weapon-summary" class="weapon-summary"></div>
+    <div id="collision-legend" hidden>
+      <div class="ramp" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+      <div class="ramp-labels"><span>Vulnerable</span><span>Protected</span></div>
+      <div id="legend-materials"></div>
+      <div class="legend-hint" id="legend-hint">Select a material to isolate it; select it again to show all.</div>
+    </div>
+    <p class="note" id="collision-note">
+      Colours show inferred relative protection. Pick a weapon to colour by its
+      actual damage table. Click a region, then drag the shot arrow or use the angle control.
+    </p>
+    <div id="hit-details" aria-live="polite">
+      <div class="empty">No collision face selected.</div>
+    </div>
+  </section>
+
+  <section class="panel" id="model-panel" data-dev>
+    <h2 class="panel-title">Model</h2>
+    <details class="disclosure">
+      <summary>Model details</summary>
+      <div class="model-details">
+        <div id="stats"></div>
+        <div class="detail-label">Missing textures</div>
+        <ul class="missing" id="missing"></ul>
+        <div class="detail-label">Part tree</div>
+        <div id="tree"></div>
+      </div>
+    </details>
+  </section>
+</aside>
+<div class="stage">
+  <main>
+    <div id="crumb" hidden></div>
+    <div id="banner" hidden></div>
+    <button type="button" class="stage-touchpad-toggle" id="stage-touchpad-toggle" aria-label="Toggle touchpad control" aria-pressed="false" hidden>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="8" cy="8" r="6"/><circle cx="8" cy="8" r="2.5"/><path d="M8 2v2M8 12v2M2 8h2M12 8h2"/></svg>
+      <span>Pad</span>
+    </button>
+    <div id="touchpad-disk-wrap" class="touchpad-disk-wrap" hidden>
+      <div class="touchpad-head">
+        <button type="button" class="touchpad-station-btn" id="touchpad-station-btn" title="Cycle station">
+          <svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor"><path d="M2 4h8M7 1l3 3-3 3M10 8H2M5 11l-3-3 3-3" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="touchpad-station-name">Gunner</span>
+        </button>
+        <button type="button" class="touchpad-close-btn" id="touchpad-close-btn" aria-label="Hide touchpad">&times;</button>
+      </div>
+      <div class="touchpad-disk" id="touchpad-disk">
+        <div class="touchpad-cross-h"></div>
+        <div class="touchpad-cross-v"></div>
+        <div class="touchpad-puck" id="touchpad-puck">
+          <span class="touchpad-puck-label" id="touchpad-puck-label">FIRE</span>
+        </div>
+      </div>
+    </div>
+  </main>
+  <button type="button" class="stage-controls-fab" id="stage-controls-fab" aria-label="Show controls" hidden>
+    <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 4h7M13 4h1M2 8h2M8 8h6M2 12h9M15 12h-1M9 2.5v3M4 6.5v3M11 10.5v3"/></svg>
+    <span>Controls</span>
+  </button>
+  <div id="hints" aria-hidden="true"></div>
+  <section id="crew" class="crew" data-collapsed="false" hidden aria-label="Crew stations">
+    <div class="crew-head">
+      <span class="crew-title">Crew stations</span>
+      <span class="crew-count" id="crew-count"></span>
+      <span class="crew-keys" id="crew-keys"></span>
+      <button type="button" class="crew-btn" id="view-touchpad" aria-pressed="false" hidden>Pad</button>
+      <button type="button" class="crew-btn" id="view-orbit" aria-pressed="true" hidden>Orbit</button>
+      <button type="button" class="crew-btn crew-collapse" id="crew-collapse" aria-expanded="true" aria-controls="crew-row" aria-label="Collapse crew stations">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1.5 3.5 5 7l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="crew-row" id="crew-row"></div>
+  </section>
+</div>
+
+<div id="browser" hidden role="dialog" aria-modal="true" aria-label="Browse models">
+  <div class="browser-head">
+    <h2>Armoury</h2>
+    <label class="browser-search">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="m10.5 10.5 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <input id="browser-search" type="search" placeholder="Search name, faction, map&hellip;"
+             autocomplete="off" spellcheck="false" aria-label="Search models">
+    </label>
+    <button type="button" class="browser-filter-toggle" id="browser-filter-toggle" aria-expanded="false" aria-controls="facets">
+      <svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 3.5h12M4 8h8M6.5 12.5h3" stroke-linecap="round"/></svg>
+      <span>Filters</span>
+      <span class="filter-count-badge" id="filter-count-badge" hidden>0</span>
+    </button>
+    <span id="browser-count"></span>
+    <span class="spacer"></span>
+    <div class="layout-switch" id="layout-switch" role="group" aria-label="Layout">
+      <button type="button" data-layout="grid" aria-pressed="true">Grid</button>
+      <button type="button" data-layout="scale" aria-pressed="false">Scale</button>
+      <button type="button" data-layout="plot" aria-pressed="false">Plot</button>
+    </div>
+    <select id="browser-sort" class="select" aria-label="Sort">
+      <option value="name">Name</option>
+      <option value="triangles">Triangles</option>
+      <option value="parts">Parts</option>
+      <option value="length">Size</option>
+      <option value="hitpoints">Hit points</option>
+      <option value="levels">Map appearances</option>
+      <option value="variants">Variants</option>
+      <option value="missing">Unresolved textures</option>
+    </select>
+    <button type="button" class="browser-close" id="browse-close">Close <kbd>Esc</kbd></button>
+  </div>
+  <div id="facets"></div>
+  <div id="browser-body"></div>
+</div>
+
+<!-- The vendored example loaders import three by bare specifier. -->
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js" } }
+</script>
+<script type="module">
+import './asset-retry-install.js';
+import * as THREE from 'three';
+import { GLTFLoader } from './glb-loader.js';
+import { OrbitControls } from './vendor/controls/OrbitControls.js';
+import { createLoadOverlay } from './progress.js';
+import { selectMod } from './mods.js';
+import { createArmourInspector } from './model-armour.js';
+import { createEnvReflection } from './model-envmap.js';
+import { createModelDisplay } from './model-display.js';
+import { createModelRig, keyOf } from './model-rig.js';
+import { createEngineClips } from './model-clips.js';
+import { createGunTriggers } from './model-guns.js';
+import { createSeatCams } from './model-seat-cams.js';
+import { createCrewConsole } from './model-crew.js';
+import { createTouchpad } from './model-touchpad.js';
+import { createVariantPicker, configurationLabel, normalizeVariants, skinLabel, skinValue,
+         variantKey } from './model-variants.js';
+import { createArmouryBrowser } from './model-browser.js';
+import { installTestHooks } from './model-test-hooks.js';
+import { disposeModel } from './dispose-model.js';
+import { installControlsCollapse } from './controls-collapse.js';
+
+// Which game's assets this page serves, and the directory they hang off:
+// 'models' for vanilla, 'models/mods/eod' for a mod. Resolved before anything
+// is fetched, and it draws the nav's mod picker as a side effect.
+const activeMod = await selectMod('models');
+const MODELS_BASE = activeMod.paths.models;
+
+const main = document.querySelector('main');
+// preserveDrawingBuffer lets the headless checks read the canvas back after a
+// render; without it the buffer is cleared on composite and reads come back blank.
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+main.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0c0c0c);   // --mm-stage in tokens.css
+
+const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 2000);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true;
+controls.addEventListener('change', () => startAnimating());
+
+// Neutral three-point rig: nothing here should flatter the asset, the point is
+// to see what the extraction actually produced.
+scene.add(new THREE.HemisphereLight(0xbfc6d0, 0x2a2b20, 1.5));
+const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(4, 7, 5); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.7); fill.position.set(-5, 2, -4); scene.add(fill);
+
+const helpers = new THREE.Group();
+const grid = new THREE.GridHelper(20, 20, 0x3a3a3a, 0x1f1f1f);
+helpers.add(grid, new THREE.AxesHelper(2));
+scene.add(helpers);
+
+let current = null;
+let currentEntry = null;
+let currentVariant = null;
+let framing = null;
+let loadSequence = 0;
+
+// Portrait camera distance, as a multiple of the model's longest box side.
+// Fixed on purpose: a constant multiple is what puts every thumbnail on one
+// scale, and `dimensions.maxExtent` in the manifest is the same measurement so
+// the browse view can reproduce it without loading any geometry.
+const PORTRAIT_DISTANCE = 2.4;
+// Three-quarter view. x and z scale with the camera distance, y with the extent
+// itself, so the eye sits a little above the model rather than above the scene.
+const PORTRAIT_OFFSET = { x: .62, y: .38, z: .47 };
+// What the camera's true distance works out to, in extents. The scale lineup
+// needs this to turn a thumbnail's pixel width back into metres.
+const PORTRAIT_EXTENTS = Math.hypot(
+  PORTRAIT_OFFSET.x * PORTRAIT_DISTANCE,
+  PORTRAIT_OFFSET.y,
+  PORTRAIT_OFFSET.z * PORTRAIT_DISTANCE,
+);
+
+/** Longest side of the visible box — collision hulls are not the silhouette. */
+function portraitExtent(root) {
+  const box = new THREE.Box3();
+  root.traverseVisible(object => {
+    if (!object.isMesh) return;
+    if (object.name && object.name.toLowerCase().includes('collision')) return;
+    box.expandByObject(object);
+  });
+  if (box.isEmpty()) return null;
+  const size = box.getSize(new THREE.Vector3());
+  return { centre: box.getCenter(new THREE.Vector3()), extent: Math.max(size.x, size.y, size.z) };
+}
+
+function setCameraView(index, total = 3) {
+  if (!framing) return;
+  const angle = -Math.PI * .22 + (Math.PI * 2 * index / Math.max(total, 1));
+  const aspect = camera.aspect || (main.clientWidth / (main.clientHeight || 1));
+  const fitMult = aspect < 1.0 ? 1.85 / Math.max(aspect, 0.45) : 1.85;
+  const distance = framing.radius * fitMult;
+  camera.position.set(
+    framing.centre.x + Math.cos(angle) * distance,
+    framing.centre.y + framing.radius * .72,
+    framing.centre.z + Math.sin(angle) * distance,
+  );
+  controls.target.copy(framing.centre);
+  controls.update();
+}
+
+function resize() {
+  const w = main.clientWidth, h = main.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  invalidate();
+}
+addEventListener('resize', resize);
+// The crew console collapses and the column stacks on narrow screens, and
+// neither fires a window resize.
+new ResizeObserver(() => resize()).observe(main);
+
+/** Keep a styled range's olive fill in step with its value. */
+function syncRange(input) {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 1);
+  const share = max === min ? 0 : (Number(input.value) - min) / (max - min);
+  input.style.setProperty('--fill', `${(share * 100).toFixed(1)}%`);
+}
+document.addEventListener('input', event => {
+  if (event.target.matches?.('input.range')) syncRange(event.target);
+});
+
+function attr(value) {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;');
+}
+
+// --- On-demand rendering ---------------------------------------------------
+//
+// Instead of spinning the GPU every frame, we render only when something has
+// actually changed. invalidate() schedules a single render frame. For
+// continuous animations (damping, auto-rotate, rate-driven rig parts, track
+// scrolling) startAnimating() runs a self-terminating rAF loop that stops when
+// every continuous source reports idle.
+
+const clock = new THREE.Clock();
+let renderScheduled = false;
+let animating = false;
+
+/** Schedule a single render on the next frame. Safe to call many times. */
+function invalidate() {
+  if (renderScheduled || animating) return;
+  renderScheduled = true;
+  requestAnimationFrame(() => {
+    renderScheduled = false;
+    controls.update();
+    renderer.render(scene, camera);
+  });
+}
+
+/**
+ * Kick off a continuous rAF loop for animations that need every-frame updates.
+ * The loop self-terminates once no continuous source is active.
+ */
+function startAnimating() {
+  if (animating) return;
+  animating = true;
+  renderScheduled = false;          // superseded by the continuous loop
+  clock.getDelta();                 // reset the clock so the first dt is clean
+  (function tick() {
+    const dt = Math.min(clock.getDelta(), 0.1);
+    rig.advanceRates(dt);
+    rig.advanceScroll(dt);
+    seatCams.advanceGlide(dt);
+    const gearMoving = crewConsole.advanceGear(dt);
+    const hasFire = gunTriggers.guns.advance(dt);
+    const hasPad = touchpad.advanceTouchpad(dt);
+    if (engineClips.mixer && (engineClips.engineRunning || engineClips.ambientActions.length)) engineClips.mixer.update(dt);
+    // Engine-tail propellers and rotors turn on the engine's own revs.
+    const lodsMoving = engineClips.hasEngine && engineClips.advanceLods(dt);
+    // controls.update() returns true while damping or auto-rotate is still
+    // moving the camera, false once it has settled.
+    const controlsMoving = controls.update();
+    renderer.render(scene, camera);
+
+    // Keep animating only while at least one continuous source is active.
+    const hasRates = rig.rigged.some(part =>
+      Object.entries(part.axes).some(([, spec]) =>
+        spec.driver === 'rate' && (rig.inputValues.get(keyOf(part.control, spec.input)) ?? 0) !== 0));
+    const hasScroll = rig.scrolling.some(part =>
+      (rig.inputValues.get(keyOf(part.control, 'c_PIThrottle')) ?? 0) !== 0);
+    // A running engine keeps the loop going even while its revs are still 0
+    // (the pedal at rest): the lever moves between frames.
+    const hasClips = Boolean(engineClips.mixer && (engineClips.engineRunning || engineClips.ambientActions.length))
+      || lodsMoving || (engineClips.hasEngine && engineClips.engineRunning);
+
+    if (hasRates || hasScroll || hasClips || hasFire || gearMoving || seatCams.cameraGlide || controlsMoving || hasPad) {
+      requestAnimationFrame(tick);
+    } else {
+      animating = false;
+    }
+  })();
+}
+
+const armour = await createArmourInspector({
+  get camera() { return camera; }, get controls() { return controls; },
+  get current() { return current; }, get framing() { return framing; },
+  get invalidate() { return invalidate; }, get main() { return main; },
+  get MODELS_BASE() { return MODELS_BASE; }, get renderer() { return renderer; },
+  get renderHints() { return renderHints; }, get scene() { return scene; },
+  get syncRange() { return syncRange; },
+});
+
+const envReflection = await createEnvReflection({
+  get activeMod() { return activeMod; }, get startAnimating() { return startAnimating; },
+});
+
+const display = createModelDisplay({
+  get applyCollisionState() { return armour.applyCollisionState; },
+  get current() { return current; }, get invalidate() { return invalidate; },
+  get isCollisionMesh() { return armour.isCollisionMesh; }, get syncRange() { return syncRange; },
+});
+document.getElementById('axes').addEventListener('change', e => { helpers.visible = e.target.checked; invalidate(); });
+document.getElementById('spin').addEventListener('change', e => {
+  controls.autoRotate = e.target.checked;
+  controls.autoRotateSpeed = 1.6;
+  if (e.target.checked) startAnimating(); else invalidate();
+});
+
+const rig = createModelRig({
+  get rememberMap() { return display.rememberMap; },
+});
+
+const engineClips = createEngineClips({
+  get inputValues() { return rig.inputValues; },
+  get invalidate() { return invalidate; }, get refreshCrew() { return crewConsole.refreshCrew; },
+  get startAnimating() { return startAnimating; },
+});
+
+const gunTriggers = createGunTriggers({
+  get attr() { return attr; }, get camera() { return camera; },
+  get rememberMap() { return display.rememberMap; }, get scene() { return scene; },
+  get startAnimating() { return startAnimating; },
+});
+
+const seatCams = createSeatCams({
+  get camera() { return camera; }, get controls() { return controls; },
+  get current() { return current; }, get framing() { return framing; },
+  get markActiveView() { return crewConsole.markActiveView; }, get startAnimating() { return startAnimating; },
+});
+
+const crewConsole = createCrewConsole({
+  get animatedNodes() { return engineClips.animatedNodes; },
+  get applyRig() { return rig.applyRig; }, get browser() { return armoury.browser; },
+  get buildTrigger() { return gunTriggers.buildTrigger; },
+  get engineRunning() { return engineClips.engineRunning; },
+  get fireGroups() { return gunTriggers.fireGroups; }, get goToView() { return seatCams.goToView; },
+  get hasEngine() { return engineClips.hasEngine; },
+  get inputValues() { return rig.inputValues; }, get mixer() { return engineClips.mixer; },
+  get orbitView() { return seatCams.orbitView; }, get renderHints() { return renderHints; },
+  get rigged() { return rig.rigged; }, get seatViews() { return seatCams.seatViews; },
+  get setEngine() { return engineClips.setEngine; }, get setInput() { return rig.setInput; },
+  get startAnimating() { return startAnimating; },
+  get startFiring() { return gunTriggers.startFiring; },
+  get stopFiring() { return gunTriggers.stopFiring; }, get syncRange() { return syncRange; },
+  get updateTouchpadUI() { return touchpad.updateTouchpadUI; },
+});
+
+const touchpad = createTouchpad({
+  get crew() { return crewConsole.crew; }, get inputValues() { return rig.inputValues; },
+  get setActiveStation() { return crewConsole.setActiveStation; },
+  get setCrewInput() { return crewConsole.setCrewInput; },
+  get startAnimating() { return startAnimating; },
+  get startFiring() { return gunTriggers.startFiring; },
+  get stopFiring() { return gunTriggers.stopFiring; },
+});
+
+/** Mouse hints under the stage, for what the current state accepts. */
+function renderHints() {
+  const hints = ['Drag orbit', 'Scroll zoom', 'Right-drag pan'];
+  if (armour.collision) hints.push('Click a face to place a shot');
+  hints.push('/ armoury');
+  document.getElementById('hints').innerHTML =
+    hints.map(hint => `<span>${hint}</span>`).join('<span class="sep">·</span>');
+}
+
+const loader = new GLTFLoader();
+const overlay = createLoadOverlay(main, { placement: 'corner' });
+// Cache-busting is an iteration aid, not a production behaviour. The models are
+// regenerated constantly while extracting, so locally (and with ?nocache
+// anywhere) never serve a cached one — but on the deployed viewer it means
+// every swap back to a model already seen re-downloads several MB and throws
+// away the Cache-Control nginx sets.
+const DEV_ORIGIN = ['localhost', '127.0.0.1', '[::1]', ''].includes(location.hostname);
+const NO_CACHE = DEV_ORIGIN || new URLSearchParams(location.search).has('nocache');
+const bust = () => (NO_CACHE ? `?t=${Date.now()}` : '');
+
+const variantPicker = createVariantPicker({
+  get attr() { return attr; }, get currentEntry() { return currentEntry; },
+  get show() { return show; },
+});
+
+async function show(entry, variant) {
+  const sequence = ++loadSequence;
+  let report;
+  let gltf;
+  main.dataset.loadState = 'loading';
+  variantPicker.syncVariantControls(entry, variant);
+  const load = overlay.begin(entry.name);
+  // Textures are embedded in the .glb here, so the model is the whole transfer
+  // and the report is a rounding error beside it.
+  load.step('model', { label: 'model', weight: 40 });
+  load.step('report', { label: 'armour report', weight: 1 });
+
+  try {
+    const loaded = await Promise.all([
+      loader.loadAsync(
+        `${MODELS_BASE}/${variant.glb}${bust()}`,
+        e => load.bytes('model', e.loaded, e.lengthComputable ? e.total : 0),
+      ),
+      fetch(`${MODELS_BASE}/${variant.report}${bust()}`).then(response => {
+        if (!response.ok) throw new Error(`report returned ${response.status}`);
+        return response.json();
+      }).then(json => { load.finish('report'); return json; }),
+    ]);
+    gltf = loaded[0];
+    report = loaded[1];
+    if (sequence !== loadSequence) {
+      disposeModel(gltf.scene);
+      return false;
+    }
+    load.end();
+
+    if (current) {
+      scene.remove(current);
+      disposeModel(current);
+    }
+    currentEntry = entry;
+    currentVariant = variant;
+    current = gltf.scene;
+    armoury.markCurrent(entry, variant);
+    armoury.renderCrumb(entry, variant);
+    main.dataset.model = entry.name;
+    main.dataset.variant = variantKey(variant);
+    main.dataset.loadState = 'ready';
+    main.dataset.variantIndex = String(variant.index);
+    main.dataset.modelIndex = String(entry.index);
+  } catch (error) {
+    if (sequence === loadSequence) {
+      main.dataset.loadState = 'error';
+      load.fail(error.message);
+      const banner = document.getElementById('banner');
+      banner.hidden = false;
+      banner.textContent = `Could not load ${variant.glb}: ${error.message}`;
+    }
+    throw error;
+  }
+
+  envReflection.forgetModelMaterials();
+  current.traverse(obj => {
+    // Remember authored positions so the explode slider can scale them.
+    obj.userData.home = obj.position.clone();
+    if (obj.isMesh) for (const m of [obj.material].flat()) {
+      display.rememberMap(m);
+      // glTF has no additive blend mode; the exporter marks muzzle-flash and
+      // tracer-glow materials (`blendDest one` in the .rs) via extras, which
+      // GLTFLoader lands in userData.
+      if (m.userData?.additive) {
+        m.blending = THREE.AdditiveBlending;
+        m.transparent = true;
+        m.depthWrite = false;
+        m.needsUpdate = true;
+      }
+      // `extras.envmap` rides in the same userData. A muzzle flash never
+      // carries it, so the additive branch above and this one never collide.
+      envReflection.bindModelEnvmap(m);
+    }
+  });
+  rig.collectRig(current);
+  scene.add(current);
+  armour.adoptModel(current, report, entry);
+  rig.collectScrolling(current);
+  engineClips.collectAnimations(gltf);
+  gunTriggers.guns.collect(current);
+  seatCams.collectViews(current);
+  seatCams.cancelGlide();
+  crewConsole.buildCrew(entry);
+  display.applyState();
+  envReflection.updateEnvSummary();
+
+  const box = new THREE.Box3().setFromObject(current);
+  const size = box.getSize(new THREE.Vector3());
+  framing = { centre: box.getCenter(new THREE.Vector3()), radius: Math.max(size.x, size.y, size.z) };
+  grid.position.y = box.min.y;
+  setCameraView(0);
+  camera.near = framing.radius / 200; camera.far = framing.radius * 60;
+  camera.updateProjectionMatrix();
+
+  document.getElementById('stats').innerHTML = [
+    ['build', configurationLabel(variant.configuration)],
+    ['skin', skinLabel(skinValue(variant))],
+    ['parts', report.parts],
+    ['triangles', report.triangles.toLocaleString()],
+    ['collision triangles', (report.collisionTriangles || 0).toLocaleString()],
+    ['collision materials', (report.collisionMaterials || []).join(', ') || 'none'],
+    ['hit points', report.armor?.maxHitpoints ?? 'not declared'],
+    ['critical at', report.armor?.criticalDamage ?? 'not declared'],
+    ['splash material', report.armor?.splashMaterial ?? 'not declared'],
+    ['weapons', (entry.weapons || []).join(', ') || 'none'],
+    ['textures bound', report.texturesResolved ? Object.keys(report.texturesResolved).length : 0],
+    ['size', `${size.x.toFixed(2)} x ${size.y.toFixed(2)} x ${size.z.toFixed(2)} m`],
+  ].map(([k, v]) => `<div class="stat"><span>${k}</span><span>${v}</span></div>`).join('');
+
+  const missing = report.texturesNotFound || [];
+  document.getElementById('missing').innerHTML =
+    missing.length ? missing.map(t => `<li>${attr(t)}</li>`).join('') : '<li class="none">none</li>';
+  const resolvedCount = report.texturesResolved ? Object.keys(report.texturesResolved).length : 0;
+  const texturesTotal = resolvedCount + missing.length;
+  if (texturesTotal) {
+    document.getElementById('variant-summary').insertAdjacentHTML('beforeend',
+      ` <span class="sep">·</span> <span class="${missing.length ? 'tone-warn' : 'tone-ok'}">`
+      + `${resolvedCount}/${texturesTotal} textures</span>`);
+  }
+
+  document.getElementById('tree').innerHTML = (report.partTree || [])
+    .slice().reverse()
+    .map(l => l.replace(/\[(.*?)\]/, '<b>[$1]</b>'))
+    .join('\n');
+
+  const banner = document.getElementById('banner');
+  if (entry.textureFallbacks && entry.textureFallbacks.length) {
+    banner.hidden = false;
+    banner.textContent =
+      `The extractor did not resolve vanilla texture.rfa from the current archive layout — textures shown are borrowed from ${entry.textureFallbacks.join(', ')} and may not match the vanilla UV layout.`;
+  } else if (missing.length) {
+    banner.hidden = false;
+    banner.textContent = `${missing.length} texture(s) could not be resolved in this mod chain.`;
+  } else {
+    banner.hidden = true;
+  }
+  return true;
+}
+
+const rawManifest = await fetch(`${MODELS_BASE}/models.json${bust()}`).then(response => {
+  if (!response.ok) throw new Error(`manifest returned ${response.status}`);
+  return response.json();
+});
+const manifest = rawManifest.map((entry, index) => ({
+  ...entry,
+  index,
+  variants: normalizeVariants(entry),
+}));
+async function showVariant(modelIndex, variantIndex = null) {
+  const entry = manifest[modelIndex];
+  if (!entry) throw new Error(`unknown model index ${modelIndex}`);
+  const selected = variantIndex === null
+    ? entry.variants.find(variant => variant.glb === entry.glb) || entry.variants[0]
+    : entry.variants[variantIndex];
+  if (!selected) throw new Error(`unknown variant index ${variantIndex} for ${entry.name}`);
+  return show(entry, selected);
+}
+
+const armoury = createArmouryBrowser({
+  get attr() { return attr; }, get camera() { return camera; },
+  get currentEntry() { return currentEntry; }, get damageTables() { return armour.damageTables; },
+  get manifest() { return manifest; }, get MODELS_BASE() { return MODELS_BASE; },
+  get PORTRAIT_EXTENTS() { return PORTRAIT_EXTENTS; }, get showVariant() { return showVariant; },
+});
+
+installControlsCollapse({ get resize() { return resize; } });
+
+const testHooks = installTestHooks({
+  get camera() { return camera; }, get clipActions() { return engineClips.clipActions; },
+  get computeHitDamage() { return armour.computeHitDamage; }, get controls() { return controls; },
+  get crew() { return crewConsole.crew; }, get current() { return current; },
+  get currentEntry() { return currentEntry; }, get currentVariant() { return currentVariant; },
+  get damageTables() { return armour.damageTables; },
+  get engineRunning() { return engineClips.engineRunning; },
+  get fireGroups() { return gunTriggers.fireGroups; },
+  get getCollision() { return armour.getCollision; }, get guns() { return gunTriggers.guns; },
+  get helpers() { return helpers; }, get invalidate() { return invalidate; },
+  get manifest() { return manifest; }, get pickCenterHit() { return armour.pickCenterHit; },
+  get PORTRAIT_DISTANCE() { return PORTRAIT_DISTANCE; },
+  get PORTRAIT_OFFSET() { return PORTRAIT_OFFSET; },
+  get portraitExtent() { return portraitExtent; }, get scene() { return scene; },
+  get seatViews() { return seatCams.seatViews; }, get setCameraView() { return setCameraView; },
+  get setCollision() { return armour.setCollision; },
+  get setCollisionMaterial() { return armour.setCollisionMaterial; },
+  get setCrewInput() { return crewConsole.setCrewInput; },
+  get setHitAngle() { return armour.setHitAngle; }, get setWeapon() { return armour.setWeapon; },
+  get showVariant() { return showVariant; }, get startFiring() { return gunTriggers.startFiring; },
+  get stationRole() { return crewConsole.stationRole; },
+  get stopFiring() { return gunTriggers.stopFiring; },
+});
+
+/** `#Sherman/wreck|Kasserine_Pass` — shareable, and survives a reload. */
+function fromHash() {
+  const raw = decodeURIComponent(location.hash.replace(/^#/, ''));
+  if (!raw) return null;
+  const [name, key] = raw.split('/');
+  const entry = manifest.find(
+    candidate => candidate.name.toLowerCase() === name.toLowerCase());
+  if (!entry) return null;
+  const variant = key && entry.variants.find(candidate => variantKey(candidate) === key);
+  return { entry, variantIndex: variant ? variant.index : null };
+}
+
+if (manifest.length) {
+  const deep = fromHash();
+  await showVariant(deep ? deep.entry.index : 0, deep ? deep.variantIndex : null);
+}
+
+// Maps and Kits link here with ?browse from the shell's search pill.
+if (new URLSearchParams(location.search).has('browse')) {
+  const url = new URL(location.href);
+  url.searchParams.delete('browse');
+  history.replaceState(null, '', url.pathname + url.search + url.hash);
+  armoury.openBrowser();
+}
+
+resize();
+</script>
+</body>
+</html>

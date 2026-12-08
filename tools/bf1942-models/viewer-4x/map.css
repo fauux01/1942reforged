@@ -1,0 +1,1542 @@
+:root {
+  /* Neutral Depth, from tokens.css. The panel stays translucent: it floats
+     over the flythrough. */
+  --bg: var(--mm-bg);
+  --panel: rgba(19, 19, 19, .82);
+  --line: var(--mm-rule);
+  --text: var(--mm-ink-soft);
+  --muted: var(--mm-ink-muted);
+  --accent: var(--mm-accent-soft);
+  --warn: var(--mm-load-busy);
+  /* The game page's type is Trebuchet MS, the game's own UI face (the owner,
+     2026-11-16: "if you are using any other font in game you gotta change it
+     back to Trebuchet MS"). tokens.css's Geist stays for the models page. */
+  --mm-font-display: "Trebuchet MS", "Lucida Grande", "Lucida Sans Unicode", sans-serif;
+  --mm-font-mono: "Trebuchet MS", "Lucida Grande", "Lucida Sans Unicode", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  grid-template-rows: var(--nav-h) 1fr;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.5 var(--mm-font-mono);
+  overflow: hidden;
+}
+/* A match owns the screen. The shell above the stage is a browser's chrome —
+   the tabs out of here and the mod strip under them — and `play/`'s Instant
+   Battle screen, which is the same game from the other page, has neither. So
+   the bar and its grid row both go while a match is up. Declared after
+   `shell.css`, where the mod strip grows `--nav-h` on the same selector.
+   All three rules are needed. `display: none` takes the bar out of the grid
+   entirely, so the row has to be written again by hand: left as
+   `var(--nav-h) 1fr` the stage would become the first grid item, land in that
+   now-empty `0px` row and lose the whole pane. One row is the whole layout
+   here, because the body holds exactly the bar and the stage — the spawn
+   screen and everything else the match draws are inside `#stage` already. */
+:root.shell-playing { --nav-h: 0px; }
+:root.shell-playing body { grid-template-rows: 1fr; }
+:root.shell-playing .shell-nav { display: none; }
+/* The flythrough owns everything below the bar. Positioning it makes the
+   canvas and the three overlays resolve against the stage rather than the
+   viewport, so nothing has to know the bar's height. */
+#stage {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  /* The group `#flare-canvas`'s plus-lighter blends inside: without it the
+     blend reaches past the 3D canvas to the page and washes the frame white. */
+  isolation: isolate;
+}
+canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  touch-action: none;
+}
+#side {
+  position: absolute;
+  pointer-events: none;
+}
+#side {
+  pointer-events: auto;
+  z-index: 3;
+  top: 16px; left: 16px;
+  width: 260px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 14px;
+  backdrop-filter: blur(8px);
+}
+h1 {
+  font-size: 11px;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 10px;
+}
+select {
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 6px 8px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  font: inherit;
+}
+.stat { color: var(--muted); font-size: 12px; }
+.stat strong { color: var(--text); font-weight: 500; }
+label.opt {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+/* On-foot fire control. The crosshair is DOM over the canvas rather than
+   painted into it: four bars around a zero-size anchor at screen centre.
+   The weapon's own crossHairType decides the shape: CHTCrossHair is the
+   full cross, CHTIcon is the game's own `hk.tga` at the size and place
+   menu/InGame draws it, CHTNone and a scoped aim draw nothing. The dot
+   survives only as the fallback for a pack that has no `hk` in it.
+
+   The cross is `BfCrosshairNode`'s, read out of the client (ledger XHIT-14):
+   in the HUD's 800x600 virtual screen, stretched per axis like the rest of
+   the HUD (VHUD-11), each arm runs from `--ch-gap` off centre to
+   `--ch-gap + --ch-len`, both 5 units per degree of the weapon's whole
+   deviation plus the rect's 10, and is 1 unit thick (`Thickness 1`). So
+   the sizes below are units, `--ch-ux`/`--ch-uy` px each, set per frame by
+   updateCrosshair(). Each arm, and the 1x1 centre point the owner's server
+   draws (`serverCrossHairCenterPoint`, the layout's fill at (400,300)),
+   sits on the (400..401) line, just below and right of the exact centre.
+   The ink is the profile's `game.setCrossHairColor` / 256, written by
+   updateCrosshair(); the fallback here is the shipped profile's. */
+#crosshair {
+  position: absolute;
+  z-index: 2;
+  left: 50%; top: 50%;
+  width: 0; height: 0;
+  pointer-events: none;
+  --ch-ux: 1.2px;
+  --ch-uy: 1.2px;
+  --ch-gap-x: 0px;
+  --ch-gap-y: 0px;
+  --ch-len-x: 12px;
+  --ch-len-y: 12px;
+  --ch-ink: rgb(254, 254, 0);
+}
+#crosshair[hidden] { display: none; }
+#crosshair span {
+  position: absolute;
+  background: var(--ch-ink);
+}
+#crosshair .ch-dot { display: none; width: var(--ch-ux); height: var(--ch-uy); left: 0; top: 0; }
+#crosshair.ch-centre .ch-dot { display: block; }
+#crosshair.ch-icon .ch-dot { display: block; }
+/* `ch-art` is the pack's `hk` loaded, and stays once it has: it retires the
+   icon's fallback dot only, never the cross's centre point after a swap. */
+#crosshair.ch-icon.ch-art .ch-dot { display: none; }
+/* The CHTIcon picture. Sized per frame from the layout's own rect through
+   --ch-icon-w/h, because the HUD stretches its 800x600 virtual screen
+   independently on each axis (hud.js `_scaleFor`, VHUD-11) and this has to
+   land where the canvas would have put it. The art (white, with alpha) is a
+   mask over the shared `#crosshair span` rule's `--ch-ink` fill, so it takes
+   the crosshair colour; not an `<img>` or a `background` picture. */
+#crosshair .ch-pic {
+  display: none;
+  -webkit-mask: center / 100% 100% no-repeat;
+  mask: center / 100% 100% no-repeat;
+  image-rendering: pixelated;
+  width: var(--ch-icon-w, 20px); height: var(--ch-icon-h, 20px);
+  left: calc(var(--ch-icon-w, 20px) / -2);
+  top: calc(var(--ch-icon-h, 20px) / -2);
+}
+#crosshair.ch-icon.ch-art .ch-pic { display: block; }
+#crosshair .ch-n { width: var(--ch-ux); height: var(--ch-len-y); left: 0; bottom: var(--ch-gap-y); }
+#crosshair .ch-s { width: var(--ch-ux); height: var(--ch-len-y); left: 0; top: var(--ch-gap-y); }
+#crosshair .ch-w { height: var(--ch-uy); width: var(--ch-len-x); top: 0; right: var(--ch-gap-x); }
+#crosshair .ch-e { height: var(--ch-uy); width: var(--ch-len-x); top: 0; left: var(--ch-gap-x); }
+#crosshair.ch-icon .ch-n, #crosshair.ch-icon .ch-s,
+#crosshair.ch-icon .ch-w, #crosshair.ch-icon .ch-e { display: none; }
+/* The in-game HUD proper -- health bar, stance figure, magazine picture,
+   vehicle panels -- painted by hud.js from the game's own hud-layout.json
+   rects and sprites, not styled here. Sits above the 3D canvas (z-index 0)
+   and below the DOM crosshair (both z-index 2, untouched this
+   round); the generic `canvas` rule above already gives it position/inset/
+   size, so only the stacking and click-through need overriding. */
+#hud-canvas {
+  z-index: 2;
+  pointer-events: none;
+}
+/* The 3D name tags (nametag-layer.js): over the view, under the HUD. */
+#nametag-canvas {
+  z-index: 1;
+  pointer-events: none;
+}
+/* The authority-mode "TIME TO SPAWN" bar rides over the deploy screen
+   (z 11) and the in-game HUD alike while a wave is awaited. */
+#spawn-timer {
+  z-index: 14;
+  pointer-events: none;
+}
+#spawn-timer[hidden] { display: none !important; }
+/* The radio strip and the message log (comms.js): the engine draws both in
+   the same overlay pass as the HUD, after it, and after the spawn screen and
+   the map (menu/InGame's root chain: ShowMap 14, Kit/ShowKit 17, the chat,
+   server and kill messages 38-40, the score board 47). So the same z as
+   #fullmap.deploy and #scoreboard, between them in the DOM. */
+#comms-canvas {
+  z-index: 11;
+  pointer-events: none;
+}
+/* The artillery gunner's scout view (map-spotter.js): its fade, the
+   binocular overlay, the scout icon and the scout box. Under the HUD. */
+#scout-canvas {
+  z-index: 1;
+  pointer-events: none;
+}
+/* The in-game console (viewer/console.js). The engine draws its wash and
+   its text over everything the 3D view has already put up -- the drawer
+   `FUN_00464ee0` runs from the frame's overlay pass, after the HUD -- so
+   this sits above every other layer the page owns, the Escape menu
+   included: in the game the console comes down over the front end too. It
+   is never interactive: the console is a keyboard surface, exactly as it
+   is in the game. */
+#console-canvas {
+  z-index: 13;
+  pointer-events: none;
+}
+#console-canvas[hidden] { display: none !important; }
+/* The briefing screen's gate hides the HUD and the radio strip through the
+   hidden attribute; the generic canvas rule would defeat it. */
+#hud-canvas[hidden], #comms-canvas[hidden] { display: none !important; }
+
+/* The Escape menu (viewer/play/skirmish.js): the front end, back up over
+   the battle. Opaque, and over everything the level draws -- the spawn
+   screen at 11 included, though Escape takes that down before it gets
+   here. The arrow cursor is the pointer's own, as it is on the way-in
+   screen. */
+#menu-canvas, #menu-canvas-opt {
+  z-index: 12;
+  touch-action: manipulation;
+}
+#menu-canvas[hidden], #menu-canvas-opt[hidden] { display: none !important; }
+#menu-canvas:focus-visible, #menu-canvas-opt:focus-visible { outline: none; }
+/* The controls screen's preview (controls-preview.js) sits over its frame;
+   its place and size are set inline from the menu's stage. */
+.controls-preview[hidden] { display: none !important; }
+
+/* The debug gate. Everything in `#side` -- the level picker, fog,
+   wireframe, vehicles, render-entire-map, pilot, spawn-on-foot and sound --
+   is developer gear, and so is the fab that brings it back. A regular
+   player gets neither until `show.dev 1`. The elements stay in the DOM so
+   that the headless hooks (`__setOnFoot`, `__deploy`, the `?shots` flow)
+   and every `optOnFoot.checked` read in this file keep working untouched;
+   only their pixels go away. */
+body:not(.dev-on) #side,
+body:not(.dev-on) .map-controls-fab {
+  display: none !important;
+}
+/* The flare's sprites are additive (BMSourceAlpha/BMOne on every one the
+   trees export), and `lighter` inside this canvas only adds them to each
+   other: the canvas itself still lays over the frame with plain alpha, so a
+   flat grey sprite darkened a bright sky into a grey box. `plus-lighter`
+   adds the canvas's premultiplied pixels to the frame under it, which is
+   what the engine's blend does. */
+#flare-canvas {
+  z-index: 1;
+  pointer-events: none;
+  mix-blend-mode: plus-lighter;
+}
+/* A lost WebGL context leaves the canvas exactly as it last drew -- there
+   is no repaint to hint anything went wrong, so this has to be loud enough
+   to read over a frozen frame rather than blend into the picture. */
+#gl-lost {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(10, 8, 6, .72);
+}
+#gl-lost[hidden] { display: none; }
+/* While a lost context is being restored (gl-context.js): a small line at
+   the top of the stage that takes no input, so the player keeps the mouse
+   and the keys through the second or two it takes. The full card above is
+   the fallback when no restore comes. */
+#gl-lost.gl-quiet {
+  inset: 12px 0 auto;
+  place-items: start center;
+  background: none;
+  pointer-events: none;
+}
+#gl-lost.gl-quiet .gl-lost-card { pointer-events: none; padding: 6px 12px; }
+#gl-lost.gl-quiet .gl-lost-title { margin-bottom: 0; }
+#gl-lost.gl-quiet .gl-lost-body,
+#gl-lost.gl-quiet button { display: none; }
+#gl-lost .gl-lost-card {
+  pointer-events: auto;
+  max-width: min(420px, calc(100% - 32px));
+  border: 1px solid var(--warn);
+  padding: 14px 18px;
+  background: var(--panel);
+  text-align: center;
+}
+#gl-lost .gl-lost-title {
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  font-size: 11px;
+  color: var(--warn);
+  margin-bottom: 8px;
+}
+#gl-lost .gl-lost-body { color: var(--text); font-size: 12px; line-height: 1.5; }
+#gl-lost button {
+  margin-top: 12px;
+  cursor: pointer;
+  border: 1px solid var(--accent);
+  padding: 8px 14px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  font-size: 11px;
+  background: transparent;
+  color: var(--text);
+}
+/* The map art, top right. That corner is free: #side is top left and the
+   stage's bottom centre carries no UI of the page's. No CSS chrome: the game's own `icon_mapbar_small` bezel is
+   drawn into the canvas, over the art, the way the engine composes it.
+   Retail geometry (measured off the 2559x1441 capture): the ticket plate's
+   LEAF rect is x 620..876 y 4..36, but `icon_ticketbar` only inks the first
+   176x24 of its 256x32 texture, so the bar a player sees is x 620..796
+   y 4..28. The minimap frame is x 620..795.4, y 30..204.9 — flush with the
+   painted bar at both sides, two units of sky below it. `MINIMAP_RECT` and
+   `syncMinimapToTickets` hold exactly that, put through the HUD's own
+   stageW/800 and stageH/600, so the box tracks the bar at any stage size
+   instead of sitting at a fixed corner. */
+#minimap {
+  --mm-size: 196px;
+  /* Not covered by the `#side` positioning rule above. */
+  position: absolute;
+  z-index: 3;
+  top: 44px; right: 16px;
+  width: var(--mm-size);
+}
+#minimap[hidden] { display: none; }
+#minimap canvas {
+  position: static;
+  display: block;
+  width: 100%;
+  /* The box height comes off `MINIMAP_RECT` and the stage
+     (`syncMinimapToTickets`); the canvas fills the box it is given. */
+  height: 100%;
+  /* The art is a top-down render with hard grid lines; smoothing it while
+     zoomed in just makes it muddy. */
+  image-rendering: pixelated;
+}
+/* The kit bar at the bottom centre: the kit's slots as icon buttons, the
+   raised one lit. Game art, nearest-neighbour; a slot whose sprite has not
+   landed shows its digit. */
+.mobile-kit-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.mobile-kit-bar[hidden] { display: none; }
+.mobile-kit-slot {
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(18, 17, 14, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--muted);
+  font: 9px var(--mm-font-mono);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-kit-slot img {
+  width: 32px;
+  height: 22px;
+  object-fit: contain;
+  image-rendering: pixelated;
+  opacity: 0.7;
+  pointer-events: none;
+}
+.mobile-kit-slot.is-current {
+  border-color: var(--accent);
+  background: rgba(72, 72, 58, 0.92);
+  color: var(--text);
+}
+.mobile-kit-slot.is-current img { opacity: 1; }
+/* The pilot's throttle: a LATCHING horizontal track along the bottom centre,
+   set with either thumb and left alone. 220 x 36, the knob riding its value,
+   the word above it. */
+.mobile-thr-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.mobile-thr-wrap[hidden] { display: none; }
+.mobile-thr-track {
+  position: relative;
+  width: 220px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(18, 17, 14, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  overflow: visible;
+}
+.mobile-thr-fill {
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 0;
+  border-radius: 17px 0 0 17px;
+  background: rgba(120, 128, 86, 0.45);
+  pointer-events: none;
+}
+.mobile-thr-knob {
+  position: absolute;
+  top: -4px; bottom: -4px;
+  left: 0;
+  width: 18px;
+  transform: translateX(-50%);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  background: rgba(42, 42, 35, 0.96);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.mobile-thr-value {
+  color: var(--muted);
+  font: 8px var(--mm-font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+/* The rocker's home: above the flight stick on the right, inboard of the
+   column the capture ring takes under the minimap. */
+.mobile-rud-wrap {
+  position: absolute;
+  right: calc(10% + 8px);
+  bottom: 176px;
+  pointer-events: none;
+}
+.mobile-rud-wrap[hidden] { display: none; }
+/* The rudder rocker: a 104 px track with a 28 px ball and 36 px of travel
+   each way (MOBILE_RUD_TRAVEL in touch-controls.js; keep the three
+   together), a notch at the centre. */
+.mobile-rud-track {
+  position: relative;
+  width: 104px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: rgba(18, 17, 14, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-rud-track::before {
+  content: '';
+  position: absolute;
+  left: 50%; top: 6px; bottom: 6px;
+  width: 1px;
+  background: rgba(190, 190, 175, 0.18);
+}
+.mobile-rud-track.is-active { border-color: var(--accent); }
+.mobile-rud-knob {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 28px; height: 28px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: rgba(42, 42, 35, 0.94);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.mobile-rud-word {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font: 8px var(--mm-font-mono);
+  letter-spacing: .08em;
+  pointer-events: none;
+}
+/* The camera pill beside the claw FIRE on the top edge. */
+#mobile-claw-view-btn {
+  left: 98px;
+  width: 60px;
+}
+/* `?touchstats` readout, top centre under the ticket bar. */
+.mobile-touchstats {
+  position: absolute;
+  left: 50%;
+  top: 24px;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(18, 17, 14, 0.82);
+  color: var(--text);
+  font: 9px var(--mm-font-mono);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.mobile-touchstats[hidden] { display: none; }
+/* The phone's widget: a disk. Below 720 px of stage `syncMinimapToTickets`
+   squares the box, caps it at 96 px and sets `is-disk`; the ring here is its
+   whole chrome (the retail bezel and flag strip are square furniture that a
+   circle cuts to chords, and at this size unreadable anyway). `overflow`
+   and the canvas's own radius together clip it in every engine. No
+   `pixelated` here: the phone's 3x screen was being handed a 2x backing
+   nearest-neighbour, every other row doubled, which is the "pixelated"
+   minimap of the playtest; the disk draws at 3x (map-canvas-fit.js
+   `backingRatio`) and lets the browser filter. */
+#minimap.is-disk {
+  top: 30px;
+  right: 10px;
+  box-sizing: content-box;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(190, 190, 175, 0.38);
+  background: rgba(13, 15, 16, 0.78);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+#minimap.is-disk canvas {
+  border-radius: 50%;
+  image-rendering: auto;
+}
+/* The fullscreen map. Covers the stage, not the viewport — the shared nav
+   bar stays reachable. */
+#fullmap {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 8, 8, .86);
+  backdrop-filter: blur(3px);
+  pointer-events: auto;
+}
+#fullmap[hidden] { display: none; }
+#fullmap .fm-frame { position: relative; }
+#fullmap .fm-map-frame {
+  border: 1px solid var(--line);
+  background: var(--panel);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, .6);
+}
+#fullmap canvas {
+  position: static;
+  display: block;
+  /* Square art, and the stage is the limit in both axes. */
+  width: min(78vh, 78vw);
+  height: min(78vh, 78vw);
+}
+#fullmap .fm-cap {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--line);
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: var(--muted);
+}
+#fullmap .fm-cap b {
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: .14em;
+  font-weight: 500;
+}
+/* The deploy state: the game's own spawn screen, drawn from `menu/InGame`.
+   The engine lays the interface out in an 800x600 virtual space and
+   stretches it to the screen — a 1280x720 capture shows the kit rows on a
+   100 px pitch where the data says 83, which is 720/600 exactly.
+   `maps/_shared/hud/spawn-layout.json` is that node graph flattened
+   (extract_spawn_layout.py), and #deploy-chrome paints it: panel plates,
+   colour-fill quads, class glyphs, button plates and bitmap-font text, in
+   the game's paint order and under the game's own show/hide conditions.
+   The level map sits in the rectangle the engine reserves for it, and the
+   invisible .fm-hit buttons sit where the game's pointer regions are, so
+   the harness selectors (.fm-tab, #deploy-resume) keep working. Below a
+   4:3 aspect the stage scales uniformly and letterboxes instead. */
+#fullmap .fm-chrome, #fullmap .fm-hit { display: none; }
+#fullmap.deploy {
+  place-items: stretch;
+  /* No backdrop: the capture shows the live world around and through the
+     screen — the dim is the map pane's own (drawArt's `dim` fill), not an
+     overlay. The engine keeps rendering behind the spawn screen. */
+  background: transparent;
+  backdrop-filter: none;
+  /* Over the flight-speed buttons too: the screen owns the whole stage. */
+  z-index: 11;
+}
+#fullmap.deploy .fm-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+#fullmap.deploy .fm-map-frame {
+  position: absolute;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  /* The open/close transition turns the art inside the pane (MMAP-2) with
+     enough over-scale to keep the quad covered; the engine clips its map
+     quad the same way, so nothing spills past the pane's edge. */
+  overflow: hidden;
+}
+#fullmap.deploy .fm-cap { display: none; }
+/* In deploy the map is the target surface, and the cursor should say so. */
+#fullmap.deploy canvas#fullmap-canvas {
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+/* The chrome is plain CullNode visibility (MEME-4) — the capture has it
+   appear fully formed about 0.13 s after the pane starts moving, which is
+   the eased zoom crossing ~0.7. `.deploy-ready` is that threshold. */
+#fullmap.deploy.deploy-ready .fm-chrome {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#fullmap.deploy.deploy-ready .fm-hit {
+  display: block;
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+#fullmap.deploy .fm-hit:disabled { cursor: default; }
+/* Local mod: the WARNING box (deploy-screen.js `paintDeployConfirm`): its
+   YES and NO regions only while it is up, over a shield that takes every
+   other click on the screen. */
+#fullmap .fm-confirm-shield { display: none; }
+#fullmap.deploy.deploy-ready.deploy-confirm .fm-confirm-shield {
+  display: block; position: absolute; inset: 0; z-index: 5;
+}
+#fullmap.deploy.deploy-ready .fm-hit.fm-confirm { display: none; z-index: 6; }
+#fullmap.deploy.deploy-ready.deploy-confirm .fm-hit.fm-confirm { display: block; }
+/* The score board (`Scoreboard/SpawnScoreBoard` in menu/InGame), painted
+   into its canvas from scoreboard-layout.json the way #deploy-chrome paints
+   the spawn screen. It stands in for the spawn interface when SCORE BOARD
+   opens it (`Kit/ScoreboardSpawnInterface`), so it sits at the same level
+   and, later in the document, over it; held on Tab it takes no pointer. */
+#scoreboard {
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+}
+#scoreboard[hidden] { display: none; }
+#scoreboard.from-spawn { pointer-events: auto; }
+#scoreboard canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+#scoreboard-done {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+/* While the board stands in for it the spawn interface is not drawn; the
+   state underneath (team, kit, chosen flag) is untouched. */
+#fullmap.deploy.board-open { visibility: hidden; }
+a { color: var(--accent); }
+
+.side-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.side-header h1 { margin: 0; }
+.controls-collapse-btn {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  color: var(--muted);
+  font: 10px var(--mm-font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.controls-collapse-btn:hover { color: var(--text); border-color: var(--accent); }
+
+.map-controls-fab {
+  position: absolute;
+  bottom: 18px;
+  right: 18px;
+  z-index: 10;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: 11px var(--mm-font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+}
+.map-controls-fab:hover { border-color: var(--accent); }
+.map-controls-fab[hidden] { display: none !important; }
+
+/* The sidebar is debug gear — fog, wireframe, the pilot and on-foot hacks —
+   so it starts pulled away on every screen size and the fab brings it back.
+   The touch block below only re-homes it. */
+#side.side-collapsed { display: none; }
+.controls-collapse-btn { display: inline-flex; }
+.map-controls-fab { display: inline-flex; }
+
+/* The mobile HUD (features/mobile-four-finger-controls).
+   The whole stage is the look surface and the buttons are islands on it, so a
+   finger steers from wherever it happens to be and the buttons go wherever a
+   thumb naturally rests. That is the tenth pass's answer to "I have to move
+   the view, then fire": aiming is not a place you have to put your thumb, it
+   is everywhere the button is not.
+   The places:
+     the MOVE ring at the bottom-left corner (112 px hit box, 64 px visible),
+     STANCE and SIGHTS in a short row above it,
+     FIRE inboard of the bottom-right corner, JUMP over it, RELOAD toward the
+     edge, the weapon pair in the corner,
+     the contextual pills (ENTER, PICKUP) on the bottom row beside the
+     stance figure,
+     the claw pills along the top edge, and the minimap itself as the MAP
+     button with SPAWN tucked at its lower-left edge.
+   Everything on the bottom edge stands clear of the HUD's own band there:
+   the stance figure and ammo boxes the layout paints from 87.5 % of the
+   stage height down (85.6 % for a vehicle's ammo boxes), which is why the
+   rings and the corner pair are lifted by a percentage of the height, not
+   a fixed number of pixels (`--hud-band`).
+   z order, bottom to top: the look zone (9), the buttons (11), the move
+   ring (12). */
+#mobile-controls,
+#mobile-pad,
+#mobile-pad-right {
+  /* 14.5 % of the stage height: the top of the HUD's bottom band (the
+     vehicle ammo boxes' leaf at virtual y 513 of 600) plus a few pixels. */
+  --hud-band: 14.5%;
+}
+.mobile-zone {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  z-index: 9;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.mobile-zone[hidden] { display: none; }
+/* The whole stage, not a half and not two margins: any touch that starts
+   where there is no button is the camera. */
+#mobile-zone-look { inset: 0; }
+
+#mobile-controls {
+  /* A stage-wide glass pane: the buttons anchor to their own corners.
+     `pointer-events: none` lets the whole area fall through; the buttons
+     and the sheet opt back in. */
+  position: absolute;
+  inset: 0;
+  z-index: 11;
+  pointer-events: none;
+}
+#mobile-controls[hidden] { display: none; }
+#mobile-pad {
+  /* FIXED, in stage coordinates at the bottom-left under the left thumb. The
+     112 px box is the HIT AREA; the visible ring is its inner 64 px circle
+     (#mobile-pad-ring) and the 28 px ball's 18 px of travel is the whole
+     input range. MOBILE_PAD_TRAVEL in touch-controls.js describes the same
+     geometry; keep the three together. The generous hit box is load bearing:
+     a thumb aiming for the ring and landing a little off a 64 px target
+     fell through to the pan zone and snapped the view. */
+  position: absolute;
+  left: 16px;
+  /* The ring (24 px inside the hit box) clears the stance figure and the
+     ammo bars the HUD paints under it. */
+  bottom: max(24px, calc(var(--hud-band) - 20px));
+  width: 112px; height: 112px;
+  z-index: 12;
+  border-radius: 50%;
+  /* The ring itself owns the input. */
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#mobile-pad-right {
+  /* The vehicle ring: the left ring's twin, mirrored to the right edge under
+     the right thumb. Same geometry as the left ring (keep the three sizes
+     together with MOBILE_PAD_TRAVEL / MOBILE_PAD_DEAD in touch-controls.js).
+     Shown seated only -- DRIVE, STICK or AIM -- where it is the steering and
+     aiming stick and the left ring keeps only the throttle's vertical axis. */
+  position: absolute;
+  right: 16px;
+  /* Clear of the vehicle's ammo boxes under it, as the left ring is of the
+     stance figure. */
+  bottom: max(24px, calc(var(--hud-band) - 20px));
+  width: 112px; height: 112px;
+  z-index: 12;
+  border-radius: 50%;
+  /* The ring itself owns the input. */
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* The flight stick: the right ring grown to 104 px with a 32 px ball, 36 px
+   of travel (MOBILE_STICK_TRAVEL in touch-controls.js; keep the three
+   together). Hit box 140. */
+#mobile-pad-right.is-stick {
+  width: 140px; height: 140px;
+  right: 10px; bottom: max(16px, calc(var(--hud-band) - 14px));
+}
+#mobile-pad-right.is-stick #mobile-pad-right-ring { width: 104px; height: 104px; }
+#mobile-pad-right.is-stick #mobile-pad-right-puck { width: 32px; height: 32px; }
+#mobile-pad-ring,
+#mobile-pad-right-ring {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 64px; height: 64px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: rgba(18, 17, 14, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.42), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  pointer-events: none;
+}
+#mobile-pad-ring::before,
+#mobile-pad-ring::after,
+#mobile-pad-right-ring::before,
+#mobile-pad-right-ring::after {
+  content: '';
+  position: absolute;
+  background: rgba(190, 190, 175, 0.18);
+}
+#mobile-pad-ring::before,
+#mobile-pad-right-ring::before { left: 50%; top: 8px; bottom: 8px; width: 1px; }
+#mobile-pad-ring::after,
+#mobile-pad-right-ring::after { top: 50%; left: 8px; right: 8px; height: 1px; }
+#mobile-pad.is-active #mobile-pad-ring,
+#mobile-pad-right.is-active #mobile-pad-right-ring { border-color: var(--accent); }
+#mobile-pad-puck,
+#mobile-pad-right-puck {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 28px; height: 28px;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: rgba(42, 42, 35, 0.94);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+#mobile-pad-puck.is-firing,
+#mobile-pad-right-puck.is-firing { border-color: var(--warn); }
+/* The mode caption (MOVE / DRIVE / AIM / STICK) over the ring, inside the
+   hit box: the ball is too small to carry a label, and under the box it sat
+   on the HUD's ammo bars. */
+#mobile-pad-label,
+#mobile-pad-right-label {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--muted);
+  font: 8px var(--mm-font-mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Two short rows of three, one per thumb, at the same height above the bottom
+   row. They hug the sides and stop well short of the middle, so the centre
+   corridor and the whole upper screen stay clear for the game and for
+   dragging. 50 px targets with 6 px between neighbours, so a thumb never
+   travels more than one button width. `pointer-events: none` on the row and
+   `auto` on the buttons, so the gaps fall through and pan like any other open
+   screen. */
+.mobile-row {
+  position: absolute;
+  /* Just over the move ring's hit box, which rides --hud-band. */
+  bottom: max(146px, calc(var(--hud-band) + 96px));
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  pointer-events: none;
+}
+.mobile-row-left { left: 14px; }
+.mobile-row-right { right: 14px; }
+/* On foot the right row is JUMP alone, centred over FIRE (FIRE's centre is
+   right 136: 20 + RELOAD 48 + gap 36 + half of 64), 8 px above it. Not at
+   the edge: there it sat on the capture ring the HUD draws under the
+   minimap. */
+#mobile-controls[data-mode="MOVE"] .mobile-row-right {
+  right: 111px;
+  bottom: calc(var(--hud-band) + 134px);
+}
+/* The weapon pair in the bottom-right corner: the thumb's tip reaches a
+   corner without a stretch, and a tap never needs the room a drag does.
+   Over the HUD's ammo box, not on it. Seated with a right ring it moves in
+   beside the ring (the data-mode rules below). */
+.mobile-weapon-pair {
+  position: absolute;
+  right: 16px;
+  bottom: calc(var(--hud-band) + 4px);
+  display: flex;
+  gap: 6px;
+  pointer-events: none;
+}
+.mobile-weapon-pair .mobile-band-btn {
+  width: 44px;
+  height: 44px;
+  font-size: 8px;
+}
+.mobile-band-btn {
+  flex: 0 0 auto;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 25px;
+  background: rgba(18, 17, 14, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: 9px var(--mm-font-mono);
+  letter-spacing: .02em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+  /* `none`, not `manipulation`: every action runs on its pointerdown edge,
+     because a tap the browser has to synthesise a `click` for is a tap the
+     browser drops when a second finger is already down. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-band-btn:active,
+.mobile-band-btn.is-active {
+  border-color: var(--accent);
+  background: rgba(72, 72, 58, 0.92);
+}
+/* The stance button prone: the one stance that takes a hold to reach and a
+   hold to leave, so it reads apart from a lit crouch, in the warn colour the
+   rest of the HUD uses for the trigger. */
+.mobile-band-btn.stance-btn.is-prone {
+  border-color: var(--warn);
+  background: rgba(88, 60, 28, 0.92);
+  color: #f0e0c8;
+}
+/* The trigger cluster: RELOAD against FIRE. Reloading is common, so it is the
+   button next to the trigger rather than a tab's worth of taps away. The
+   corner placement below is the SEATED home (lifted above the vehicle ring
+   by the data-mode rules further down); on foot the cluster moves inboard. */
+.mobile-fire-cluster {
+  position: absolute;
+  right: 12px;
+  bottom: 20px;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+/* On foot: FIRE a hundred-odd pixels in from the corner, so a drag off the
+   held trigger has glass in every direction -- right and down included,
+   which is where a recoil pull and a target crossing right both go, and
+   which the corner gave about 50 px of. The thumb's contact lands near
+   right 136 / bottom 136, inside the arc a right thumb rests in on a phone
+   held in landscape. RELOAD rides toward the edge, a rock of the thumb
+   away, centred on the trigger. */
+#mobile-controls[data-mode="MOVE"] .mobile-fire-cluster {
+  right: 20px;
+  /* Over the weapon pair (which rides the HUD band) with room between. */
+  bottom: calc(var(--hud-band) + 62px);
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 36px;
+}
+.mobile-action-btn {
+  min-width: 48px;
+  height: 40px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(18, 17, 14, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: 9px var(--mm-font-mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+  /* `none`, not `manipulation`: every action runs on its pointerdown edge,
+     because a tap the browser has to synthesise a `click` for is a tap the
+     browser drops when a second finger is already down. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-action-btn:hover { border-color: var(--accent); }
+.mobile-action-btn:active,
+.mobile-action-btn.is-active {
+  border-color: var(--accent);
+  background: rgba(72, 72, 58, 0.92);
+}
+.mobile-action-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+  border-color: var(--line);
+  background: rgba(18, 17, 14, 0.62);
+}
+.mobile-action-btn.fire-btn {
+  /* The right thumb's trigger: a round button that reads as one, the reticle
+     glyph over a small word, in the warn colour the HUD keeps for the trigger.
+     64 px: big enough to hold and still drag off (a deliberate drag off a held
+     FIRE turns the camera), small enough that it no longer walls off the
+     corner. */
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-width: 2px;
+  border-radius: 50%;
+  border-color: var(--warn);
+  color: var(--warn);
+  font-size: 7px;
+  letter-spacing: .12em;
+  background: radial-gradient(circle at 50% 42%, rgba(64, 30, 22, 0.88), rgba(18, 17, 14, 0.86) 72%);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+.mf-glyph {
+  width: 26px;
+  height: 26px;
+  display: block;
+  pointer-events: none;
+}
+.mf-word { pointer-events: none; }
+.mobile-fire-cluster #mobile-reload-btn {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 14px;
+  font-size: 8px;
+}
+/* Seated, the AIM button moves in beside FIRE as ALT -- the seat's second
+   trigger -- and carries the seat's declared secondary ammo icon. Its row is
+   empty then and collapses away. */
+.mobile-fire-cluster #mobile-aim-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 56px;
+  height: 62px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 8px;
+}
+.mobile-btn-icon {
+  width: 26px;
+  height: 18px;
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.mobile-action-btn.fire-btn.is-active {
+  background: radial-gradient(circle at 50% 42%, rgba(160, 52, 34, 0.96), rgba(105, 35, 25, 0.92) 72%);
+  border-color: #f0b8a8;
+  color: #f4d7cf;
+  /* A held trigger glows a ring wider than itself: the thumb covers the
+     button, so the state has to show around it. */
+  box-shadow: 0 0 0 7px rgba(214, 96, 70, 0.22), 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+/* The claw pair, along the top edge under the index fingers: pills, 76x52,
+   top-left FIRE in the trigger's colour and top-right AIM/ALT. Top 22 clears
+   the ticket bar the HUD paints along the top edge, and right 124 clears the
+   minimap's disk at right 10. `.mobile-action-btn.mobile-claw-btn` so the
+   phone media rule on `.mobile-action-btn` (padding, min-width) does not
+   reach them. */
+.mobile-action-btn.mobile-claw-btn {
+  position: absolute;
+  top: 22px;
+  width: 76px;
+  height: 52px;
+  min-width: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  border-radius: 16px;
+  font-size: 8px;
+  letter-spacing: .1em;
+}
+.mobile-action-btn.mobile-claw-btn .mf-glyph {
+  width: 20px;
+  height: 20px;
+}
+#mobile-claw-fire-btn {
+  left: 14px;
+  border-color: var(--warn);
+  color: var(--warn);
+}
+#mobile-claw-alt-btn { right: 124px; }
+.mobile-action-btn.mobile-claw-btn.claw-fire.is-active {
+  background: rgba(105, 35, 25, 0.92);
+  border-color: #f0b8a8;
+  color: #f4d7cf;
+  box-shadow: 0 0 0 5px rgba(214, 96, 70, 0.22), 0 4px 14px rgba(0, 0, 0, 0.4);
+}
+/* The enter/exit affordance: a small pill on the bottom row on foot (ENTER,
+   shown the moment the entry scan offers a door, hidden out of reach), just
+   right of the stance figure the HUD paints to 19.2 % of the width, and a
+   glyph alone on the top edge seated (EXIT, `is-exit` below). PICKUP is the
+   same pill in the same spot; with both offered ENTER stacks above it
+   (`is-stacked`). The same dark pill as every other control. */
+.mobile-use-btn {
+  position: absolute;
+  /* Never inside the move ring's hit box (ends at 128) on a narrow stage. */
+  left: max(136px, calc(19.5% + 8px));
+  bottom: 22px;
+  width: 64px;
+  height: 40px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(18, 17, 14, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: 8px var(--mm-font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+  /* `none`, not `manipulation`: every action runs on its pointerdown edge,
+     because a tap the browser has to synthesise a `click` for is a tap the
+     browser drops when a second finger is already down. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-use-btn[hidden] { display: none; }
+.mobile-use-btn.is-stacked { bottom: 68px; }
+.mobile-use-btn.mobile-pickup-btn { width: 72px; }
+/* The minimap's touch target: an empty button laid over the minimap's own
+   rect by touch-controls.js (`syncMinimapHit`), round over the phone's
+   disk. Nothing painted: the minimap under it is the button. */
+.mobile-map-hit {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+.mobile-map-hit.is-disk { border-radius: 50%; }
+.mobile-map-hit[hidden] { display: none; }
+/* SPAWN: a small dark pill against the minimap disk's lower-left edge,
+   outside the circle (placed by `syncMinimapHit` off the minimap's rect).
+   With no minimap on the level it keeps the corner the minimap would have
+   had (`is-unanchored`). */
+.mobile-spawn-btn {
+  position: absolute;
+  width: 56px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(18, 17, 14, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: var(--text);
+  font: 8px var(--mm-font-mono);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-spawn-btn.is-unanchored { top: 30px; right: 14px; }
+.mobile-spawn-btn[hidden] { display: none; }
+.mobile-spawn-btn:active {
+  border-color: var(--accent);
+  background: rgba(72, 72, 58, 0.92);
+}
+.mobile-use-btn:active,
+.mobile-use-btn.is-active {
+  border-color: var(--accent);
+  background: rgba(72, 72, 58, 0.92);
+}
+/* Seated, EXIT is a glyph alone on the top edge beside VIEW, the size of a
+   claw pill and no wider than it must be: a door you are already through
+   needs no word in the middle of the HUD. */
+.mobile-use-btn.is-exit {
+  left: 164px;
+  bottom: auto;
+  top: 22px;
+  width: 44px;
+  height: 52px;
+  border-radius: 16px;
+}
+.mobile-use-btn.is-exit .mobile-use-word { display: none; }
+.mobile-use-btn.is-exit .mu-glyph { width: 18px; height: 18px; }
+.mu-glyph {
+  width: 14px;
+  height: 14px;
+  display: block;
+}
+/* The weapon chip: the raised weapon's kit icon and its name, one flash per
+   PREV/NEXT press, beside the weapon pair in the corner. A readout, not a
+   control — the pointer falls through to the look zone. The icon is game art,
+   drawn nearest-neighbour like every HUD sprite on this page. */
+.mobile-weapon-chip {
+  position: absolute;
+  right: 122px;
+  bottom: calc(var(--hud-band) + 4px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: rgba(18, 17, 14, 0.82);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: none;
+}
+.mobile-weapon-chip[hidden] { display: none; }
+.mobile-weapon-chip img {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+.mobile-weapon-chip span {
+  color: var(--text);
+  font: 9px var(--mm-font-mono);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+/* Seated: the vehicle ring owns the bottom-right corner, so FIRE lifts above
+   it and AIM with it (RELOAD is on foot only and hides; the posture row is
+   empty seated and collapses by itself). The mode word is the same one the
+   pad labels read, written on `#mobile-controls[data-mode]` every pass. */
+#mobile-controls[data-mode="DRIVE"] .mobile-fire-cluster,
+#mobile-controls[data-mode="AIM"] .mobile-fire-cluster {
+  /* Inboard of the column the capture ring takes under the minimap (the
+     ring's leaf is x 90..98 % of the width), so FIRE never sits on it. */
+  right: calc(10% + 8px);
+  bottom: 148px;
+}
+/* Seated with a right ring, SEAT - / SEAT + move in beside the ring's hit
+   box (128 px from the edge) and over the vehicle's ammo boxes, and the chip
+   that names the seat flashes beside them. */
+#mobile-controls[data-mode="DRIVE"] .mobile-weapon-pair,
+#mobile-controls[data-mode="AIM"] .mobile-weapon-pair { right: 136px; }
+#mobile-controls[data-mode="STICK"] .mobile-weapon-pair { right: 160px; }
+#mobile-controls[data-mode="DRIVE"] .mobile-weapon-chip,
+#mobile-controls[data-mode="AIM"] .mobile-weapon-chip,
+#mobile-controls[data-mode="STICK"] .mobile-weapon-chip { right: 264px; }
+/* In the air the triggers cross to the LEFT: the right hand flies (stick and
+   rudder), the left fires and sets the throttle. ALT toward the edge, FIRE
+   inboard under the thumb's rest, above the throttle track's band. */
+#mobile-controls[data-mode="STICK"] .mobile-fire-cluster {
+  right: auto;
+  left: 18px;
+  bottom: 84px;
+  align-items: center;
+  gap: 14px;
+}
+#mobile-controls[data-mode="DRIVE"] .mobile-row,
+#mobile-controls[data-mode="STICK"] .mobile-row,
+#mobile-controls[data-mode="AIM"] .mobile-row {
+  bottom: 244px;
+}
+.mobile-action-btn[hidden],
+.mobile-band-btn[hidden],
+#mobile-pad[hidden],
+#mobile-pad-right[hidden] { display: none; }
+
+@media (max-width: 720px) {
+  #minimap {
+    --mm-size: 96px;
+    top: 30px;
+    right: 10px;
+  }
+  /* No pad-size override here on purpose: the ring and ball carry the input
+     geometry (MOBILE_PAD_TRAVEL in touch-controls.js), so one CSS size keeps
+     the two honest, and the phone is the case that matters, so there is
+     nothing to shrink to. The band's own size is set by the flex row, so it
+     is never smaller than a 56 px target either. */
+  .mobile-action-btn {
+    min-width: 44px;
+    padding: 0 6px;
+    font-size: 8px;
+  }
+
+  #side {
+    top: auto;
+    bottom: 16px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: 48vh;
+    overflow-y: auto;
+    border-radius: 4px;
+  }
+  #side.side-collapsed {
+    display: none;
+  }
+  .controls-collapse-btn { display: inline-flex; }
+  .map-controls-fab {
+    display: inline-flex;
+    /* Top-left, out of both thumb arcs: the bottom-right corner belongs to
+       FIRE and the bottom-left to the move ring. */
+    top: 10px;
+    left: 12px;
+    right: auto;
+    bottom: auto;
+  }
+}
+/* Landscape on a phone needs nothing special: the band is already a row and
+   the corner cluster is 102 px tall whatever the stage height. The one thing
+   that moves is the ring, which wants the bottom corner of a wide screen. */
+
+/* The room join modal (P3): the game's own overlay for a room that will
+   not open -- a missing room server, a full room, a bad code. The panel
+   is this page's tokens, the deploy screen's family; pre-game it floats
+   over the level, under the console (13) and the Escape menu (12), which
+   keep the z the engine's layering gives them. */
+#roomIssue {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .55);
+}
+#roomIssue[hidden] { display: none; }
+/* A session the server ended (a kick, a ban) is the last word: above the
+   briefing, the deploy screen and the menu canvases it would otherwise sit under. */
+#roomIssue.ri-final { z-index: 15; }
+/* A server's word that arrives while the loading screen (z-index 20) still
+   waits on its world: above it, or the join would end behind the picture. */
+#roomIssue.ri-over-load { z-index: 21; }
+#roomIssue .ri-panel {
+  width: min(440px, calc(100% - 48px));
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 20px 22px;
+  font: 12px/1.55 var(--mm-font-mono);
+  color: var(--text);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, .45);
+}
+#roomIssue .ri-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 10px;
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+#roomIssue .ri-code { color: var(--muted); font-weight: 400; letter-spacing: 0; }
+#roomIssue .ri-message { margin: 0 0 16px; white-space: pre-wrap; }
+#roomIssue .ri-actions { display: flex; gap: 8px; }
+#roomIssue button {
+  flex: 1;
+  padding: 8px 0;
+  font: inherit;
+  color: var(--text);
+  background: #222;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+#roomIssue button:hover { border-color: var(--accent); color: var(--accent); }
+#roomIssue .ri-solo { color: var(--muted); }
+
+/* Local mod (features/multiplayer-options-credits-design, Figma "Phone
+   (landscape) / Battle"): the touch controls in the new UI's look, the
+   placement above unchanged. Glass circles and pills with a light rim, the
+   accent when held, Trebuchet labels in bold. */
+body.ui-modern #mobile-controls,
+body.ui-modern #mobile-pad,
+body.ui-modern #mobile-pad-right {
+  --line: rgba(241, 242, 233, .42);
+  --accent: #d4df97;
+  --text: #f1f2e9;
+}
+body.ui-modern .mobile-band-btn,
+body.ui-modern .mobile-action-btn,
+body.ui-modern .mobile-use-btn,
+body.ui-modern .mobile-spawn-btn,
+body.ui-modern .mobile-menu-btn {
+  background: rgba(20, 29, 25, .58);
+  border-width: 1.5px;
+  font-weight: 700;
+  font-size: 10px;
+  letter-spacing: .05em;
+}
+body.ui-modern .mobile-band-btn:active, body.ui-modern .mobile-band-btn.is-active,
+body.ui-modern .mobile-action-btn:active, body.ui-modern .mobile-action-btn.is-active {
+  background: rgba(39, 50, 37, .88);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+body.ui-modern .mobile-action-btn.fire-btn { border-width: 2px; }
+body.ui-modern #mobile-pad-ring, body.ui-modern #mobile-pad-right-ring { background: rgba(20, 29, 25, .42); border-width: 1.5px; }
+body.ui-modern #mobile-pad-puck, body.ui-modern #mobile-pad-right-puck { background: rgba(241, 242, 233, .22); border-color: rgba(241, 242, 233, .7); }
+/* The MENU pill, top left beside the claw FIRE. */
+.mobile-menu-btn {
+  position: absolute;
+  top: 22px;
+  left: 168px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: rgba(18, 17, 14, 0.82);
+  color: var(--text);
+  font: 700 11px var(--mm-font-mono);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: pointer;
+}
+.mobile-menu-btn i { width: 8px; height: 10px; border-left: 3px solid currentColor; border-right: 3px solid currentColor; box-sizing: border-box; }
+
+/* Local mod (OPTIONS > CONTROLS on a phone, ui/touch-settings.js): the
+   buttons' size (`--touch-btn`, the places unchanged) and the index-finger
+   pair along the top edge, shown or not. */
+#mobile-controls .mobile-band-btn,
+#mobile-controls .mobile-action-btn,
+#mobile-controls .mobile-use-btn,
+#mobile-pad,
+#mobile-pad-right { zoom: var(--touch-btn, 1); }
+/* (Not the SPAWN and MENU pills: they sit beside other things, and a zoom
+   scales a button's distance from its edge too.) */
+body.touch-no-claw #mobile-claw-fire-btn,
+body.touch-no-claw #mobile-claw-alt-btn { display: none !important; }
+
+/* Retail's help pop-ups (help-tooltips.js, features/loading-tips-audit). */
+.help-tooltip {
+  position: fixed; right: 24px; top: 58%; z-index: 40; max-width: min(380px, calc(100vw - 48px));
+  padding: 12px 14px 10px; background: rgba(12, 14, 12, 0.82); border-left: 3px solid #c9a34e;
+  color: #e8e4d8; font: 12px/1.45 system-ui, sans-serif; pointer-events: none;
+}
+.help-tooltip[hidden] { display: none; }
+.help-tooltip-head { display: block; margin-bottom: 4px; letter-spacing: 0.06em; text-transform: uppercase; font-size: 11px; }
+.help-tooltip-text { margin: 0; white-space: pre-line; }
+.help-tooltip-text:empty { display: none; }
+.help-tooltip-key { display: block; margin-top: 8px; opacity: 0.6; font-size: 10px; letter-spacing: 0.05em; }
+
+/* Local mod (lens-grime.js): a blast close by throws mud onto the lens. Over
+   the 3D canvas and the flare, under the HUD (z-index 2). Hidden
+   (`display: none`) whenever the lens is clean, so it costs nothing idle.
+   Each smudge is a small canvas placed and run down the glass by its
+   transform; `overflow: hidden` cuts one off as it runs out of the frame. */
+#lens-grime {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.lens-grime-smudge {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transform-origin: 50% 50%;
+}

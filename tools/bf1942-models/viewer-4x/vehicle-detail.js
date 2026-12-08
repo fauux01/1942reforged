@@ -1,0 +1,540 @@
+// Local mod (viewer-4x, 60 fps): fewer draw calls for the level's vehicles
+// (features/bot-fight-performance, "Draw calls on the owner's screen" and
+// "Parked hulls merged").
+//
+// A placed hull is dozens of meshes, each a draw call: a Sherman 75, the
+// Shokaku 111. On Wake, looking across the island, 637 of a frame's 1,611
+// calls were vehicles. Two passes, before each render:
+//
+// - **Parked hulls merged.** A hull whose root and every part have not moved
+//   for `stillFrames` frames is drawn as one mesh per material
+//   (static-batch.js `mergeMeshes`, world space), its parts moved to
+//   `mergeLayer`. The first frame anything about it changes -- the root moves,
+//   a part turns (a turret, a wheel, a propeller), a part is shown or hidden
+//   (the damage states, the wreck) or given another material -- the merge is
+//   dropped and the parts draw themselves again. Skinned, see-through and
+//   effect meshes are never merged. An environment-mapped part is: its
+//   reflection is taken through `normalMatrix` and `modelViewMatrix`
+//   (envmap.js), which hold for world-space vertices under an identity model.
+// - **Parts too small to see.** A part of a hull that is not merged, whose
+//   bounding sphere spans fewer than `px` CSS pixels on screen, is moved to
+//   `layer`, and back once it spans `px * back`. Checked in slices, one
+//   `every`-th of the parts a frame.
+//
+// Neither touches `visible`, which the damage states, the wreck swap and the
+// seats own; the collider never read these meshes, and the replay's
+// raycaster takes every layer. `?vehicledetail=0` turns both off.
+//
+// (Round 9 of features/bot-performance-plan merged driven hulls too, their
+// vertices rewritten each frame for their turning parts; the owner's A/B runs
+// measured no saving in three runs, and it was taken out in round 15.)
+
+import * as THREE from './vendor/three.module.js';
+import { attributeKey, materialKey, mergeMeshes } from './static-batch.js';
+import { wearPagePaint } from './level-skin.js';
+import { loadFirst, poseBases } from './pose-bases.js';
+
+export const VEHICLE_DETAIL = {
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('vehicledetail') !== '0',
+  /** The layer a culled part is put on (off the camera's). It was 27, which
+   *  is also gfx-lab.js `SHADOW_ONLY_LAYER`, the one the sun's shadow pass
+   *  turns on: every part culled as too small to see was drawn into the
+   *  shadow map each time (206 of a 568-draw shadow pass on Anzio, round 7
+   *  of features/bot-performance-plan). Its shadow is as small as it is. */
+  layer: 23,
+  /** The layer a merged hull's parts are put on (off the camera's). */
+  mergeLayer: 26,
+  /** A part narrower than this on screen (CSS pixels, its bounding sphere's
+   *  diameter) is not drawn. 3 against 1.5 took another 40-100 calls off a
+   *  view across Wake and changed at most 4 pixels of 3.7 million. */
+  px: 3,
+  /** And is drawn again once it is this many times that. */
+  back: 1.3,
+  /** Frames to check every part once. */
+  every: 4,
+  /** Frames between rescans for hulls spawned since. */
+  rescan: 120,
+  /** Frames a hull must stand still, every part of it, before it is merged. */
+  stillFrames: 60,
+  /** The most hulls merged in one frame. */
+  mergesPerFrame: 2,
+  /** Draw a hull's far rung past its LodObject's distance (`?farlod=0` off). */
+  far: typeof location === 'undefined' || new URLSearchParams(location.search).get('farlod') !== '0',
+  /** The layer a hull's near parts go on while its far rung stands in. */
+  farLayer: 25,
+  /** Back to the near rung inside this share of the distance (no flicker). */
+  farBack: 0.92,
+  /** The template's distance times this: the page sees 4x retail's view
+   *  distance, and at the engine's own 135 m the swap showed (the owner:
+   *  "you can see it too obviously"). The trees' far cards use the same 2.5. */
+  farScale: 2.5,
+  /** A hull longer than this (m, its far rung's bounding radius x 2) keeps
+   *  its near rung: a carrier or a destroyer is big enough to read in detail
+   *  at any range the page draws, and its far rung read as a toy. */
+  farMaxSize: 40,
+  /** Merge parked hulls at all (`?hullmerge=0` keeps only the small-part cull). */
+  merge: typeof location === 'undefined' || new URLSearchParams(location.search).get('hullmerge') !== '0',
+};
+
+const _c = new THREE.Vector3();
+
+/** A cheap fingerprint of a world matrix: changes whenever it moves or turns. */
+function matrixSum(m) {
+  const e = m.elements;
+  return e[0] + 3 * e[1] + 5 * e[2] + 7 * e[4] + 11 * e[5] + 13 * e[6]
+    + 17 * e[8] + 19 * e[9] + 23 * e[10] + e[12] + 2 * e[13] + 4 * e[14];
+}
+
+/** A fingerprint of a node's own position, turn and scale: what the
+ *  physics, a turret or a propeller writes when it moves a part. */
+function trsSum(o) {
+  const p = o.position, q = o.quaternion, k = o.scale;
+  return p.x + 2 * p.y + 3 * p.z + 5 * q.x + 7 * q.y + 11 * q.z + 13 * q.w + 17 * k.x + 19 * k.y + 23 * k.z;
+}
+const FROZEN = function frozenHull() {};
+
+/** Drawn as far as its own and its ancestors' flags go. */
+function shown(o) {
+  for (let n = o; n; n = n.parent) {
+    if (!n.visible) return false;
+    if (n.isScene) return true;
+  }
+  return false;
+}
+
+function mergeable(o) {
+  if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh) return false;
+  const m = o.material, g = o.geometry;
+  return !!m && !Array.isArray(m) && m.visible && !m.transparent
+    && !m.userData?.textureFade && !m.userData?.additive && !o.userData?.effect
+    && !!g?.attributes?.position && !g.morphAttributes?.position;
+}
+
+export function createVehicleDetail(page) {
+  // page: camera(), renderer(), root() (the level's root, or null)
+  let parts = [];
+  let hulls = [];
+  let holder = null;
+  let builtFor = null;
+  let frame = 0;
+  let cursor = 0;
+  const stats = { parts: 0, culled: 0, hulls: 0, merged: 0, mergedMeshes: 0, merges: 0, unmerges: 0, far: 0, why: {} };
+  const hiddenBit = 1 << VEHICLE_DETAIL.layer;
+  const mergeBit = 1 << VEHICLE_DETAIL.mergeLayer;
+  const farBit = 1 << VEHICLE_DETAIL.farLayer;
+
+  // ---- The far rung (`<Name>.simple.glb`, `extract_models.py --configuration
+  // simple`): the alternative a vehicle's `DistCompareSelector2` LodObject
+  // draws past its `addLodDistance`, one mesh where the near rung is dozens
+  // (the Sherman's 75 draws become 1 past 135 m). The distance is the
+  // template's own, from the far glb's LodObject node (`lodDistances`).
+  const farModels = new Map();   // template -> Promise<{ scene, distance } | null>
+  let catalogue = null;
+  function templateOf(node) {
+    return String(node?.userData?.control ?? node?.name ?? '').replace(/_\d+$/, '');
+  }
+  function farModel(template) {
+    const key = template.toLowerCase();
+    if (farModels.has(key)) return farModels.get(key);
+    const job = (async () => {
+      const bases = poseBases(page.modelsBase?.() ?? 'models');
+      const level = String(page.levelName?.() ?? '').toLowerCase();
+      for (const base of bases) {
+        catalogue ??= new Map();
+        if (!catalogue.has(base)) {
+          catalogue.set(base, fetch(`${base}/models.json`).then(r => (r.ok ? r.json() : []))
+            .then(list => new Map((Array.isArray(list) ? list : []).map(e => [String(e?.name ?? '').toLowerCase(), e])))
+            .catch(() => new Map()));
+        }
+        const entry = (await catalogue.get(base)).get(key);
+        if (!entry) continue;
+        const found = (entry.variants || []).filter(v => v?.glb && v.configuration === 'simple');
+        const pick = found.find(v => String(v.level ?? '').toLowerCase() === level) ?? found.find(v => !v.level) ?? found[0];
+        if (!pick) return null;
+        const gltf = await loadFirst(page.loader(), [`${base}/${pick.glb}`]);
+        if (!gltf?.scene) return null;
+        await wearPagePaint(gltf.scene);
+        let distance = 0;
+        gltf.scene.traverse(o => {
+          const d = o.userData?.lodDistances?.[0];
+          if (!distance && o.userData?.templateKind === 'LodObject' && d > 0) distance = d;
+        });
+        // The rung's size: drawn meshes only (collision hulls are dropped).
+        const box = new THREE.Box3();
+        gltf.scene.updateMatrixWorld(true);
+        gltf.scene.traverse(o => {
+          if (o.isMesh && !o.userData?.collision && !/_collision/i.test(o.name) && !o.userData?.effect) box.expandByObject(o);
+        });
+        const size = box.isEmpty() ? 0 : Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+        if (size > VEHICLE_DETAIL.farMaxSize) return null;
+        return distance > 0 ? { scene: gltf.scene, distance: distance * VEHICLE_DETAIL.farScale } : null;
+      }
+      return null;
+    })().catch(() => null);
+    farModels.set(key, job);
+    return job;
+  }
+
+  /** The far rung in, the near parts out (on `farLayer`): or back. */
+  function setFar(h, on) {
+    if (on === !!h.far) return;
+    if (on) {
+      if (h.merges) unmerge(h);
+      for (const p of h.parts) restore(p);
+      h.farHidden = [];
+      h.root.traverse(o => {
+        if (!o.isMesh || o.layers.mask !== 1 || o.userData?.effect) return;
+        for (let n = o; n && n !== h.root; n = n.parent) {
+          if (n === h.farGroup || n.name?.startsWith('damage:') || n.name?.startsWith('wreck:')) return;
+        }
+        o.layers.mask = farBit;
+        h.farHidden.push(o);
+      });
+      h.farGroup.visible = true;
+      h.far = true;
+      stats.far++;
+    } else {
+      for (const o of h.farHidden ?? []) if (o.layers.mask === farBit) o.layers.mask = 1;
+      h.farHidden = null;
+      if (h.farGroup) h.farGroup.visible = false;
+      h.far = false;
+      stats.far--;
+    }
+  }
+
+  /** Is the hull a candidate for its far rung at all: whole, not a wreck,
+   *  not falling, not the local player's. */
+  function farEligible(h) {
+    const root = h.root;
+    if (root.userData?.fallingWreck || page.isLocalHull?.(root)) return false;
+    for (const c of root.children) if (c.name?.startsWith('wreck:')) return false;
+    return true;
+  }
+
+  let baseFov = 0;
+  function farPass() {
+    const cam = page.camera();
+    baseFov = Math.max(baseFov, cam.fov || 0);
+    // A zoomed view (a scope, binoculars) sees farther before it swaps.
+    const zoom = baseFov > 0 ? Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(baseFov) / 2) / (cam.zoom || 1) : 1;
+    const cx = cam.matrixWorld.elements[12], cy = cam.matrixWorld.elements[13], cz = cam.matrixWorld.elements[14];
+    for (const h of hulls) {
+      if (h.farModel === undefined) {
+        h.farModel = null;
+        farModel(templateOf(h.root)).then(m => {
+          if (!m || !h.root.parent) return;
+          const group = m.scene.clone(true);
+          group.name = 'far-rung';
+          // The far glb carries the hull's collision hulls (both rungs', every
+          // wheel's) and its effect bodies like any export: drawn, they were
+          // 26 draws where the far rung is one. Only what the rung draws stays.
+          const drop = [];
+          group.traverse(o => {
+            if (o.isMesh && (o.userData?.collision || /_collision/i.test(o.name) || o.userData?.effect)) drop.push(o);
+          });
+          for (const o of drop) o.removeFromParent();
+          group.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(x => x.clone()) : o.material.clone(); });
+          page.bindDynamicShading?.(group);
+          group.visible = false;
+          h.root.add(group);
+          group.updateMatrixWorld(true);
+          h.farGroup = group;
+          h.farModel = m;
+        });
+        continue;
+      }
+      if (!h.farModel || !h.farGroup) continue;
+      const e = h.root.matrixWorld.elements;
+      const d = Math.hypot(e[12] - cx, e[13] - cy, e[14] - cz) * zoom;
+      const limit = h.farModel.distance * (h.far ? VEHICLE_DETAIL.farBack : 1);
+      setFar(h, d > limit && farEligible(h));
+    }
+  }
+
+  function restore(p) {
+    if (p.hidden && p.mesh.layers.mask === hiddenBit) p.mesh.layers.mask = p.mask;
+    if (p.hidden) stats.culled--;
+    p.hidden = false;
+  }
+
+  function unmerge(h) {
+    if (!h.merges) return;
+    for (const g of h.merges) {
+      for (const mem of g.members) {
+        if (mem.mesh.layers.mask === mergeBit && mem.mask !== undefined) mem.mesh.layers.mask = mem.mask;
+      }
+      g.mesh.removeFromParent();
+      g.mesh.geometry.dispose();
+      g.mesh.material.dispose();
+    }
+    h.merges = null;
+    h.members = null;
+    h.still = 0;
+    if (h.froze) {
+      // Back in the scene's matrix walk, brought up to date at once.
+      delete h.root.updateMatrixWorld;
+      h.froze = false;
+      h.root.updateMatrixWorld(true);
+    }
+    h.nodes = null;
+    stats.merged--;
+    stats.unmerges++;
+  }
+
+  function merge(h) {
+    // Its culled parts back first: the merge draws every part, at no cost a part.
+    for (const p of h.parts) restore(p);
+    h.root.updateMatrixWorld(true);
+    const groups = new Map();
+    const members = [];
+    let waiting = 0;   // parts that could merge but are hidden or on another layer now
+    h.root.traverse(o => {
+      if (!mergeable(o)) return;
+      if (o.layers.mask !== 1 || !shown(o)) { waiting++; return; }
+      const key = `${materialKey(o.material)}#${attributeKey(o.geometry)}#${o.renderOrder}`;
+      let list = groups.get(key);
+      if (!list) groups.set(key, list = []);
+      list.push(o);
+    });
+    const merges = [];
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      let g = null;
+      try { g = mergeMeshes(list, VEHICLE_DETAIL.mergeLayer, 'hull-merge'); } catch (error) { console.warn('hull merge', error); }
+      if (!g) continue;
+      holder.add(g.mesh);
+      merges.push(g);
+      for (const mem of g.members) members.push({ mesh: mem.mesh, mat: mem.mat, sum: matrixSum(mem.mesh.matrixWorld) });
+    }
+    // Nothing to gain: never again, unless parts that could merge were only
+    // hidden or elsewhere for now. A pad's hull waiting to spawn, or a level's
+    // hulls before the round shows them, used to be given up on for good and
+    // drew part by part all round, in the shadow too (25 to 115 draws a hull;
+    // round 7 of features/bot-performance-plan). Those try again in a while.
+    if (!merges.length) { h.still = waiting > 1 ? -VEHICLE_DETAIL.stillFrames * 4 : -1e9; return; }
+    h.merges = merges;
+    h.members = members;
+    // Local mod (60 fps): a merged hull stands still, so its nodes leave the
+    // scene's per-render matrix walk (three recomposed every part of every
+    // hull ever driven, every frame). Whether it moves is read off the
+    // nodes' own position, turn and scale instead (`stale`).
+    h.nodes = [];
+    h.root.traverse(o => h.nodes.push(o));
+    h.trs = 0;
+    h.kids = 0;
+    for (const o of h.nodes) { h.trs += trsSum(o); h.kids += o.children.length; }
+    if (!Object.hasOwn(h.root, 'updateMatrixWorld')) {
+      h.root.updateMatrixWorld = FROZEN;
+      h.froze = true;
+    }
+    stats.merged++;
+    stats.merges++;
+  }
+
+  /** Drawn, as `shown`, each node's answer kept for the pass: a hull's parts
+   *  share their ancestors, and asking each part all the way up was most of
+   *  `stale` (with the tree walk below, 1.2 % of a 64-bot Anzio frame). */
+  let shownPass = 0;
+  function shownOnce(o) {
+    if (o.__vdShownPass === shownPass) return o.__vdShown;
+    const v = !o.visible ? false : o.isScene ? true : o.parent ? shownOnce(o.parent) : false;
+    o.__vdShownPass = shownPass;
+    o.__vdShown = v;
+    return v;
+  }
+
+  /** What about a merged hull has changed since it was merged, or null. */
+  function stale(h) {
+    for (const mem of h.members) {
+      const o = mem.mesh;
+      if (o.material !== mem.mat) return 'material';
+      if (o.layers.mask !== mergeBit) return 'layer';
+      if (!shownOnce(o)) return 'hidden';
+      if (!h.froze && matrixSum(o.matrixWorld) !== mem.sum) return 'turned';
+    }
+    if (h.nodes) {
+      // The live tree, so a node hung on it since (a damage tier's fire, a
+      // seat's body) breaks the merge too: frozen, it would never be placed.
+      // Read off the nodes kept at the merge: one hung on any of them, or
+      // taken off, changes its parent's count of children.
+      let trs = 0, kids = 0;
+      for (const o of h.nodes) { trs += trsSum(o); kids += o.children.length; }
+      if (kids !== h.kids) return 'grown';
+      if (trs !== h.trs) return 'turned';
+    }
+    return null;
+  }
+
+  function scan(root) {
+    const seen = new Set(parts.map(p => p.mesh));
+    for (const p of parts) if (!p.mesh.parent) restore(p);
+    let next = parts.filter(p => p.mesh.parent);
+    const known = new Set(hulls.map(h => h.root));
+    for (const h of hulls) if (!h.root.parent) unmerge(h);
+    hulls = hulls.filter(h => h.root.parent);
+    const addHull = node => {
+      if (known.has(node)) return;
+      known.add(node);
+      hulls.push({ root: node, sum: matrixSum(node.matrixWorld), still: 0, merges: null, members: null, parts: [] });
+    };
+    for (const top of root.children) {
+      // The spawners' hulls, and a hull taken off its pad (moved to the
+      // level's root once somebody drove it: `spawner` / `heldSpawner`).
+      const ud = top.userData ?? {};
+      if (ud.kind !== 'spawners' && !ud.spawner && !ud.heldSpawner) continue;
+      top.traverse(o => {
+        const u = o.userData;
+        if (u && u.armor !== undefined && u.physics !== undefined && o !== top.parent) {
+          // The outermost node that carries the hull's own data.
+          let outer = true;
+          for (let n = o.parent; n && n !== top.parent; n = n.parent) {
+            if (n.userData?.armor !== undefined && n.userData?.physics !== undefined) { outer = false; break; }
+          }
+          if (outer) addHull(o);
+        }
+        if (!o.isMesh || seen.has(o) || o.isInstancedMesh) return;
+        const g = o.geometry;
+        if (!g?.attributes?.position) return;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        if (!(g.boundingSphere?.radius > 0)) return;
+        next.push({ mesh: o, sphere: g.boundingSphere, hidden: false, mask: 0, hull: null });
+      });
+    }
+    // The bots' seated bodies (bot-visuals.js `syncSeated` marks them): a
+    // landing craft's six men are a hundred-odd draws, at any range.
+    const bodies = root.parent?.children.find(c => c.name === 'bot-renderers');
+    for (const body of bodies?.children ?? []) {
+      if (!body.userData?.seatBody) continue;
+      body.traverse(o => {
+        if (!o.isMesh || seen.has(o)) return;
+        const g = o.geometry;
+        if (!g?.attributes?.position) return;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        if (!(g.boundingSphere?.radius > 0)) return;
+        next.push({ mesh: o, sphere: g.boundingSphere, hidden: false, mask: 0, hull: null });
+      });
+    }
+    parts = next;
+    // Each part's hull, for the cull to leave a merged hull's parts alone.
+    const byRoot = new Map(hulls.map(h => [h.root, h]));
+    for (const h of hulls) h.parts = [];
+    for (const p of parts) {
+      p.hull = null;
+      for (let n = p.mesh; n; n = n.parent) {
+        const h = byRoot.get(n);
+        if (h) { p.hull = h; h.parts.push(p); break; }
+      }
+    }
+    stats.parts = parts.length;
+    stats.hulls = hulls.length;
+  }
+
+  function reset() {
+    for (const h of hulls) { setFar(h, false); h.farGroup?.removeFromParent(); }
+    for (const h of hulls) unmerge(h);
+    for (const p of parts) restore(p);
+    hulls = [];
+    parts = [];
+    holder?.removeFromParent();
+    holder = null;
+    stats.culled = 0;
+    stats.merged = 0;
+  }
+
+  function mergePass(root) {
+    if (!holder || holder.parent !== root.parent) {
+      holder?.removeFromParent();
+      holder = new THREE.Group();
+      holder.name = 'hull-merges';
+      holder.matrixAutoUpdate = false;
+      (root.parent ?? root).add(holder);
+    }
+    let meshes = 0;
+    let budget = VEHICLE_DETAIL.mergesPerFrame;
+    shownPass++;
+    for (const h of hulls) {
+      const sum = matrixSum(h.root.matrixWorld);
+      const moved = sum !== h.sum;
+      h.sum = sum;
+      // A hull drawn by its far rung is one draw already.
+      if (h.far) { h.still = 0; continue; }
+      if (h.merges) {
+        const why = moved ? 'moved' : stale(h);
+        if (why) {
+          unmerge(h);
+          stats.why[why] = (stats.why[why] ?? 0) + 1;
+          h.breaks = (h.breaks ?? 0) + 1;
+          // A hull that keeps breaking (a manned gun turning, a ship's AA)
+          // waits longer each time: a merge copies all its geometry.
+          if (why !== 'moved') h.still = -VEHICLE_DETAIL.stillFrames * Math.min(30, 2 ** h.breaks);
+        } else meshes += h.merges.length;
+        continue;
+      }
+      h.still = moved ? 0 : h.still + 1;
+      // A level's hulls all come to rest together: a few a frame, so the
+      // geometry copies never stack into one long frame.
+      if (h.still >= VEHICLE_DETAIL.stillFrames && budget > 0) { budget--; merge(h); }
+    }
+    stats.mergedMeshes = meshes;
+  }
+
+  return {
+    /** Before the frame's render. */
+    tick() {
+      if (!VEHICLE_DETAIL.on) {
+        // Turned off at run time (the test hooks): every part back.
+        if (stats.culled || stats.merged) reset();
+        return;
+      }
+      const root = page.root();
+      if (root !== builtFor) {
+        reset();
+        builtFor = root;
+        frame = 0;
+      }
+      if (!root) return;
+      if (frame++ % VEHICLE_DETAIL.rescan === 0) scan(root);
+      if (VEHICLE_DETAIL.far) farPass();
+      else if (stats.far) for (const h of hulls) setFar(h, false);
+      if (VEHICLE_DETAIL.merge) mergePass(root);
+      else if (stats.merged) for (const h of hulls) unmerge(h);
+      if (!parts.length) return;
+      const cam = page.camera();
+      const height = page.renderer().domElement.clientHeight || 720;
+      // Diameter on screen in CSS px of a sphere of radius r at distance d:
+      // 2 r / d * (height / 2) / tan(fov / 2).
+      const k = height / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * (cam.zoom || 1);
+      const cx = cam.matrixWorld.elements[12], cy = cam.matrixWorld.elements[13], cz = cam.matrixWorld.elements[14];
+      const n = Math.ceil(parts.length / VEHICLE_DETAIL.every);
+      for (let i = 0; i < n; i++) {
+        if (cursor >= parts.length) cursor = 0;
+        const p = parts[cursor++];
+        if (p.hull?.merges || p.hull?.far) continue;
+        const m = p.mesh;
+        const e = m.matrixWorld.elements;
+        _c.copy(p.sphere.center).applyMatrix4(m.matrixWorld);
+        const scale = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2],
+                                         e[4] * e[4] + e[5] * e[5] + e[6] * e[6],
+                                         e[8] * e[8] + e[9] * e[9] + e[10] * e[10]));
+        const r = p.sphere.radius * scale;
+        const d = Math.max(Math.hypot(_c.x - cx, _c.y - cy, _c.z - cz), 0.01);
+        const size = r / d * k;
+        if (!p.hidden) {
+          if (size < VEHICLE_DETAIL.px && m.layers.mask === 1) {
+            p.mask = m.layers.mask;
+            m.layers.mask = hiddenBit;
+            p.hidden = true;
+            stats.culled++;
+          }
+        } else if (size > VEHICLE_DETAIL.px * VEHICLE_DETAIL.back || m.layers.mask !== hiddenBit) {
+          // Grown on screen, or somebody else moved it since (a seat's own
+          // layer pass): theirs wins.
+          restore(p);
+        }
+      }
+    },
+    stats: () => ({ ...stats, why: { ...stats.why }, churn: hulls.filter(h => h.breaks > 1).map(h => `${h.root.name}:${h.breaks}`) }),
+    /** Debug: each hull's state (name, merged, far, still frames, breaks). */
+    hullStates: () => hulls.map(h => ({ name: h.root.name, merged: !!h.merges, far: !!h.far, still: h.still ?? 0, breaks: h.breaks ?? 0, parts: h.parts?.length ?? 0 })),
+  };
+}

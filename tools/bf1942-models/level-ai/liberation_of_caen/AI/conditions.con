@@ -1,0 +1,26 @@
+rem *** Create Conditions ***
+rem *** Liberation of Caen (written for 1942 Reforged, after Bocage's) ***
+
+rem ** riverCrossing, retakeRiver **
+aiStrategy.createConstantCondition noRiverCond Crisp Equal Friendly River 0
+aiStrategy.setConditionStrength Required
+
+rem ** bridgeAssault, townAssault **
+aiStrategy.createConstantCondition haveRiverCond Crisp EqualGreater Friendly River 1
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition noBridgeCond Crisp Equal Friendly Bridge 0
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition haveBridgeCond Crisp EqualGreater Friendly Bridge 1
+aiStrategy.setConditionStrength Required
+
+rem ** holdTheTown **
+aiStrategy.createConstantCondition maxOneTownCond Crisp EqualSmaller Friendly Town 1
+aiStrategy.setConditionStrength Required
+
+rem ** finalPush **
+aiStrategy.createConstantCondition fourCPCond Crisp EqualGreater Friendly ControlPoint 4
+aiStrategy.setConditionStrength Required
+
+rem ** breakOut **
+aiStrategy.createConstantCondition noOwnCPCond Crisp Equal Friendly ControlPoint 0
+aiStrategy.setConditionStrength Required

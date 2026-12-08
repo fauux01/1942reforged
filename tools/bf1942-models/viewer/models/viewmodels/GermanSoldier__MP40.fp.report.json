@@ -1,0 +1,356 @@
+{
+  "soldier": "GermanSoldier",
+  "weapon": "MP40",
+  "clips": {
+    "idle": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1PStandAimMp40.baf",
+      "speed": 0.1,
+      "loop": true,
+      "morphFactor": 0.7,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 13,
+      "duration": 10.0
+    },
+    "walk": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1pRunMp40.baf",
+      "speed": 0.5,
+      "loop": true,
+      "morphFactor": 0.5,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 17,
+      "duration": 2.0
+    },
+    "run": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1pRunMp40.baf",
+      "speed": 1.41,
+      "loop": true,
+      "morphFactor": 0.5,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 17,
+      "duration": 0.7092
+    },
+    "fire": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PFireMp40.baf",
+      "speed": 2.37,
+      "loop": true,
+      "morphFactor": 4.0,
+      "returnTo": "_POSE_",
+      "cameraShake": [
+        {
+          "timeToShake": 0.0,
+          "pitch": [
+            0.05,
+            900.0
+          ],
+          "yaw": [
+            0.05,
+            700.0
+          ],
+          "roll": [
+            0.25,
+            800.0
+          ],
+          "upDown": [
+            0.0,
+            0.0
+          ],
+          "leftRight": [
+            0.01,
+            2000.0
+          ],
+          "inOut": [
+            0.01,
+            2000.0
+          ],
+          "fadeIn": 0.0,
+          "fadeOut": 0.0,
+          "minFactor": 0.0
+        }
+      ],
+      "frames": 7,
+      "duration": 0.4219
+    },
+    "reload": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PReloadMp40.baf",
+      "speed": 0.22,
+      "loop": false,
+      "morphFactor": 10000.0,
+      "returnTo": "_POSE_",
+      "weaponClip": "Animations/Weapons/Mp40/Mp40Reload.baf",
+      "weaponSpeed": 0.22,
+      "frames": 165,
+      "duration": 4.5455
+    },
+    "deploy": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PDeployMp40.baf",
+      "speed": 1.0,
+      "loop": false,
+      "morphFactor": 10000.0,
+      "returnTo": "_POSE_",
+      "frames": 31,
+      "duration": 1.0
+    },
+    "crouch": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1PStandAimMp40.baf",
+      "speed": 0.34,
+      "loop": true,
+      "morphFactor": 0.7,
+      "returnTo": "Ub_CrouchToStand",
+      "frames": 13,
+      "duration": 2.9412
+    },
+    "crouchWalk": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1pRunMp40.baf",
+      "speed": 0.5,
+      "loop": true,
+      "morphFactor": 0.5,
+      "returnTo": "Ub_CrouchMp40",
+      "frames": 17,
+      "duration": 2.0
+    },
+    "prone": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1pLieAimMp40.baf",
+      "speed": 0.2,
+      "loop": true,
+      "morphFactor": 0.7,
+      "returnTo": "Ub_LieMp40",
+      "frames": 13,
+      "duration": 5.0
+    },
+    "crawl": {
+      "upperClip": "Animations/StandWalkRun/1p/Mp40/1pCrawlMp40.baf",
+      "speed": 0.82,
+      "loop": true,
+      "morphFactor": 0.5,
+      "returnTo": "Ub_LieMp40",
+      "frames": 17,
+      "duration": 1.2195
+    },
+    "proneFire": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PLieFireMp40.baf",
+      "speed": 2.37,
+      "loop": true,
+      "morphFactor": 4.0,
+      "returnTo": "_POSE_",
+      "cameraShake": [
+        {
+          "timeToShake": 0.0,
+          "pitch": [
+            0.05,
+            900.0
+          ],
+          "yaw": [
+            0.05,
+            700.0
+          ],
+          "roll": [
+            0.25,
+            800.0
+          ],
+          "upDown": [
+            0.0,
+            0.0
+          ],
+          "leftRight": [
+            0.01,
+            2000.0
+          ],
+          "inOut": [
+            0.01,
+            2000.0
+          ],
+          "fadeIn": 0.0,
+          "fadeOut": 0.0,
+          "minFactor": 0.0
+        }
+      ],
+      "frames": 7,
+      "duration": 0.4219
+    },
+    "proneReload": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PLieReloadMp40.baf",
+      "speed": 0.22,
+      "loop": false,
+      "morphFactor": 10000.0,
+      "returnTo": "_POSE_",
+      "weaponClip": "Animations/Weapons/Mp40/Mp40Reload.baf",
+      "weaponSpeed": 0.22,
+      "frames": 165,
+      "duration": 4.5455
+    },
+    "crouchDeploy": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PDeployMp40.baf",
+      "speed": 1.0,
+      "loop": false,
+      "morphFactor": 10000.0,
+      "returnTo": "_POSE_",
+      "frames": 31,
+      "duration": 1.0
+    },
+    "proneDeploy": {
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1PLieDeployMp40.baf",
+      "speed": 1.0,
+      "loop": false,
+      "morphFactor": 10000.0,
+      "returnTo": "_POSE_",
+      "frames": 31,
+      "duration": 1.0
+    },
+    "idle1": {
+      "fidgetState": "Ub_IdleMp401",
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1pIdle1Mp40.baf",
+      "speed": 0.26,
+      "loop": false,
+      "morphFactor": 5.0,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 161,
+      "duration": 3.8462
+    },
+    "idle2": {
+      "fidgetState": "Ub_IdleMp402",
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1pIdle2Mp40.baf",
+      "speed": 0.6,
+      "loop": false,
+      "morphFactor": 5.0,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 111,
+      "duration": 1.6667
+    },
+    "idle3": {
+      "fidgetState": "Ub_IdleMp403",
+      "upperClip": "Animations/WeaponHandling/1p/Mp40/1pIdle3Mp40.baf",
+      "speed": 0.36,
+      "loop": false,
+      "morphFactor": 5.0,
+      "returnTo": "Ub_StandAimMp40",
+      "frames": 51,
+      "duration": 2.7778
+    }
+  },
+  "view": {
+    "center1pHands": [
+      -0.12,
+      -1.56,
+      0.1
+    ],
+    "fov1p": 0.47,
+    "soldierCameraPosition": [
+      0.01,
+      -0.04,
+      0.09
+    ],
+    "soldierZoomPosition": [
+      -0.02,
+      -0.0,
+      -0.08
+    ],
+    "soldierZoomFov": 0.9,
+    "zoomFov": 0.6
+  },
+  "clipTiming": "1/speed",
+  "weaponStats": {
+    "roundOfFire": 9.0,
+    "velocity": 1000.0,
+    "projectile": "mp40Projectile",
+    "fireInCameraDof": true,
+    "crossHair": "CHTCrossHair",
+    "hudAmmo": "ATAmmoBar",
+    "soundScript": "Sounds/mp40.ssc",
+    "magazine": {
+      "size": 32,
+      "magazines": 5,
+      "type": 0,
+      "reloadTime": 4.3
+    },
+    "zoom": {
+      "fov": 0.6,
+      "soldierFov": 0.9,
+      "toggle": true
+    },
+    "view": {
+      "cameraPosition": [
+        0.01,
+        -0.04,
+        0.09
+      ],
+      "zoomPosition": [
+        -0.02,
+        -0.0,
+        -0.08
+      ]
+    },
+    "deviation": {
+      "min": 0.4,
+      "fire": [
+        2.0,
+        0.35,
+        0.06
+      ],
+      "mod": [
+        1.2,
+        1.05,
+        0.9
+      ],
+      "turn": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "speed": [
+        0.8,
+        0.2,
+        0.2,
+        0.1
+      ],
+      "misc": [
+        2.5,
+        2.5,
+        0.1
+      ]
+    },
+    "recoil": {
+      "up": [
+        0.21,
+        0.25
+      ],
+      "leftRight": [
+        -0.1,
+        0.1
+      ],
+      "hasForce": true,
+      "goBack": true
+    },
+    "hud": {
+      "ammoBar": "Ingame/Magbar_SMG_empty_32x64.tga",
+      "ammoBarFill": "Ingame/Magbar_SMG_full_32x64.tga",
+      "ammoBarSize": 46.0,
+      "posX": 4.0,
+      "posY": -11.0,
+      "textPosX": 8.0,
+      "textPosY": 4.0
+    },
+    "addRootSpeed": false
+  },
+  "soldierParts": {
+    "anchors": {
+      "GerSoldier1PBody": "Bone08",
+      "1PGerSoldierRightHand": "Bip01 R Hand",
+      "1PGerSoldierLeftHand": "Bip01 L Hand"
+    },
+    "parts": [
+      "GerSoldier1PBody [Soldier/1PGerBody] 438 tris, 8 joints",
+      "1PGerSoldierRightHand [Soldier/1PGerRightHand] 612 tris, 17 joints",
+      "1PGerSoldierLeftHand [Soldier/1PGerLeftHand] 612 tris, 17 joints"
+    ]
+  },
+  "weaponParts": 4,
+  "boundParts": [
+    "mag",
+    "plupp",
+    "trigger"
+  ],
+  "gripAnimated": false,
+  "texturesMissing": [],
+  "glb": "GermanSoldier__MP40.fp.glb"
+}

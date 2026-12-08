@@ -1,0 +1,102 @@
+rem *** Create strategic areas ***
+rem *** Raid on Agheila (Secret Weapons) ships no AI. Written for 1942 Reforged (gen_land_ai.py,
+rem *** features/bots-on-every-map): one area a control point, at the flag.
+
+aiStrategicArea.create Axis_Base 805/600 820/615 40
+aiStrategicArea.create Allies_Base 1075/592 1090/607 40
+aiStrategicArea.create West_Tunnel 714/1112 734/1132 100
+aiStrategicArea.create Airfield_West 896/1474 916/1494 100
+aiStrategicArea.create East_Tunnel 1253/1150 1273/1170 100
+aiStrategicArea.create Airfield_East 1097/1466 1117/1486 100
+aiStrategicArea.create Central_Depot 993/1100 1013/1120 100
+
+aiStrategicArea.setActive Axis_Base
+AIStrategicArea.addNeighbour West_Tunnel
+AIStrategicArea.addNeighbour Central_Depot
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag Home1
+AIStrategicArea.setOrderPosition Tank 820/615
+AIStrategicArea.setOrderPosition Car 820/615
+AIStrategicArea.setOrderPosition Infantery 820/615
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+aiStrategicArea.setTakeable 2 0
+
+aiStrategicArea.setActive Allies_Base
+AIStrategicArea.addNeighbour East_Tunnel
+AIStrategicArea.addNeighbour Central_Depot
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag Home2
+AIStrategicArea.setOrderPosition Tank 1090/607
+AIStrategicArea.setOrderPosition Car 1090/607
+AIStrategicArea.setOrderPosition Infantery 1090/607
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 70.0
+aiStrategicArea.setTakeable 1 0
+
+aiStrategicArea.setActive West_Tunnel
+AIStrategicArea.addNeighbour Axis_Base
+AIStrategicArea.addNeighbour Central_Depot
+AIStrategicArea.addNeighbour Airfield_West
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near1
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 734/1132
+AIStrategicArea.setOrderPosition Car 734/1132
+AIStrategicArea.setOrderPosition Infantery 734/1132
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Airfield_West
+AIStrategicArea.addNeighbour West_Tunnel
+AIStrategicArea.addNeighbour Central_Depot
+AIStrategicArea.addNeighbour Airfield_East
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near1
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 916/1494
+AIStrategicArea.setOrderPosition Car 916/1494
+AIStrategicArea.setOrderPosition Infantery 916/1494
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive East_Tunnel
+AIStrategicArea.addNeighbour Allies_Base
+AIStrategicArea.addNeighbour Central_Depot
+AIStrategicArea.addNeighbour Airfield_East
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near2
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1273/1170
+AIStrategicArea.setOrderPosition Car 1273/1170
+AIStrategicArea.setOrderPosition Infantery 1273/1170
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Airfield_East
+AIStrategicArea.addNeighbour East_Tunnel
+AIStrategicArea.addNeighbour Central_Depot
+AIStrategicArea.addNeighbour Airfield_West
+aiStrategicArea.addObjectTypeFlag Outpost
+aiStrategicArea.addObjectTypeFlag Near2
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1117/1486
+AIStrategicArea.setOrderPosition Car 1117/1486
+AIStrategicArea.setOrderPosition Infantery 1117/1486
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Central_Depot
+AIStrategicArea.addNeighbour Axis_Base
+AIStrategicArea.addNeighbour Allies_Base
+AIStrategicArea.addNeighbour West_Tunnel
+AIStrategicArea.addNeighbour East_Tunnel
+AIStrategicArea.addNeighbour Airfield_West
+AIStrategicArea.addNeighbour Airfield_East
+aiStrategicArea.addObjectTypeFlag Centre
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1013/1120
+AIStrategicArea.setOrderPosition Car 1013/1120
+AIStrategicArea.setOrderPosition Infantery 1013/1120
+aiStrategicArea.setSide 0
+aiStrategicArea.vehicleSearchRadius 60.0

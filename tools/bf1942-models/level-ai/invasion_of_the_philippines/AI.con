@@ -1,0 +1,33 @@
+rem ************** LEVEL SPECIFIC AI SETTINGS ***************************
+rem *** Invasion of the Philippines ships no AI. Written for 1942 Reforged in
+rem *** the engine's own commands, after Wake Island's (an island the US
+rem *** holds, Japan landing from the sea): features/bots-on-every-map.
+
+aiSettings.setWorldMapSize 2048 2048
+
+ai.init 2
+ai.saiMapXDimension 64
+ai.saiMapYDimension 64
+ai.createSAI
+ai.saiEnable 1
+
+rem *** No AIPathFinding.con: the level ships no search maps; the page paints
+rem *** the infantry and vehicle maps (nav-grid.js, hull-navs.js). A landing
+rem *** craft then orders as a Boat: it steers for the flag and runs aground on
+rem *** the shore, and the beach boxes below reach out over the shallows so
+rem *** its men get out where it grounds (doctrine-landing.js, the bail).
+
+run AI/StrategicAreas.con
+run AI/conditions.con
+run AI/prerequisites.con
+run AI/Strategies.con
+
+rem *** 1 Japan: a beachhead, then inland, then the Marine base ***
+ai.addSAIStrategy 1 beachhead
+ai.addSAIStrategy 1 inland
+ai.addSAIStrategy 1 finalAssault
+
+rem *** 2 USA: hold the island, counter-attack, the last stand ***
+ai.addSAIStrategy 2 holdTheIsland
+ai.addSAIStrategy 2 counterAttack
+ai.addSAIStrategy 2 lastStand

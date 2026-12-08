@@ -1,0 +1,102 @@
+// Local mod (features/benchmark-63-bots): the 63-bot benchmark, one fixed
+// scenario the same on every machine.
+//
+// The owner, 2026-12-03: "basically all who have tried this game mod all
+// complain about one thing: performance ... Gaming PCs struggle to get 30 fps
+// on a 63 bot match, so let's make that the benchmarking test."
+//
+//   map.html?map=berlin&mode=CoOp&team=1&botSkill=0.5&mute=1&bench=1
+//
+// `?bench` (bots default to 63 there, map.html `BOT_COUNT`) takes the page
+// through the briefing and leaves the spawn screen for the free camera, as a
+// player who closes it with nothing chosen does: the bots go when the match
+// is joined (spawning.js `matchJoined`), and the player has no body to be
+// shot or to move. The camera is then held at the level's benchmark pose
+// (`POSES`, or `?benchcam=x,y,z,yaw,pitch`), the frame cap is lifted, and
+// bench.js `startScenario` warms up for `?benchwarm=` seconds (60) and
+// measures `?benchsecs=` (30). The result is shown in the diagnostics panel,
+// put in its Copy report (`scenario`), on `window.__benchResult`, and logged
+// once as a `[bench] {...}` console line (tools/bf1942-models/bench_63.mjs
+// reads that). `?seed=N` seeds the dice (map.html head).
+
+import { scenarioText } from './bench.js';
+
+/** Each level's benchmark pose: [x, y, z, yaw, pitch], the camera's own
+ *  (page) frame, as the free camera holds it. Chosen to look over the ground
+ *  the two sides fight for from a few metres up, so the view has the men,
+ *  their effects, the bodies and the level's buildings in it. */
+export const POSES = {
+  // Berlin: the level's own before-spawn camera (Init.con, both teams'),
+  // at street level, looking up the street the two sides fight along.
+  berlin: [1792.31, 39.71, -1833.05, 3.142, 0],
+  // Bocage: the level's own before-spawn camera (22.5 m over the
+  // churchyard) brought down to eye height, 1.8 m over the ground, looking
+  // the same way: past the church, over the river and the stone bridge. Up
+  // there the grass (grass.js) is out of reach and would go unmeasured.
+  bocage: [757.04, 35.8, -1159.39, 3.142, 0],
+};
+
+function parsePose(text) {
+  const v = String(text ?? '').split(',').map(Number);
+  return v.length === 5 && v.every(Number.isFinite) ? v : null;
+}
+
+/**
+ * `page`: params, bench (bench.js), overlay (the load overlay, its briefing),
+ * spawning, freeCamera, camera, mapName(), extra() (what the result carries
+ * besides the frames: counts, draws by kind, the level).
+ */
+export function installBenchScenario(page) {
+  const { params, bench } = page;
+  if (!params.has('bench') || !bench) return null;
+  const warmMs = Math.max(0, Number(params.get('benchwarm') ?? 60)) * 1000;
+  const measureMs = Math.max(1, Number(params.get('benchsecs') ?? 30)) * 1000;
+  const state = { phase: 'loading', pose: null, result: null };
+  window.__benchScenario = state;
+  let pose = parsePose(params.get('benchcam'));
+
+  const hold = () => {
+    if (!pose) return;
+    const [x, y, z, yaw, pitch] = pose;
+    page.camera.position.set(x, y, z);
+    page.freeCamera.setLook(yaw, pitch);
+  };
+
+  const watch = setInterval(() => {
+    if (state.phase === 'loading') {
+      if (page.overlay.briefingCaptures?.()) page.overlay.acceptBriefing();
+      else if (page.deployActive?.() && !page.spawning.matchJoined) page.spawning.cancelDeploy();
+      if (!page.spawning.matchJoined) return;
+      pose ??= POSES[page.mapName()] ?? null;
+      if (!pose) {
+        // No pose for this level: where the free camera was put (the
+        // level's own before-spawn camera, fixed per level).
+        const c = page.camera.position, l = page.freeCamera.look;
+        pose = [c.x, c.y, c.z, l.yaw, l.pitch].map(v => +v.toFixed(3));
+      }
+      state.pose = pose;
+      hold();
+      state.phase = 'warm';
+      bench.startScenario({
+        warmMs, measureMs,
+        onMeasure: () => { state.phase = 'measure'; state.measureAt = performance.now(); },
+        extra: () => ({ map: page.mapName(), pose, warmS: warmMs / 1000, measureS: measureMs / 1000, ...page.extra() }),
+        onDone: (result) => {
+          state.phase = 'done';
+          state.result = result;
+          window.__benchResult = result;
+          console.info('[bench] ' + JSON.stringify(result));
+          page.show?.('Benchmark done. Copy report sends it.\n' + scenarioText(result));
+        },
+      });
+      return;
+    }
+    if (state.phase === 'warm' || state.phase === 'measure') {
+      hold();
+      const left = state.phase === 'warm' ? `warming up` : `measuring`;
+      page.show?.(`63-bot benchmark: ${left}. Hands off.`);
+    }
+    if (state.phase === 'done') clearInterval(watch);
+  }, 250);
+  return state;
+}

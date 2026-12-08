@@ -1,0 +1,24 @@
+rem *** Create Prerequisites ***
+rem *** Invasion of the Philippines (written for 1942 Reforged) ***
+
+rem ** Japan **
+aiStrategy.createPrerequisite beachheadPrereq
+aiStrategy.addCondition maxOneCPCond     10.0
+
+aiStrategy.createPrerequisite inlandPrereq
+aiStrategy.addCondition twoCPCond        10.0
+aiStrategy.addCondition maxThreeCPCond   10.0
+
+aiStrategy.createPrerequisite finalAssaultPrereq
+aiStrategy.addCondition fourCPCond       10.0
+
+rem ** USA **
+aiStrategy.createPrerequisite holdTheIslandPrereq
+aiStrategy.addCondition fiveCPCond       10.0
+
+aiStrategy.createPrerequisite counterAttackPrereq
+aiStrategy.addCondition twoCPCond        10.0
+aiStrategy.addCondition maxFourCPCond    10.0
+
+aiStrategy.createPrerequisite lastStandPrereq
+aiStrategy.addCondition maxOneCPCond     15.0

@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1942 Reforged: Battlefield 1942, remade for your browser</title>
+<meta name="description" content="1942 Reforged: a free, unofficial and heavily modified fan remake of Battlefield 1942, the 2002 classic, with its maps, vehicles and bots, in a web page.">
+<link rel="icon" href="favicon.ico">
+<link rel="stylesheet" href="ui/theme.css">
+<!--
+  Local mod (features/multiplayer-options-credits-design): the first page a
+  visitor sees, the owner's Figma frame "Website / Landing (first visit)".
+  What this is, PLAY, what to expect from the first download, the ways to
+  play, what you need, and the fan-project notice. `play/index.html` sends a
+  first visit here once (`bf42-welcomed`).
+-->
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #101814; color: var(--ui-text); font-family: var(--ui-font); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .wl { width: 100%; max-width: 1920px; margin: 0 auto; padding: 0 64px; }
+  .wl-hero { position: relative; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
+  .wl-hero-bg { position: absolute; inset: 0; background: url("ui/assets/video/welcome-loop-poster.jpg") center 30% / cover no-repeat; }
+  /* The owner's background loop (2026-11-23), under the two shades below. */
+  .wl-hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; }
+  .wl-hero-bg::before, .wl-hero-bg::after { z-index: 1; }
+  .wl-hero-bg::before { content: ''; position: absolute; inset: 0;
+    background: linear-gradient(90deg, rgba(13, 20, 20, .88) 0%, rgba(13, 20, 20, .55) 50%, rgba(13, 20, 20, .25) 100%); }
+  .wl-hero-bg::after { content: ''; position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(13, 20, 20, .35) 0%, rgba(13, 20, 20, 0) 30%, rgba(16, 24, 20, .6) 78%, #101814 100%); }
+  .wl-top { position: relative; z-index: 1; display: flex; align-items: center; gap: 32px; padding-top: 28px; padding-bottom: 28px; }
+  .wl-top img { width: 196px; height: 96px; object-fit: contain; object-position: left center; }
+  .wl-top nav { margin-left: auto; display: flex; gap: 36px; }
+  .wl-top nav a { text-decoration: none; font-size: 16px; font-weight: 700; color: var(--ui-sub); }
+  .wl-top nav a:hover { color: var(--ui-text); }
+  .wl-btn { display: inline-flex; align-items: center; justify-content: space-between; gap: 20px; height: 60px; padding: 0 24px 0 26px; border-radius: 3px;
+    background: var(--ui-accent); color: var(--ui-ink); font-size: 19px; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+    text-decoration: none; border: 0; cursor: pointer; }
+  .wl-btn:hover { filter: brightness(1.07); }
+  .wl-btn svg { width: 24px; height: 24px; }
+  .wl-btn.wl-small { height: 48px; font-size: 16px; padding: 0 18px 0 20px; }
+  .wl-btn2 { display: inline-flex; align-items: center; height: 60px; padding: 0 24px; border-radius: 3px; background: var(--ui-btn2);
+    border: 1px solid var(--ui-btn2-edge); color: var(--ui-accent); font-size: 17px; font-weight: 700; text-decoration: none; cursor: pointer; }
+  .wl-btn3 { display: inline-flex; align-items: center; height: 48px; padding: 0 18px; border-radius: 3px; background: transparent;
+    border: 1px solid var(--ui-rule); color: var(--ui-sub); font: 700 15px var(--ui-font); text-decoration: none; cursor: pointer; }
+  .wl-btn3:hover { color: var(--ui-text); border-color: var(--ui-text-3); }
+  .wl-copy { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: 96px; }
+  .wl-copy > * { max-width: 980px; }
+  .wl-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+  .wl-chips span { padding: 5px 10px; border: 1px solid var(--ui-btn2-edge); border-radius: 2px; font-size: 12px; font-weight: 700; letter-spacing: 1.4px;
+    text-transform: uppercase; color: var(--ui-accent); background: rgba(13, 20, 20, .5); }
+  .wl-copy h1 { margin: 26px 0 0; font-size: clamp(44px, 6.2vw, 92px); line-height: 1.04; font-weight: 700; letter-spacing: .5px; }
+  .wl-copy p.wl-lead { margin: 26px 0 0; max-width: 820px; font-size: clamp(18px, 1.6vw, 24px); line-height: 1.45; color: var(--ui-sub); }
+  .wl-cta { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 34px; }
+  .wl-facts { display: flex; flex-wrap: wrap; gap: 20px 40px; margin-top: 34px; }
+  .wl-facts small { display: block; font-size: 11px; font-weight: 700; letter-spacing: 1.2px; text-transform: uppercase; color: #829078; }
+  .wl-facts b { display: block; margin-top: 4px; font-size: 17px; }
+  .wl-unofficial { margin: 26px 0 0; font-size: 15px; color: var(--ui-text-2); }
+  section { padding: 56px 0 0; }
+  section h2 { margin: 0 0 22px; font-size: 13px; font-weight: 700; letter-spacing: 1.6px; text-transform: uppercase; color: var(--ui-accent); }
+  .wl-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; }
+  .wl-card { padding: 30px 32px; background: var(--ui-panel-solid); border: 1px solid var(--ui-rule); border-radius: 4px; }
+  .wl-card.wl-later { border-style: dashed; border-color: #2c352d; }
+  .wl-card small { display: flex; justify-content: space-between; font-size: 12px; font-weight: 700; letter-spacing: 1.4px; text-transform: uppercase; color: var(--ui-accent); }
+  .wl-later small { color: #829078; }
+  .wl-card h3 { margin: 12px 0 0; font-size: 28px; line-height: 1.2; }
+  .wl-later h3 { color: var(--ui-text-2); }
+  .wl-card p { margin: 12px 0 0; font-size: 17px; line-height: 1.45; color: var(--ui-text-2); }
+  .wl-lower { display: grid; grid-template-columns: 2fr 1fr; gap: 28px; }
+  .wl-need { display: grid; grid-template-columns: repeat(4, 1fr); gap: 28px; }
+  .wl-need h3 { margin: 0 0 8px; font-size: 20px; }
+  .wl-need p { margin: 0; font-size: 16px; line-height: 1.5; color: var(--ui-text-2); }
+  .wl-fan { background: #1d261f; border-color: var(--ui-btn2-edge); }
+  .wl-fan p { color: var(--ui-sub); font-size: 16px; }
+  .wl-fan .wl-row { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+  footer.wl-foot { margin-top: 64px; padding: 16px 0 28px; border-top: 1px solid var(--ui-rule); display: flex; align-items: center; gap: 24px; }
+  footer.wl-foot .ui-fan-badge { flex: none; }
+  footer.wl-foot p { flex: 1; margin: 0; font-size: 13px; line-height: 1.4; color: var(--ui-text-2); }
+  .ui-rights { position: fixed !important; }
+  @media (max-width: 1100px) {
+    .wl-modes, .wl-lower { grid-template-columns: 1fr; }
+    .wl-need { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 700px) {
+    .wl { padding: 0 16px; }
+    .wl-top { flex-wrap: wrap; gap: 14px; padding-top: 14px; }
+    .wl-top img { width: 132px; height: 64px; }
+    .wl-top nav { order: 3; width: 100%; margin-left: 0; gap: 20px; overflow-x: auto; }
+    .wl-top nav a { font-size: 14px; white-space: nowrap; }
+    .wl-top .wl-btn { margin-left: auto; }
+    .wl-copy { justify-content: flex-start; padding-top: 28px; padding-bottom: 56px; }
+    .wl-cta .wl-btn, .wl-cta .wl-btn2 { width: 100%; justify-content: space-between; }
+    .wl-need { grid-template-columns: 1fr; }
+    .wl-card { padding: 22px; }
+    footer.wl-foot { flex-wrap: wrap; }
+  }
+</style>
+</head>
+<body>
+<header class="wl-hero">
+  <div class="wl-hero-bg" aria-hidden="true">
+    <video class="wl-hero-video" autoplay muted loop playsinline preload="auto"
+           poster="ui/assets/video/welcome-loop-poster.jpg">
+      <source src="ui/assets/video/welcome-loop.mp4" type="video/mp4">
+    </video>
+  </div>
+  <script>
+    // A visitor who asked for less motion keeps the still first frame.
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const v = document.querySelector('.wl-hero-video');
+      v.removeAttribute('autoplay');
+      v.pause();
+    }
+  </script>
+  <div class="wl wl-top">
+    <img src="ui/assets/logo-reforged.webp" alt="1942 Reforged">
+    <nav aria-label="Site">
+      <a href="#ways">How it works</a>
+      <a href="#need">What you need</a>
+      <a href="play/index.html?tab=credits">Credits</a>
+      <a href="#" data-act="github" hidden>GitHub</a>
+    </nav>
+    <a class="wl-btn wl-small" href="play/index.html" data-play>Play<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg></a>
+  </div>
+  <div class="wl wl-copy">
+    <div class="wl-chips"><span>Free</span><span>In your browser</span><span>Made by fans</span></div>
+    <h1>1942 Reforged,<br>in your browser.</h1>
+    <p class="wl-lead">An unofficial, heavily modified remake of Battlefield 1942, the 2002 classic, with its maps, vehicles and bots, running in a web page. Nothing to install: pick a battlefield and play.</p>
+    <div class="wl-cta">
+      <a class="wl-btn" href="play/index.html" data-play>Play now<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg></a>
+      <a class="wl-btn2" href="https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.exe" data-act="windows">Download for Windows</a>
+    </div>
+    <div class="wl-facts">
+      <div><small>First battle</small><b>about 250 MB to download</b></div>
+      <div><small>Browser</small><b>a current desktop browser with WebGL 2</b></div>
+      <div><small>Play with</small><b>keyboard and mouse, controller, or touch</b></div>
+    </div>
+    <p class="wl-unofficial">Unofficial fan project. Not made by, affiliated with or endorsed by Electronic Arts or DICE.</p>
+  </div>
+</header>
+
+<main class="wl">
+  <section id="ways">
+    <h2>Ways to play</h2>
+    <div class="wl-modes">
+      <div class="wl-card"><small>Singleplayer</small><h3>Battle the bots</h3>
+        <p>Every battlefield of the original game and both expansions, with bots that run, drive, fly, crew bombers and take flags.</p></div>
+      <div class="wl-card"><small>LAN</small><h3>Play with friends at home</h3>
+        <p>One computer hosts, and everyone on the same network joins with the link it shows.</p></div>
+      <div class="wl-card wl-later"><small>Online<span>Coming later</span></small><h3>Public servers</h3>
+        <p>A server browser, invite codes and private rooms, once the project has its own server.</p></div>
+    </div>
+  </section>
+
+  <section id="need">
+    <h2>What you need</h2>
+    <div class="wl-lower">
+      <div class="wl-card">
+        <div class="wl-need">
+          <div><h3>Browser</h3><p>A current desktop browser with WebGL 2. It is made and tested in Chrome.</p></div>
+          <div><h3>Computer</h3><p>A graphics card from the last several years. Big battles with many bots want a fast one.</p></div>
+          <div><h3>Download</h3><p>About 200 to 300 MB for each battlefield the first time. The browser keeps it after that.</p></div>
+          <div><h3>Controls</h3><p>Keyboard and mouse, a game controller, or touch on a tablet.</p></div>
+        </div>
+      </div>
+      <div class="wl-card wl-fan">
+        <small>A fan project</small>
+        <p>Free and non-commercial. Battlefield, Battlefield 1942 and the game's content belong to Electronic Arts Inc. and their other owners. Nothing here is sold.</p>
+        <div class="wl-row">
+          <a class="wl-btn2" style="height:48px" href="play/index.html?tab=credits">Credits</a>
+          <button type="button" class="wl-btn3" data-act="contact">Rights holder? Contact us</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="wl-foot">
+    <span class="ui-fan-badge">Fan project</span>
+    <p id="wl-notice"></p>
+    <button type="button" class="wl-btn3" style="height:34px;font-size:13px" data-act="contact">Rights holder? Contact us</button>
+  </footer>
+</main>
+
+<script type="module">
+import { FAN_NOTICE_TEXT, createRightsDialog } from './ui/fan-notice.js';
+import { PROJECT_LINKS } from './ui/project-links.js';
+
+document.getElementById('wl-notice').textContent = FAN_NOTICE_TEXT;
+// Seen once: the menu stops sending a bare visit here (play/index.html).
+try { localStorage.setItem('bf42-welcomed', '1'); } catch { /* private mode */ }
+const rights = createRightsDialog(document.body);
+for (const b of document.querySelectorAll('[data-act="contact"]')) b.addEventListener('click', () => rights.open());
+const gh = document.querySelector('[data-act="github"]');
+if (PROJECT_LINKS.github) { gh.hidden = false; gh.href = PROJECT_LINKS.github; gh.target = '_blank'; gh.rel = 'noopener'; }
+// Already in the Windows app (tools/reforged-desktop): no download offer.
+if (navigator.userAgent.includes('Electron')) document.querySelector('[data-act="windows"]').style.display = 'none';
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && rights.isOpen) rights.close(); });
+</script>
+</body>
+</html>

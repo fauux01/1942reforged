@@ -1,0 +1,15 @@
+rem *** Create Conditions ***
+rem *** Invasion of the Philippines (written for 1942 Reforged) ***
+
+aiStrategy.createConstantCondition maxOneCPCond Crisp EqualSmaller Friendly ControlPoint 1
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition twoCPCond Crisp EqualGreater Friendly ControlPoint 2
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition maxThreeCPCond Crisp EqualSmaller Friendly ControlPoint 3
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition maxFourCPCond Crisp EqualSmaller Friendly ControlPoint 4
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition fourCPCond Crisp EqualGreater Friendly ControlPoint 4
+aiStrategy.setConditionStrength Required
+aiStrategy.createConstantCondition fiveCPCond Crisp EqualGreater Friendly ControlPoint 5
+aiStrategy.setConditionStrength Required

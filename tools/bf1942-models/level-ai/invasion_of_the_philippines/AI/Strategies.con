@@ -1,0 +1,77 @@
+rem *** Create Strategies ***
+rem *** Invasion of the Philippines (written for 1942 Reforged, after Wake's) ***
+rem *** Object types: Base, Beach, Inland, ControlPoint.
+
+rem ============================ Japan ==================================
+
+rem * From the sea: a flag on the shore *
+aiStrategy.createStrategy beachhead
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 0
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite beachheadPrereq
+aiStrategy.setStrategicObjectsModifier Beach        10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Beach        10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Inland        1.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base          0.2 Hostile
+
+rem * Ashore: the airfield and the rest of the shore *
+aiStrategy.createStrategy inland
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite inlandPrereq
+aiStrategy.setStrategicObjectsModifier Inland       10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Inland       10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Beach         6.0 Hostile
+aiStrategy.setStrategicObjectsModifier Beach         6.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint  3.0 Owned
+aiStrategy.setStrategicObjectsModifier Base          1.0 Hostile
+
+rem * Four flags: the Marine base *
+aiStrategy.createStrategy finalAssault
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.setPrerequisite finalAssaultPrereq
+aiStrategy.setStrategicObjectsModifier Base         10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base         10.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint  6.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint  6.0 Neutral
+
+rem ============================ USA ====================================
+
+rem * The island held: man the shore, push back any landing *
+aiStrategy.createStrategy holdTheIsland
+aiStrategy.Aggression 0.6
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 3
+aiStrategy.setPrerequisite holdTheIslandPrereq
+aiStrategy.setStrategicObjectsModifier Beach         8.0 Owned
+aiStrategy.setStrategicObjectsModifier Inland        3.0 Owned
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Neutral
+
+rem * Flags lost: take them back *
+aiStrategy.createStrategy counterAttack
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite counterAttackPrereq
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Base          5.0 Owned
+
+rem * One flag or none: the base, then anything near *
+aiStrategy.createStrategy lastStand
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 1
+aiStrategy.setPrerequisite lastStandPrereq
+aiStrategy.setStrategicObjectsModifier Base         10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base         10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Base          5.0 Owned
+aiStrategy.setStrategicObjectsModifier ControlPoint  4.0 Hostile

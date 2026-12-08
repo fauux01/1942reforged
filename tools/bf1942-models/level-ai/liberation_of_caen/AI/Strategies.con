@@ -1,0 +1,116 @@
+rem *** Create Strategies ***
+rem *** Liberation of Caen (written for 1942 Reforged, after Bocage's) ***
+rem *** Object types (StrategicAreas.con): Base, River, Bridge, Town, West,
+rem *** East, HQ, ControlPoint.
+
+rem ============================ Canada ==================================
+
+rem * Out of the base: the river flag first, the bridge behind it *
+aiStrategy.createStrategy riverCrossing
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 0
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite riverCrossingPrereq
+aiStrategy.setStrategicObjectsModifier River     10.0 Hostile
+aiStrategy.setStrategicObjectsModifier River     10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Bridge     4.0 Hostile
+aiStrategy.setStrategicObjectsModifier Town       0.2
+aiStrategy.setStrategicObjectsModifier HQ         0.2
+aiStrategy.setStrategicObjectsModifier Base       0.2 Owned
+
+rem * The river held: take Pegasus Bridge *
+aiStrategy.createStrategy bridgeAssault
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite bridgeAssaultPrereq
+aiStrategy.setStrategicObjectsModifier Bridge    10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Bridge    10.0 Neutral
+aiStrategy.setStrategicObjectsModifier River      3.0 Owned
+aiStrategy.setStrategicObjectsModifier Town       0.5
+aiStrategy.setStrategicObjectsModifier Base       0.2 Owned
+
+rem * Across the bridge: the church and the park *
+aiStrategy.createStrategy townAssault
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 280
+aiStrategy.setPrerequisite townAssaultPrereq
+aiStrategy.setStrategicObjectsModifier Town      10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Town      10.0 Neutral
+aiStrategy.setStrategicObjectsModifier HQ         2.0 Hostile
+aiStrategy.setStrategicObjectsModifier Bridge     4.0 Owned
+aiStrategy.setStrategicObjectsModifier Base       0.2 Owned
+
+rem * Four flags held: the German headquarters *
+aiStrategy.createStrategy finalPush
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 0
+aiStrategy.setPrerequisite finalPushPrereq
+aiStrategy.setStrategicObjectsModifier HQ        10.0 Hostile
+aiStrategy.setStrategicObjectsModifier HQ        10.0 Neutral
+
+rem * Nothing but the base: any flag will do *
+aiStrategy.createStrategy breakOut
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 0
+aiStrategy.setPrerequisite breakOutPrereq
+aiStrategy.setStrategicObjectsModifier ControlPoint 4.0
+aiStrategy.setStrategicObjectsModifier River        3.0
+
+rem ============================ Germany =================================
+
+rem * The bridge held: keep it and the river, push back at the river *
+aiStrategy.createStrategy holdTheBridge
+aiStrategy.Aggression 0.8
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 2
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite holdTheBridgePrereq
+aiStrategy.setStrategicObjectsModifier Bridge    10.0 Owned
+aiStrategy.setStrategicObjectsModifier River      4.0 Owned
+aiStrategy.setStrategicObjectsModifier River      6.0 Hostile
+aiStrategy.setStrategicObjectsModifier Town       1.0 Owned
+aiStrategy.setStrategicObjectsModifier Base       0.2
+
+rem * The river lost, the bridge still ours: retake the river *
+aiStrategy.createStrategy retakeRiver
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite retakeRiverPrereq
+aiStrategy.setStrategicObjectsModifier River     10.0 Hostile
+aiStrategy.setStrategicObjectsModifier River     10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Bridge     4.0 Owned
+aiStrategy.setStrategicObjectsModifier Base       0.2
+
+rem * The bridge lost: retake it, keep the town *
+aiStrategy.createStrategy retakeBridge
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite retakeBridgePrereq
+aiStrategy.setStrategicObjectsModifier Bridge    10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Bridge    10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Town       4.0 Owned
+aiStrategy.setStrategicObjectsModifier HQ         3.0 Owned
+aiStrategy.setStrategicObjectsModifier Base       0.2
+
+rem * One town flag or none left: hold the town and the headquarters *
+aiStrategy.createStrategy holdTheTown
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 2
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite holdTheTownPrereq
+aiStrategy.setStrategicObjectsModifier Town      10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Town       6.0 Owned
+aiStrategy.setStrategicObjectsModifier HQ        10.0 Owned
+aiStrategy.setStrategicObjectsModifier Base       0.2

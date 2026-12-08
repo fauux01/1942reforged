@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 2.13px;
+      }
+
+      .cls-2 {
+        letter-spacing: 0em;
+      }
+
+      .cls-3 {
+        letter-spacing: -.09em;
+      }
+
+      .cls-4 {
+        letter-spacing: 0em;
+      }
+
+      .cls-5 {
+        letter-spacing: 0em;
+      }
+
+      .cls-6 {
+        font-family: Futura-Medium, Futura;
+        font-size: 25.51px;
+        font-weight: 500;
+      }
+    </style>
+  </defs>
+  <g>
+    <circle class="cls-1" cx="540" cy="540" r="462.46"/>
+    <line class="cls-1" x1="540" y1="505.36" x2="540" y2="570.64"/>
+    <line class="cls-1" x1="506.07" y1="540.00" x2="575.1" y2="540.00"/>
+    <line class="cls-1" x1="511.3" y1="578.64" x2="449.75" y2="578.64"/>
+    <line class="cls-1" x1="413.74" y1="578.64" x2="352.19" y2="578.64"/>
+    <line class="cls-1" x1="316.19" y1="578.64" x2="254.64" y2="578.64"/>
+    <line class="cls-1" x1="570.43" y1="578.64" x2="631.98" y2="578.64"/>
+    <line class="cls-1" x1="667.99" y1="578.64" x2="729.54" y2="578.64"/>
+    <line class="cls-1" x1="765.54" y1="578.64" x2="827.09" y2="578.64"/>
+    <line class="cls-1" x1="511.3" y1="620.17" x2="449.75" y2="620.17"/>
+    <line class="cls-1" x1="413.74" y1="620.17" x2="352.19" y2="620.17"/>
+    <line class="cls-1" x1="570.43" y1="620.17" x2="631.98" y2="620.17"/>
+    <line class="cls-1" x1="667.99" y1="620.17" x2="729.54" y2="620.17"/>
+    <line class="cls-1" x1="511.3" y1="665.26" x2="449.75" y2="665.26"/>
+    <line class="cls-1" x1="413.74" y1="665.26" x2="352.19" y2="665.26"/>
+    <line class="cls-1" x1="570.43" y1="665.26" x2="631.98" y2="665.26"/>
+    <line class="cls-1" x1="667.99" y1="665.26" x2="729.54" y2="665.26"/>
+    <line class="cls-1" x1="511.3" y1="714.10" x2="449.75" y2="714.10"/>
+    <line class="cls-1" x1="413.74" y1="714.10" x2="352.19" y2="714.10"/>
+    <line class="cls-1" x1="570.43" y1="714.10" x2="631.98" y2="714.10"/>
+    <line class="cls-1" x1="667.99" y1="714.10" x2="729.54" y2="714.10"/>
+    <line class="cls-1" x1="511.3" y1="767.27" x2="449.75" y2="767.27"/>
+    <line class="cls-1" x1="413.74" y1="767.27" x2="352.19" y2="767.27"/>
+    <line class="cls-1" x1="570.43" y1="767.27" x2="631.98" y2="767.27"/>
+    <line class="cls-1" x1="667.99" y1="767.27" x2="729.54" y2="767.27"/>
+    <line class="cls-1" x1="511.3" y1="825.16" x2="449.75" y2="825.16"/>
+    <line class="cls-1" x1="570.43" y1="825.16" x2="631.98" y2="825.16"/>
+    <line class="cls-1" x1="511.3" y1="887.79" x2="449.75" y2="887.79"/>
+    <line class="cls-1" x1="413.74" y1="887.79" x2="352.19" y2="887.79"/>
+    <line class="cls-1" x1="570.43" y1="887.79" x2="631.98" y2="887.79"/>
+    <line class="cls-1" x1="667.99" y1="887.79" x2="729.54" y2="887.79"/>
+    <line class="cls-1" x1="511.3" y1="956.12" x2="449.75" y2="956.12"/>
+    <line class="cls-1" x1="570.43" y1="956.12" x2="631.98" y2="956.12"/>
+    <line class="cls-1" x1="540" y1="582.64" x2="540" y2="616.17"/>
+    <line class="cls-1" x1="540" y1="624.17" x2="540" y2="661.26"/>
+    <line class="cls-1" x1="540" y1="669.26" x2="540" y2="710.10"/>
+    <line class="cls-1" x1="540" y1="718.10" x2="540" y2="763.27"/>
+    <line class="cls-1" x1="540" y1="771.27" x2="540" y2="821.16"/>
+    <line class="cls-1" x1="540" y1="829.16" x2="540" y2="883.79"/>
+    <line class="cls-1" x1="540" y1="891.79" x2="540" y2="952.12"/>
+  </g>
+  <g>
+    <text class="cls-6" transform="translate(298.53 629.17)"><tspan x="0" y="0">8</tspan></text>
+    <text class="cls-6" transform="translate(767.54 629.17)"><tspan x="0" y="0">8</tspan></text>
+    <text class="cls-6" transform="translate(285.03 723.10)"><tspan x="0" y="0">16</tspan></text>
+    <text class="cls-6" transform="translate(761.4 723.10)"><tspan x="0" y="0">16</tspan></text>
+    <text class="cls-6" transform="translate(380.41 834.16)"><tspan x="0" y="0">24</tspan></text>
+    <text class="cls-6" transform="translate(670.41 834.16)"><tspan x="0" y="0">24</tspan></text>
+    <text class="cls-6" transform="translate(380.24 965.12)"><tspan x="0" y="0">32</tspan></text>
+    <text class="cls-6" transform="translate(670.41 965.12)"><tspan x="0" y="0">32</tspan></text>
+    <text class="cls-6" transform="translate(522 985.00)"><tspan x="0" y="0">HE</tspan></text>
+  </g>
+</svg>

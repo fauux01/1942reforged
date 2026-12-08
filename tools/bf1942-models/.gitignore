@@ -1,0 +1,29 @@
+shots*/
+viewer/models
+viewer/maps
+# The local 4x copy's asset trees, ignored like viewer/'s
+# (features/bf1942-4x-textures): GBs of maps, models and the texture store.
+# Untracked, they made verify.sh's changed-file list too long for one
+# command line once the expansion packs' map folders were cloned in.
+viewer-4x/models
+viewer-4x/maps
+viewer-4x/textures
+viewer-4x/glbs
+# The texture store the glbs point at (features/mesh-asset-size).
+viewer/textures
+# The glb store the manifests point at (features/mesh-asset-size, phase 5).
+viewer/glbs
+out*/
+__pycache__/
+viewer/replays
+# A scratch build of the Instant Battle screen's pack, for
+# `play/index.html?pack=pack-dev`. The shipped pack lives on the assets
+# volume; this is a checkout's local copy and belongs in neither the repo
+# nor an image (`.dockerignore` names it too).
+viewer/play/pack-dev
+
+# The UDP sidecar POC's default outputs (tools/bf1942-models/sidecar/): a
+# capture of a real server, written into whatever directory it is run from.
+# Captures are large, live, and machine-specific; the decoders are the artifact.
+/run*.ndjson
+/sidecar-*.ndjson

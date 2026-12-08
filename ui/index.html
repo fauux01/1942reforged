@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="icon" href="/favicon.ico">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BF1942 servers and player stats · Battlefield 1942 · bfstats.io</title>
+    <meta name="description" content="Live Battlefield 1942 server list: who is playing on SiMPLE, MoonGamers, CHASABA, ECHO and FHSW servers now, with player stats and rankings.">
+
+    <!-- SEO & Crawling -->
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1">
+    <meta name="googlebot" content="index, follow">
+    <meta name="language" content="English">
+    <meta name="revisit-after" content="1 days">
+    <meta name="rating" content="General">
+
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="BF1942 servers and player stats · Battlefield 1942 · bfstats.io">
+    <meta property="og:description" content="Live Battlefield 1942 server list: who is playing on SiMPLE, MoonGamers, CHASABA, ECHO and FHSW servers now, with player stats and rankings.">
+    <meta property="og:site_name" content="bfstats.io">
+    <meta property="og:locale" content="en_US">
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="BF1942 servers and player stats · Battlefield 1942 · bfstats.io">
+    <meta name="twitter:description" content="Live Battlefield 1942 server list: who is playing on SiMPLE, MoonGamers, CHASABA, ECHO and FHSW servers now, with player stats and rankings.">
+
+    <!-- Additional SEO tags -->
+    <meta name="keywords" content="Battlefield 1942, BF1942, BF1942 servers, Battlefield 1942 servers, server list, SiMPLE, MoonGamers, CHASABA, ECHO, Desert Combat, Forgotten Hope Secret Weapon, FHSW, Road to Rome, Secret Weapons of WWII, player statistics, rankings, tournaments">
+    <meta name="author" content="BF Stats">
+    <meta name="theme-color" content="#131313">
+    <link rel="canonical" href="https://bfstats.io">
+
+    <!-- PrimeIcons used to be loaded here from unpkg.com. It was render-blocking and
+         on a third-party origin, so first paint waited on a fresh DNS + TCP + TLS
+         handshake to a host we don't control — and only the tournament pages use an
+         icon from it. It's now imported by the components that need it, so it ships
+         in their route chunk instead. Don't reintroduce it here. -->
+
+    <!-- Head-start the landing feed.
+         The fetch normally lives in LandingPageV4's onMounted, so it can't fire
+         until the whole route module graph (index → ModernShell → LandingPageV4
+         → serverDetailsService → countryCodes → timeUtils) has downloaded and
+         executed — measured ~250ms after DOMContentLoaded on a cold load, on top
+         of a ~400ms round trip to the Finnish origin. Starting it during HTML
+         parse recovers that. `fetchAllServers` consumes the in-flight promise.
+
+         Mirrors the '/' redirect in router/index.ts: signed-in users land on
+         /v4/dashboard, not the server list, so don't prefetch for them. -->
+    <script>
+      (function () {
+        try {
+          var p = window.location.pathname;
+          var isLanding =
+            p === '/v4/servers/bf1942' ||
+            p === '/v4/servers' ||
+            p === '/v4' ||
+            p === '/v4/' ||
+            (p === '/' && !window.localStorage.getItem('auth_token'));
+          if (!isLanding) return;
+          window.__bfLiveServersPreload = fetch('/stats/liveservers/bf1942/servers')
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .catch(function () { return null; });
+        } catch (e) { /* preload is best-effort — never block boot */ }
+      })();
+    </script>
+
+    <!-- Pre-mount paint: matches the V4 (Neutral Depth) shell so first
+         paint doesn't flash the legacy slate background / sidebar before
+         Vue mounts and the lazy ModernShell chunk loads. Replaced once
+         #app is mounted. -->
+    <style>
+      body.mm-body {
+        margin: 0;
+        background: #131313;
+        color: #ffffff;
+        font-family: 'Geist Variable', 'Geist', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      .mm-preload { min-height: 100vh; background: #131313; }
+      .mm-preload-topbar {
+        display: grid;
+        grid-template-columns: auto 1fr auto auto;
+        align-items: center;
+        gap: 24px;
+        padding: 16px 32px;
+        border-bottom: 1px solid #2d2d2d;
+      }
+      .mm-preload-brand { display: flex; align-items: center; gap: 12px; }
+      .mm-preload-sigil {
+        width: 36px; height: 36px;
+        background: #1a1a1a;
+        border-radius: 6px;
+        flex-shrink: 0;
+      }
+      .mm-preload-brand-text { display: flex; flex-direction: column; line-height: 1; }
+      .mm-preload-brand-name { font-size: 14px; font-weight: 500; color: #ffffff; letter-spacing: -0.005em; }
+      .mm-preload-brand-sub {
+        font-family: 'Geist Mono Variable', 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+        font-size: 9px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: #8a8a8a;
+        margin-top: 3px;
+      }
+      .mm-preload-search {
+        width: 220px; height: 30px;
+        border: 1px solid #2d2d2d;
+        border-radius: 999px;
+      }
+      .mm-preload-auth { width: 72px; height: 28px; }
+      .mm-preload-substrip {
+        height: 30px;
+        background: #1a1a1a;
+        border-bottom: 1px solid #2d2d2d;
+      }
+      @media (max-width: 880px) {
+        .mm-preload-topbar {
+          grid-template-columns: 1fr auto auto;
+          padding: 14px 18px;
+          gap: 14px;
+        }
+        .mm-preload-substrip { height: 28px; padding: 0 18px; }
+      }
+      @media (max-width: 640px) {
+        .mm-preload-search { display: none; }
+      }
+    </style>
+  </head>
+  <body class="mm-body">
+    <div id="app">
+      <div class="mm-preload" aria-hidden="true">
+        <header class="mm-preload-topbar">
+          <div class="mm-preload-brand">
+            <div class="mm-preload-sigil"></div>
+            <div class="mm-preload-brand-text">
+              <span class="mm-preload-brand-name">bfstats.io</span>
+              <span class="mm-preload-brand-sub">Battlefield 1942 stats</span>
+            </div>
+          </div>
+          <div></div>
+          <div class="mm-preload-search"></div>
+          <div class="mm-preload-auth"></div>
+        </header>
+        <div class="mm-preload-substrip"></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

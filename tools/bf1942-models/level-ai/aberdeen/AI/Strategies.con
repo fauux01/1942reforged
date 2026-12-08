@@ -1,0 +1,135 @@
+rem *** Create Strategies ***
+rem *** Aberdeen (gen_land_ai.py, features/bots-on-every-map) ***
+rem *** Object types: Base, Home1, Home2, Outpost, Near1, Near2, Centre, ControlPoint.
+
+rem ============================ Germany ==================================
+
+rem * Few flags: its own outposts, then the centre *
+aiStrategy.createStrategy expand1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 0
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite expandPrereq
+aiStrategy.setStrategicObjectsModifier Near1   10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near1   10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Centre   5.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre   5.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near2    1.0
+aiStrategy.setStrategicObjectsModifier Home2  0.2
+aiStrategy.setStrategicObjectsModifier Home1   0.3 Owned
+
+rem * Two or three: the centre and the far outposts, holding its own *
+aiStrategy.createStrategy centre1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 280
+aiStrategy.setPrerequisite centrePrereq
+aiStrategy.setStrategicObjectsModifier Centre  10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre  10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near2    6.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near2    6.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near1   3.0 Owned
+aiStrategy.setStrategicObjectsModifier Near1   8.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home2  0.3
+
+rem * Four or more: the far outposts and the enemy's base *
+aiStrategy.createStrategy push1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 280
+aiStrategy.setPrerequisite pushPrereq
+aiStrategy.setStrategicObjectsModifier Near2   10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near2   10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near1   8.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre   4.0 Owned
+aiStrategy.setStrategicObjectsModifier Home2  3.0 Hostile
+
+rem * Five: the enemy's base *
+aiStrategy.createStrategy base1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite basePrereq
+aiStrategy.setStrategicObjectsModifier Home2 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home2 10.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint 2.0 Hostile
+
+rem * Its own base lost: back to it *
+aiStrategy.createStrategy home1
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 0
+aiStrategy.setPrerequisite home1Prereq
+aiStrategy.setStrategicObjectsModifier Home1  10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home1  10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near1   2.0 Hostile
+
+rem ============================ Britain ==================================
+
+rem * Few flags: its own outposts, then the centre *
+aiStrategy.createStrategy expand2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 0
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite expandPrereq
+aiStrategy.setStrategicObjectsModifier Near2   10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near2   10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Centre   5.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre   5.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near1    1.0
+aiStrategy.setStrategicObjectsModifier Home1  0.2
+aiStrategy.setStrategicObjectsModifier Home2   0.3 Owned
+
+rem * Two or three: the centre and the far outposts, holding its own *
+aiStrategy.createStrategy centre2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 280
+aiStrategy.setPrerequisite centrePrereq
+aiStrategy.setStrategicObjectsModifier Centre  10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre  10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near1    6.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near1    6.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near2   3.0 Owned
+aiStrategy.setStrategicObjectsModifier Near2   8.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home1  0.3
+
+rem * Four or more: the far outposts and the enemy's base *
+aiStrategy.createStrategy push2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 280
+aiStrategy.setPrerequisite pushPrereq
+aiStrategy.setStrategicObjectsModifier Near1   10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Near1   10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near2   8.0 Hostile
+aiStrategy.setStrategicObjectsModifier Centre   4.0 Owned
+aiStrategy.setStrategicObjectsModifier Home1  3.0 Hostile
+
+rem * Five: the enemy's base *
+aiStrategy.createStrategy base2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 240
+aiStrategy.setPrerequisite basePrereq
+aiStrategy.setStrategicObjectsModifier Home1 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home1 10.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint 2.0 Hostile
+
+rem * Its own base lost: back to it *
+aiStrategy.createStrategy home2
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 0
+aiStrategy.setPrerequisite home2Prereq
+aiStrategy.setStrategicObjectsModifier Home2  10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Home2  10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Near2   2.0 Hostile

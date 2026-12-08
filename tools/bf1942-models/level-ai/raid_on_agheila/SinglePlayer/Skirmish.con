@@ -1,0 +1,9 @@
+rem *** Raid on Agheila (Secret Weapons) ships no single-player scripts; this one only names
+rem *** the bots (written for 1942 Reforged).
+
+console.useRelativePaths 0
+
+run bf1942/game/common/germannames
+run bf1942/game/common/americannames
+
+console.useRelativePaths 1

@@ -1,0 +1,13 @@
+{
+  "name": "reforged-1942-deploy",
+  "private": true,
+  "description": "Publishes the 4x edition to 1942reforged.com (features/deploy-list).",
+  "scripts": {
+    "build": "cd .. && python3 deploy_list.py --site out/deploy-4x/site",
+    "check": "wrangler deploy --dry-run",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "4.156.2"
+  }
+}

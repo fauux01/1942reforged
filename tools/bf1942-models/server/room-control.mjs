@@ -1,0 +1,367 @@
+// A room's control channel: the engine's action rows (netcode.js MSG_ACTION)
+// mirrored on the room's world — the deploy (spawn), the seat enter/exit/
+// switch (J-1/J-3) and the radio relay — and the unmount the explicit exit,
+// leave and drop paths share. Split out of `rooms.mjs`'s Room, which builds one of these and
+// routes MSG_ACTION and its leave path through it.
+
+import { HAND_SHOT_GAP_MS, RADIO_LOCAL_RANGE, RELOAD_GAP_MS, SPAWN_INDEX_MAX, WEAPON_NAME_OK } from './room-rules.mjs';
+
+/** A hull's turning parts at most ten times a second (`onHullJoints`). */
+const HULL_JOINTS_GAP_MS = 90;
+import { encodeJsonMsg, eventRow } from './room-wire.mjs';
+import { mayEnterHull } from '../viewer/vehicle-instance.js';
+
+/**
+ * @param {object} options
+ * @param {object} options.room   the Room (its `world`, `instance`,
+ *                                `authority`, `code`)
+ * @param {(type, connection, extra) => void} options.event  the room's
+ *                                MSG_EVENT row to everyone but the actor
+ */
+export function createControlChannel({ room, event }) {
+  function onAction(connection, row) {
+    if (!row || typeof row !== 'object') return;
+    if (row.type === 'spawn') onSpawn(connection, row);
+    else if (row.type === 'seat') onSeat(connection, row);
+    else if (row.type === 'radio') onRadio(connection, row);
+    else if (row.type === 'reload') onReload(connection, row);
+    else if (row.type === 'held') onHeld(connection, row);
+    else if (row.type === 'handShot') onHandShot(connection, row);
+    else if (row.type === 'stab') onStab(connection, row);
+    else if (row.type === 'hullJoints') onHullJoints(connection, row);
+    else if (row.type === 'hullShot') onHullShot(connection, row);
+    // A landing of the page's own round, priced by the room (room-hits.mjs).
+    else if (row.type === 'impact') room.hits?.onImpact(connection, row);
+  }
+
+  /**
+   * A magazine change (`FireArms::Reload`, SND-17: the Reload slot plays once,
+   * as it starts), relayed to everyone else so the reloading soldier is heard
+   * where he stands. The room runs no hand weapons (the input word carries no
+   * weapon slot and no magazine), so the change is the one the page's own
+   * weapon started (`hand-fire.js` `startReload`, a key or a dry magazine),
+   * named by that weapon's template; a cited departure from retail, whose
+   * server runs the weapon itself. Dropped from a dead player, a name that is
+   * no template's shape, or one change on another's heels (`RELOAD_GAP_MS`).
+   */
+  /**
+   * Local mod (features/lan-multiplayer): the weapon in a player's hands,
+   * named by its template, kept on the connection (HELLO's slots carry it to
+   * a later joiner) and relayed, so the others draw him holding it: a switch
+   * to the pistol or a grenade showed on nobody's screen but his own.
+   */
+  function onHeld(connection, row) {
+    const weapon = typeof row?.weapon === 'string' ? row.weapon : '';
+    if (!WEAPON_NAME_OK.test(weapon) || weapon === connection.held) return;
+    connection.held = weapon;
+    event('held', connection, { weapon });
+  }
+
+  /**
+   * Local mod (features/lan-multiplayer): one round of a player's hand
+   * weapon, where it left and which way (`p`, `d`, the page's frame), relayed
+   * so the others draw its flash, its round and its report (`net-room.js`).
+   * The room flies no hand rounds (the departure `room-hits.mjs` names): this
+   * is the picture and the sound, the shooter's page prices what it hits.
+   * Dropped from the dead, off the shape, or faster than any gun fires.
+   */
+  function onHandShot(connection, row) {
+    const weapon = typeof row?.weapon === 'string' ? row.weapon : '';
+    const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+    if (!WEAPON_NAME_OK.test(weapon) || !finite3(row.p) || !finite3(row.d)) return;
+    if (!room.authority.mayInput(connection.slot)) return;
+    const now = room.now();
+    if (Number.isFinite(connection.handShotAt) && now - connection.handShotAt < HAND_SHOT_GAP_MS) return;
+    connection.handShotAt = now;
+    event('handRound', connection, { weapon, p: row.p.map(Number), d: row.d.map(Number) });
+  }
+
+  /**
+   * Local mod (features/lan-multiplayer, 2026-11-17): a hull's turning parts
+   * (a turret's traverse, a gun's elevation) as the page in it has them,
+   * relayed to everyone else, who draw them on the hull's replica
+   * (`netcode-render.js` `applyJoints`, the sidecar's `j` rows' law). The
+   * room's own drive model aims nothing: the owner saw a turret that never
+   * turned on the other screen. Only from a player in that hull, at most one
+   * every `HULL_JOINTS_GAP_MS`.
+   */
+  function onHullJoints(connection, row) {
+    const vehicle = inHull(connection, row);
+    if (!vehicle || !Array.isArray(row.joints) || row.joints.length > 16) return;
+    const joints = [];
+    for (const j of row.joints) {
+      if (typeof j?.name !== 'string' || j.name.length > 48 || !Array.isArray(j.q) || j.q.length !== 4
+          || !j.q.every(Number.isFinite)) return;
+      joints.push({ name: j.name, q: j.q.map(Number) });
+    }
+    const now = room.now();
+    if (Number.isFinite(connection.jointsAt) && now - connection.jointsAt < HULL_JOINTS_GAP_MS) return;
+    connection.jointsAt = now;
+    event('hullJoints', connection, { vehicle: vehicle.id, joints });
+  }
+
+  /** Local mod (features/lan-multiplayer): a round from a hull's gun, named
+   *  by the gun's node, relayed so the others see the flash and the shell and
+   *  hear it (`net-room.js` `roomHullRound`); the hit is the shooter's page's
+   *  to report, as a hand round's is. */
+  function onHullShot(connection, row) {
+    const vehicle = inHull(connection, row);
+    const finite3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+    const gun = typeof row?.gun === 'string' ? row.gun : '';
+    if (!vehicle || !gun || gun.length > 64 || !finite3(row.p) || !finite3(row.d)) return;
+    const now = room.now();
+    if (Number.isFinite(connection.hullShotAt) && now - connection.hullShotAt < HAND_SHOT_GAP_MS) return;
+    connection.hullShotAt = now;
+    event('hullRound', connection, { vehicle: vehicle.id, gun, p: row.p.map(Number), d: row.d.map(Number) });
+  }
+
+  /** The room vehicle `row.vehicle` names, when this player sits in it. */
+  function inHull(connection, row) {
+    if (!room.authority.mayInput(connection.slot) || !Number.isInteger(row?.vehicle)) return null;
+    const vehicle = room.instance.table.find(v => v.id === row.vehicle);
+    const player = room.world.player(connection.slot);
+    return vehicle && player?.occupancy?.root === vehicle.root ? vehicle : null;
+  }
+
+  function onReload(connection, row) {
+    const slot = connection.slot;
+    const weapon = typeof row?.weapon === 'string' ? row.weapon : '';
+    if (!WEAPON_NAME_OK.test(weapon) || !room.authority.mayInput(slot)) return;
+    const now = room.now();
+    if (Number.isFinite(connection.reloadAt) && now < connection.reloadAt) return;
+    connection.reloadAt = now + RELOAD_GAP_MS;
+    event('reload', connection, { weapon });
+  }
+
+  /**
+   * A stab (the hand weapon's alternate fire: a bayonet's thrust, a knife's
+   * stab), relayed to everyone else as it begins so they hear its report and
+   * see the thrust (`net-room.js` `remoteStab`). The room runs no hand
+   * weapons, so it is the page's own (`hand-fire.js` `stepAltFire`), named by
+   * the weapon and the FireArms that went off; a departure from retail like
+   * the reload's, whose server runs the weapon. Dropped from a dead player or
+   * for a name that is no template's shape.
+   */
+  function onStab(connection, row) {
+    const weapon = typeof row?.weapon === 'string' ? row.weapon : '';
+    const alt = typeof row?.alt === 'string' ? row.alt : '';
+    if (!WEAPON_NAME_OK.test(weapon) || !WEAPON_NAME_OK.test(alt)) return;
+    if (!room.authority.mayInput(connection.slot)) return;
+    event('stab', connection, { weapon, alt });
+  }
+
+  /**
+   * A radio message (`RadioMessageEvent`, 0x3A), relayed the way
+   * `GameServer::radioMessage` (lnxded 0x0813a120) does: dropped from a
+   * player who is not alive; team radio to every other player on the
+   * speaker's team; a shout to every other player, of either team, within
+   * 70 m of the speaker's controlled object. The speaker's own client has
+   * already played it. The row carries the speaker's position so a shout
+   * plays in 3D where he stands.
+   */
+  function onRadio(connection, row) {
+    const slot = connection.slot;
+    const id = row?.msg;
+    if (!Number.isInteger(id) || id < 1 || id > 59) return;
+    if (!room.authority.mayInput(slot)) return;
+    const at = playerPoint(room.world.player(slot));
+    const team = row.team === true;
+    const bytes = encodeJsonMsg(eventRow('radio', room.tick, {
+      slot, msg: id, broadcast: team, team: connection.team,
+      at: at ? [at.x, at.y, at.z] : null,
+    }));
+    for (const [other, listener] of room.players) {
+      if (other === slot) continue;
+      if (team) {
+        if (listener.team !== connection.team) continue;
+      } else {
+        const there = playerPoint(room.world.player(other));
+        if (!at || !there) continue;
+        if (Math.hypot(there.x - at.x, there.y - at.y, there.z - at.z) > RADIO_LOCAL_RANGE) continue;
+      }
+      listener.peer.send(bytes);
+    }
+  }
+
+  /** The deploy action: place the soldier on the flag the row names (0-based
+   *  into HELLO's flags), or the team's own flag when the row omits it. The
+   *  P3 authority revives the player first — the fresh Armor at the kit's
+   *  max (`authority.revive`, loadouts.json), the death decree lifted. */
+  function onSpawn(connection, row) {
+    const slot = connection.slot;
+    const world = room.world;
+    const player = world.player(slot);
+    if (!player) return;
+    // `GameServer::spawnPlayer` 0x0814c990 (ROUND-11): a human spawns only
+    // while the round plays, and not on a side out of tickets. The page
+    // keeps its spawn screen up and asks again.
+    if (!room.authority.maySpawn(connection.team)) {
+      connection.spawnRefused = true;
+      connection.peer.send(encodeJsonMsg(eventRow('spawnRefused', room.tick, { slot })));
+      return;
+    }
+    if (player.occupancy) unmount(connection);   // defensive
+    const flags = room.instance.flags;
+    let flag = null;
+    const index = row?.flag;
+    if (Number.isInteger(index) && index >= 0 && index < flags.length) {
+      flag = flags[index];
+    }
+    // A seat point (`setEnterOnSpawn 1`: FH's circling Hellcat, an LVT;
+    // FHR-10): the row names the very point (`point`, its place in the
+    // flag's spawns), since which one the page's walk lands on depends on
+    // which carriers have a seat to give. The authority puts him on it, as
+    // `BFSpawnPoint::spawn` does, and the seat itself is the seat row the
+    // page sends next, taken or refused like any other (`onSeat`). A point
+    // whose carrier has no seat for him (gone, destroyed, another pilot's
+    // since his page looked) spawns nobody: `getActive` is false, and the
+    // page's prediction dies back to its spawn screen.
+    const named = Number.isInteger(row?.point) ? flag?.spawns?.[row.point] : null;
+    const seatPoint = named?.enterOnSpawn ? named : null;
+    if (seatPoint && !room.instance.seatPointOpen(seatPoint, slot)) {
+      connection.spawnRefused = true;
+      connection.peer.send(encodeJsonMsg(eventRow('spawnRefused', room.tick, { slot })));
+      return;
+    }
+    connection.spawnRefused = false;
+    // The kit rides on to everyone's roster (the spawn row, and HELLO's
+    // slots for a later joiner): a remote was drawn holding the placeholder
+    // pistol, whatever his class (features/lan-multiplayer).
+    connection.kit = typeof row?.kit === 'string' ? row.kit.slice(0, 64) : null;
+    room.authority.revive(slot, connection.team, row?.kit ?? null);
+    if (seatPoint) {
+      if (!world.spawnPlayer(slot, { flag, point: seatPoint })) return;
+      // Where the point is now: on a held craft, wherever its arm has it.
+      const at = room.instance.seatPointAt(seatPoint);
+      if (at !== seatPoint.position) player.soldier.spawn(at[0], at[1], at[2], player.soldier.yaw);
+      event('spawn', connection, { kit: connection.kit });
+      return;
+    }
+    // ONE spawn pick, made once. A flag holds several spawn points and
+    // `pickSpawn` walks them by `player.spawnIndex`; the deploy screen owns
+    // that walk on the page (`spawnAtFlag`), so the row carries the index it
+    // landed on and the authority spawns on exactly that point. Advancing
+    // here as well put the two sims on DIFFERENT points of the same flag --
+    // 45 m apart on Aberdeen's British_Base, and authored facing 17.7 deg
+    // apart, so both integrated the same forward word along different
+    // headings and the prediction splayed away from the authority at
+    // ~1.9 m/s until the correction teleported the player back, twice a
+    // second, forever (features/netcode-play-multiplayer/SNAPBACK.md).
+    // A client that sends no index keeps the old behaviour: the authority
+    // walks the list itself.
+    const wanted = row?.spawnIndex;
+    const pinned = Number.isInteger(wanted) && wanted >= 0 && wanted <= SPAWN_INDEX_MAX;
+    if (pinned) player.spawnIndex = wanted;
+    if (!world.spawnPlayer(slot, { flag, advance: !pinned })) return;
+    event('spawn', connection, { kit: connection.kit });
+  }
+
+  /** The team of the room's players seated in `vehicle`, `slot` left out: the
+   *  hull's team (the root PCO's, `PlayerControlObject+0x170`), 0 when nobody
+   *  else sits in it. The entry rule keeps a crew to one side, so the first
+   *  one found answers. */
+  function crewTeamOf(vehicle, slot) {
+    for (const [other, crewman] of room.players) {
+      if (other === slot) continue;
+      if (room.world.player(other)?.occupancy?.root === vehicle.root) return crewman.team ?? 0;
+    }
+    return 0;
+  }
+
+  /** The engine's control channel rows (netcode.js): enter/exit/switch.
+   *  The seat index is the occupancy survey's order position, 0 = root —
+   *  the same index the snapshot's seatIndex carries. An enter into a hull
+   *  the other side crews is refused, as `GameServer::toggleEntryPoint`
+   *  (lnxded 0x0814f13d..0x0814f15e) refuses it: the hull's team must be
+   *  none or the player's (`vehicle-instance.js mayEnterHull`). A switch
+   *  stays inside the player's own hull and passes no such test. */
+  function onSeat(connection, row) {
+    const slot = connection.slot;
+    const world = room.world;
+    const vehicleId = Number.isInteger(row?.vehicle) ? row.vehicle : 0;
+    const vehicle = room.instance.table.find(v => v.id === vehicleId);
+    if (!vehicle) return;
+    const seatIndex = Number.isInteger(row?.seat) ? Math.max(0, row.seat) : 0;
+    const action = row?.action;
+    const player = world.player(slot);
+    const current = player?.occupancy?.root;
+
+    if (action === 'enter') {
+      // A seat the room will not give: the page that asked has already put
+      // its player in it (the prediction), so it is told, and puts him out
+      // (`net-room.js`, `seatRefused`).
+      const refuse = () => connection.peer.send(
+        encodeJsonMsg(eventRow('seatRefused', room.tick, { slot, vehicle: vehicle.id })));
+      // Nor does a body the room would not spawn, or a dead one: the row
+      // that follows a refused spawn into a seat point (`onSpawn`) is this.
+      if (connection.spawnRefused || !room.authority.mayInput(slot)) return refuse();
+      // A wreck has no door (SEAT-28: both of the engine's entry finders
+      // call `Armor::isDestroyed`); the page refuses it too (`vehicle-entry.js`
+      // `enterVehicle`).
+      if (current !== vehicle.root && world.vehicleDamage?.get(vehicle.owner)?.destroyed) {
+        console.error(`room ${room.code}: slot ${slot} refused ${vehicle.template}: a wreck`);
+        return refuse();
+      }
+      if (current !== vehicle.root && !mayEnterHull(crewTeamOf(vehicle, slot), connection.team)) {
+        console.error(`room ${room.code}: slot ${slot} (team ${connection.team}) refused ${vehicle.template}: crewed by team ${crewTeamOf(vehicle, slot)}`);
+        return refuse();
+      }
+      if (current) unmount(connection);
+      let mounted = null;
+      try {
+        mounted = room.instance.mountIntoSeat(world, slot, vehicle, seatIndex);
+      } catch (error) {
+        console.error(`room ${room.code}: slot ${slot} seat enter on ${vehicle.template} THREW: ${error.stack?.slice(0, 400) ?? error.message}`);
+        return refuse();
+      }
+      if (!mounted) {
+        console.error(`room ${room.code}: slot ${slot} seat enter on ${vehicle.template} FAILED (seatIndex ${seatIndex}, survey ${room.instance.seatSurveyOf?.(vehicle) ?? 'n/a'})`);
+        return refuse();
+      }
+      console.error(`room ${room.code}: slot ${slot} entered ${vehicle.template} seat ${mounted.occupancy.order.indexOf(mounted.seatId)}`);
+      event('seatEnter', connection, {
+        vehicle: vehicle.id,
+        seat: mounted.occupancy.order.indexOf(mounted.seatId),
+      });
+    } else if (action === 'exit') {
+      if (current && current === vehicle.root) unmount(connection);
+    } else if (action === 'switch') {
+      if (!current || current !== vehicle.root) return;
+      const switched = room.instance.switchSeat(world, slot, vehicle, seatIndex);
+      if (!switched || !switched.changed) return;
+      event('seatEnter', connection, {
+        vehicle: vehicle.id,
+        seat: switched.occ.order.indexOf(switched.seatId),
+      });
+    }
+  }
+
+  /** Exit: the level's leave law (unmount + park + soldier placement), then
+   *  the room's row. Shared by the explicit exit, leave and drop paths. */
+  function unmount(connection) {
+    const player = room.world.player(connection.slot);
+    if (!player?.occupancy) return;
+    const seat = player.occupancy.order.indexOf(player.occupancy.activeSeatId);
+    const root = player.occupancy.root;
+    const vehicle = room.instance.table.find(v => v.root === root);
+    room.instance.unmountFromSeat(room.world, connection.slot, vehicle);
+    if (vehicle) {
+      event('seatExit', connection, {
+        vehicle: vehicle.id,
+        seat: seat >= 0 ? seat : 0,
+      });
+    }
+  }
+
+  return { onAction, unmount };
+}
+
+/** A world player's position, whatever holds it: the drive he sits on, the
+ *  position the room feeds, or his soldier. */
+function playerPoint(player) {
+  if (!player) return null;
+  const p = player.vehicle?.state?.position ?? player.position
+    ?? (player.soldier ? { x: player.soldier.x, y: player.soldier.y, z: player.soldier.z } : null);
+  if (!p) return null;
+  return Array.isArray(p) ? { x: p[0], y: p[1], z: p[2] } : { x: p.x, y: p.y, z: p.z };
+}

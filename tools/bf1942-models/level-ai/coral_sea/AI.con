@@ -1,0 +1,27 @@
+rem ************** LEVEL SPECIFIC AI SETTINGS ***************************
+rem *** Coral Sea ships no AI. Written for 1942 Reforged in the engine's own
+rem *** commands, after Midway's (carriers and their aircraft), for a level
+rem *** with no flags: the fight is the two carriers' air groups, the islands'
+rem *** guns between them (features/bots-on-every-map).
+
+aiSettings.setWorldMapSize 2048 2048
+
+ai.init 2
+ai.saiMapXDimension 64
+ai.saiMapYDimension 64
+ai.createSAI
+ai.saiEnable 1
+
+rem *** No AIPathFinding.con: the level ships no search maps; the page paints
+rem *** the maps it needs (nav-grid.js, hull-navs.js).
+
+run AI/StrategicAreas.con
+run AI/conditions.con
+run AI/prerequisites.con
+run AI/Strategies.con
+
+rem *** 1 Japan (Hiryu), 2 USA (Hornet): strike the other's carrier, guard one's own ***
+ai.addSAIStrategy 1 strike1
+ai.addSAIStrategy 1 guard1
+ai.addSAIStrategy 2 strike2
+ai.addSAIStrategy 2 guard2

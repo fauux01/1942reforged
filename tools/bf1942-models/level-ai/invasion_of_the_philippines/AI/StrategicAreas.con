@@ -1,0 +1,148 @@
+rem *** Create strategic areas ***
+rem *** `create <name> <corner> <position> <radius>`: a corner, then the area's
+rem *** centre (the box is the corner mirrored through it).
+rem *** Invasion of the Philippines (written for 1942 Reforged, after Wake's).
+rem *** One area a control point, at the flag (engine x/z: the viewer's x, -z).
+rem *** Radius 30: a craft's WPMoveTo arrives within a quarter of it plus its
+rem *** hull, so it runs up the beach to its Boat point 20 m inland and grounds
+rem *** in the box. Every area takes landing craft: a Daihatsu ordered to it runs for its
+rem *** beach (the shore nearest the flag that the destroyer's sea reaches,
+rem *** found from the terrain), and its men get out there (doctrine-landing.js).
+
+aiStrategicArea.create US_Marine_Base 532/1222 547/1237 30
+aiStrategicArea.create West_Harbor 544/763 559/778 30
+aiStrategicArea.create Airfield 1074/1101 1089/1116 30
+aiStrategicArea.create Point_Boyington 1119/1319 1134/1334 30
+aiStrategicArea.create East_Harbor 1553/1488 1568/1503 30
+aiStrategicArea.create Islands 821/988 836/1003 30
+
+rem *** Japan's sea, round its destroyer (as Wake's sea areas: Japan's, not takeable)
+aiStrategicArea.create JapaneseFleet 1700/1600 1810/1700 10
+
+rem *** The beaches: a square 170 m either way of the flag, its beach side the
+rem *** shore nearest the flag. Without a water map a craft orders as a Boat,
+rem *** steers for the flag and runs aground wherever its line meets the coast;
+rem *** aground inside a zone, its men get out (BBChangeLandingCraft).
+AILandingZone.createLandingZone MarineBaseBeach 377/1067 717/1407 LZXMax
+AILandingZone.createLandingZone WestHarborBeach 389/608 729/948 LZXMin
+AILandingZone.createLandingZone AirfieldBeach 919/946 1259/1286 LZZMin
+AILandingZone.createLandingZone BoyingtonBeach 964/1164 1304/1504 LZZMin
+AILandingZone.createLandingZone EastHarborBeach 1398/1333 1738/1673 LZZMax
+AILandingZone.createLandingZone IslandsBeach 666/833 1006/1173 LZZMin
+
+aiStrategicArea.setActive US_Marine_Base
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour West_Harbor
+AIStrategicArea.addNeighbour Airfield
+AIStrategicArea.addNeighbour Point_Boyington
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone MarineBaseBeach
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 547/1237
+AIStrategicArea.setOrderPosition Car 547/1237
+AIStrategicArea.setOrderPosition Infantery 547/1237
+AIStrategicArea.setOrderPosition Boat 431/1200
+AIStrategicArea.setOrderPosition LandingCraft 431/1200
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive West_Harbor
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour Islands
+AIStrategicArea.addNeighbour US_Marine_Base
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone WestHarborBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 559/778
+AIStrategicArea.setOrderPosition Car 559/778
+AIStrategicArea.setOrderPosition Infantery 559/778
+AIStrategicArea.setOrderPosition Boat 579/775
+AIStrategicArea.setOrderPosition LandingCraft 579/775
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Airfield
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour Point_Boyington
+AIStrategicArea.addNeighbour East_Harbor
+AIStrategicArea.addNeighbour Islands
+AIStrategicArea.addNeighbour US_Marine_Base
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone AirfieldBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1089/1116
+AIStrategicArea.setOrderPosition Car 1089/1116
+AIStrategicArea.setOrderPosition Infantery 1089/1116
+AIStrategicArea.setOrderPosition Boat 1123/1170
+AIStrategicArea.setOrderPosition LandingCraft 1123/1170
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive Point_Boyington
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour East_Harbor
+AIStrategicArea.addNeighbour Airfield
+AIStrategicArea.addNeighbour US_Marine_Base
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone BoyingtonBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1134/1334
+AIStrategicArea.setOrderPosition Car 1134/1334
+AIStrategicArea.setOrderPosition Infantery 1134/1334
+AIStrategicArea.setOrderPosition Boat 1134/1370
+AIStrategicArea.setOrderPosition LandingCraft 1134/1370
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive East_Harbor
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour Point_Boyington
+AIStrategicArea.addNeighbour Airfield
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone EastHarborBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1568/1503
+AIStrategicArea.setOrderPosition Car 1568/1503
+AIStrategicArea.setOrderPosition Infantery 1568/1503
+AIStrategicArea.setOrderPosition Boat 1568/1471
+AIStrategicArea.setOrderPosition LandingCraft 1568/1471
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Islands
+AIStrategicArea.addNeighbour JapaneseFleet
+AIStrategicArea.addNeighbour Airfield
+AIStrategicArea.addNeighbour West_Harbor
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone IslandsBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 836/1003
+AIStrategicArea.setOrderPosition Car 836/1003
+AIStrategicArea.setOrderPosition Infantery 836/1003
+AIStrategicArea.setOrderPosition Boat 840/1011
+AIStrategicArea.setOrderPosition LandingCraft 840/1011
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive JapaneseFleet
+AIStrategicArea.addNeighbour East_Harbor
+AIStrategicArea.addNeighbour Point_Boyington
+AIStrategicArea.addNeighbour Airfield
+AIStrategicArea.addNeighbour Islands
+AIStrategicArea.addNeighbour West_Harbor
+AIStrategicArea.addNeighbour US_Marine_Base
+aiStrategicArea.addObjectTypeFlag Sea
+AIStrategicArea.setOrderPosition Tank 1810/1698
+AIStrategicArea.setOrderPosition Car 1810/1698
+AIStrategicArea.setOrderPosition Infantery 1810/1698
+AIStrategicArea.setOrderPosition Boat 1760/1660
+AIStrategicArea.setOrderPosition LandingCraft 1760/1660
+aiStrategicArea.setSide 1
+aiStrategicArea.setTakeable 2 0

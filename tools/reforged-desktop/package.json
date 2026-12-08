@@ -1,0 +1,26 @@
+{
+  "name": "reforged-1942-desktop",
+  "productName": "1942 Reforged",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Windows app that plays 1942reforged.com in its own window",
+  "homepage": "https://1942reforged.com",
+  "license": "MIT",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win portable"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "com.1942reforged.desktop",
+    "productName": "1942 Reforged",
+    "artifactName": "1942Reforged.${ext}",
+    "directories": { "output": "dist" },
+    "files": ["src/**/*", "package.json"],
+    "win": { "target": "portable" }
+  }
+}

@@ -1,0 +1,33 @@
+rem *** Create Prerequisites ***
+rem *** Liberation of Caen (written for 1942 Reforged, after Bocage's) ***
+
+rem ** Canada **
+aiStrategy.createPrerequisite riverCrossingPrereq
+aiStrategy.addCondition noRiverCond      10.0
+
+aiStrategy.createPrerequisite bridgeAssaultPrereq
+aiStrategy.addCondition haveRiverCond    10.0
+aiStrategy.addCondition noBridgeCond     10.0
+
+aiStrategy.createPrerequisite townAssaultPrereq
+aiStrategy.addCondition haveBridgeCond   10.0
+
+aiStrategy.createPrerequisite finalPushPrereq
+aiStrategy.addCondition fourCPCond        5.0
+
+aiStrategy.createPrerequisite breakOutPrereq
+aiStrategy.addCondition noOwnCPCond      20.0
+
+rem ** Germany **
+aiStrategy.createPrerequisite holdTheBridgePrereq
+aiStrategy.addCondition haveBridgeCond   10.0
+
+aiStrategy.createPrerequisite retakeRiverPrereq
+aiStrategy.addCondition noRiverCond      10.0
+aiStrategy.addCondition haveBridgeCond   10.0
+
+aiStrategy.createPrerequisite retakeBridgePrereq
+aiStrategy.addCondition noBridgeCond     10.0
+
+aiStrategy.createPrerequisite holdTheTownPrereq
+aiStrategy.addCondition maxOneTownCond   10.0

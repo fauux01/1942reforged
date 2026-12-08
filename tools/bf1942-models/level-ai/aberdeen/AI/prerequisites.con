@@ -1,0 +1,21 @@
+rem *** Create Prerequisites ***
+rem *** Aberdeen (gen_land_ai.py, features/bots-on-every-map) ***
+
+aiStrategy.createPrerequisite expandPrereq
+aiStrategy.addCondition maxOneCPCond    10.0
+
+aiStrategy.createPrerequisite centrePrereq
+aiStrategy.addCondition twoCPCond       10.0
+aiStrategy.addCondition maxThreeCPCond  10.0
+
+aiStrategy.createPrerequisite pushPrereq
+aiStrategy.addCondition fourCPCond      10.0
+
+aiStrategy.createPrerequisite basePrereq
+aiStrategy.addCondition fiveCPCond      12.0
+
+aiStrategy.createPrerequisite home1Prereq
+aiStrategy.addCondition home1LostCond   20.0
+
+aiStrategy.createPrerequisite home2Prereq
+aiStrategy.addCondition home2LostCond   20.0

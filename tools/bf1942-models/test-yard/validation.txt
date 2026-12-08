@@ -1,0 +1,139 @@
+FPS TESTYARD / VALIDATION
+Render GLB: 40 meshes / 139 material primitives.
+Collision GLB: 8156 triangles.
+
+PASS fps_testyard.glb valid GLB header
+PASS fps_testyard_collision.glb valid GLB header
+PASS render texture embedded
+PASS spawn marker exported
+PASS collision has no textures
+PASS collision is one mesh
+PASS render material primitives <= 160
+PASS 26 individually addressable target nodes
+PASS target metadata preserved
+PASS RANGE_SPAWN exported
+PASS TANK_SPAWN exported
+PASS TANK_RANGE_SPAWN exported
+PASS AIRCRAFT_RUNWAY_SPAWN exported
+PASS spawn floor at zero
+PASS pool open down to -2m
+PASS terrain top replaces flat ground
+PASS curb 0.05m
+PASS curb 0.10m
+PASS curb 0.15m
+PASS curb 0.20m
+PASS curb 0.30m
+PASS curb 0.40m
+PASS ramp 10 degrees
+PASS ramp 20 degrees
+PASS ramp 30 degrees
+PASS ramp 45 degrees
+PASS ramp 55 degrees
+PASS tunnel clearance 0.65m
+PASS tunnel 0.65m open end to end
+PASS tunnel clearance 0.95m
+PASS tunnel 0.95m open end to end
+PASS tunnel clearance 1.25m
+PASS tunnel 1.25m open end to end
+PASS tunnel clearance 1.65m
+PASS tunnel 1.65m open end to end
+PASS gate clear width 0.65m
+PASS gate clear width 0.80m
+PASS gate clear width 1.00m
+PASS gate clear width 1.20m
+PASS building walkable floor 0.0m
+PASS building walkable floor 3.2m
+PASS building walkable floor 6.4m
+PASS west landing doorway clear at 0.0m
+PASS south doorway clear at 0.0m
+PASS west landing doorway clear at 3.2m
+PASS south doorway clear at 3.2m
+PASS external stair path at y=10.15
+PASS external stair path at y=14.65
+PASS external stair path at y=15.5
+PASS external stair path at y=16.9
+PASS external stair path at y=17.15
+PASS external stair path at y=21.65
+PASS external stair path at y=22.9
+PASS roof landing opening clear
+PASS jump 0.5m open gap
+PASS jump 0.5m launch
+PASS jump 0.5m landing
+PASS jump 1.0m open gap
+PASS jump 1.0m launch
+PASS jump 1.0m landing
+PASS jump 1.5m open gap
+PASS jump 1.5m launch
+PASS jump 1.5m landing
+PASS jump 2.0m open gap
+PASS jump 2.0m launch
+PASS jump 2.0m landing
+PASS beam 0.2m top
+PASS beam 0.2m open side
+PASS beam 0.4m top
+PASS beam 0.4m open side
+PASS beam 0.6m top
+PASS beam 0.6m open side
+PASS pool exit stair begins at -1.8m
+PASS pool exit reaches grade
+PASS TARGET_INFANTRY_0010M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0010M is first collision at exact stated range
+PASS TARGET_INFANTRY_0025M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0025M is first collision at exact stated range
+PASS TARGET_INFANTRY_0050M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0050M is first collision at exact stated range
+PASS TARGET_INFANTRY_0100M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0100M is first collision at exact stated range
+PASS TARGET_INFANTRY_0200M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0200M is first collision at exact stated range
+PASS TARGET_INFANTRY_0300M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0300M is first collision at exact stated range
+PASS TARGET_INFANTRY_0400M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0400M is first collision at exact stated range
+PASS TARGET_INFANTRY_0500M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0500M is first collision at exact stated range
+PASS TARGET_INFANTRY_0750M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_0750M is first collision at exact stated range
+PASS TARGET_INFANTRY_1000M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_1000M is first collision at exact stated range
+PASS TARGET_INFANTRY_1250M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_1250M is first collision at exact stated range
+PASS TARGET_INFANTRY_1500M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_1500M is first collision at exact stated range
+PASS TARGET_INFANTRY_2000M is first collision at exact stated range
+PASS TARGET_LARGE_PLATE_2000M is first collision at exact stated range
+PASS FPS south gate open
+PASS continuous ground at 0,-28
+PASS continuous ground at 0,-40
+PASS continuous ground at -150,-65
+PASS continuous ground at -150,40
+PASS continuous ground at 60,80
+PASS continuous ground at 710,180
+PASS continuous ground at 710,1900
+PASS continuous ground at 460,1500
+PASS continuous ground at 950,2050
+PASS airfield clear northbound at x=481
+PASS airfield clear northbound at x=572
+PASS airfield clear northbound at x=679
+PASS airfield clear northbound at x=710
+PASS airfield clear northbound at x=739
+PASS airfield clear northbound at x=950
+PASS tank ridge 10deg ascent
+PASS tank ridge 10deg plateau
+PASS tank ridge 10deg descent
+PASS tank ridge 20deg ascent
+PASS tank ridge 20deg plateau
+PASS tank ridge 20deg descent
+PASS tank ridge 30deg ascent
+PASS tank ridge 30deg plateau
+PASS tank ridge 30deg descent
+PASS tank open maneuvering area clear
+PASS tank rough ground surface exists
+PASS source texture packed
+PASS source metric scene
+PASS source contains 9 test-zone collections
+PASS source expansion collections present
+PASS runway dimensions 60 x 1800m
+PASS airfield plot dimensions 500 x 2200m
+
+Geometry and file validation only. User FPS controller not supplied or play-tested.

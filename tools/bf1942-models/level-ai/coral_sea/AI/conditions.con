@@ -1,0 +1,6 @@
+rem *** Create Conditions ***
+rem *** Coral Sea (written for 1942 Reforged). No flags: one condition that
+rem *** always holds (a side's own carrier waters, at least none).
+
+aiStrategy.createConstantCondition alwaysCond Crisp EqualGreater Friendly Carrier1 0
+aiStrategy.setConditionStrength Required

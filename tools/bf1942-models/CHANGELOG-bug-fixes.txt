@@ -1,0 +1,187 @@
+1942 REFORGED - BUG FIXES
+Since the project we started from (the bfstats browser viewer, upstream commit 92e76027)
+
+Only fixes to things that were broken or wrong. New features, graphics upgrades,
+new weapons and the new menus are left out.
+
+
+WATER AND THE SEA
+- Bodies that died in water, or fell into it, lay on the surface as if on land. They now sink slowly to the seabed (ragdolls and the other corpses alike).
+- A plane that crashed into the sea hit it like solid ground. It now goes under, with the water explosion.
+- A plane killed over the sea stayed afloat as a wreck. It now sinks with what is left of it.
+- The torpedo's water trail started the moment it was dropped. It now starts only when the torpedo reaches the water.
+- The torpedo hung too low under the plane, ran too fast and passed through things.
+- A ship's landing boats left on a beach never expired, so the ship never launched any more.
+- Held landing boats waited 2 m up in the air where the davit was baked. They now wait on the water.
+- Launched landing boats could tip over, or stay stuck against a hull with the throttle open.
+- Strings stretched from the landing boats to dead bodies (stale bone matrices on dismembered seated bodies).
+- Standing on a moving carrier or destroyer: the ship slid away from under you and you fell off. You now move with the deck.
+- Prone and looking down, you could see through the ground to the sea plane underneath.
+
+
+COLLISIONS, PHYSICS AND FALLS
+- Bullets hit an enlarged collision shell at corners, so bullet holes hung in the air when you peeked and shot. Rounds now meet the faces the engine uses, one-sided.
+- Bots could shoot you through walls (their line-of-sight check sampled too few points), and could see through walls.
+- Planes were far too sturdy against the ground: a wing tip dragged along the terrain cost almost nothing.
+- "Invisible wheels" stopped planes from touching the ground.
+- Planes did not kill soldiers they hit, in flight or rolling. Hulls drove through men unharmed.
+- Jeep and plane tyres sank into the ground at their spawns.
+- Secret Weapons' rocket planes on launch rails (the Natter) bounced and exploded the moment you got in. They now ride the rail. A Goblin standing nose-up on a flat hangar floor is no longer treated as being on a ramp.
+- Fine steps on floors and buildings felt clunky compared with walking on the terrain. Floors now grip like the ground.
+- Getting stuck lying in a window opening when jumping out of windows.
+- A blast that threw a bot 6 to 9 m up cost him nothing when he landed. A fall down a building's facade landed too slowly. A death from falling was not a real death to the game (no corpse, kill line or ticket).
+- You could get serious air time from a blast and just get up.
+- A bomb dropped from low altitude did not damage the plane that dropped it.
+- An exploding jeep did no damage to people standing right beside it. A dying vehicle's blast now badly hurts the men around it.
+- Bots could kill you inside a closed tank with grenades and shells (the blast found the soldier you had parked where you climbed in).
+- Bounding mines threw bodies about 20 m into the sky.
+- A smoke grenade that popped in the air stayed stuck there with its cloud. It now keeps falling.
+- A vehicle another LAN player drives had no collision on the other screens.
+
+
+PARACHUTE, JUMPING AND LADDERS
+- The weapon stayed in your hands in free fall. It is now hidden while falling and opening the chute, as in the original.
+- Free fall reached too high a top speed (about 56 m/s); capped at 44.
+- Ladders had no climbing animation: the soldier slid up with his gun out. The game's own climb clips now play, the gun is put away, and you can't shoot on the ladder.
+- Climbing direction depended on where you looked. W now always climbs up and S always climbs down.
+- On a ladder the third-person body turned with the camera. It now keeps facing the ladder.
+- The climber grabbed thin air or sank into the ladder with his hands through the wall. He also landed on the ladder differently depending on where he stood.
+
+
+VEHICLES AND SEATS
+- The third-person (chase) camera on land vehicles used an aeroplane's framing (17 m back, aimed 22 m ahead), so the mouse swung the view around empty ground in front of a jeep. Land vehicles now orbit their own hull at a distance that suits their size.
+- Pad-spawned vehicles respawned invisible (collision on, model hidden) until someone got in. This affected every pad, notably the planes.
+- A respawned plane came back with its gear up and sat on its belly taking damage.
+- A plane shot down in the air fell as the full model and exploded twice. It now becomes its wreck at the kill and explodes once.
+- Crashed plane wrecks stopped dead even at high speed. They now slide on.
+- Propellers kept turning after you got out of a plane.
+- Propellers showed the running blur without turning until you got in and out.
+- Jet flames burned on empty, parked jets. Jet exhaust sometimes never appeared at all (it was started before the effect library had loaded).
+- The jet pack showed two flame cones while standing still.
+- Pressing a seat key for a seat a bot holds did nothing. You now take the seat, as in the original.
+- El Alamein's Bf 110 was missing from the bot games.
+- Bots barely used aircraft: the Allies put nothing in the air, and no Stuka or B-17 flew.
+- Vehicles were drawn over a jeep's windscreen frame.
+- The cockpit popped in 0.5 to 1 s after getting into a plane.
+- The cockpit camera shook in a gentle rudder turn.
+- A duplicate of a hull another LAN player drove stood beside it, in two places at once, with a ghost copy at its spawn.
+- Getting out of a hull in a LAN game left you stuck inside it.
+
+
+SOLDIER ANIMATION
+- Animation states changed instantly (idle, walk, run, crouch, shoot), which looked yanky. Every change now blends, as in the original.
+- No strafing animation: a man moving sideways walked forwards while sliding. Strafe, backward strafe and crouch strafe legs added, for the player and the bots.
+- Diagonal movement (W+A, W+D, S+A, S+D) slid with the forward animation playing. The hips now turn toward the movement.
+- In third person the body looked straight ahead whatever you aimed at. The torso now bends to the look, for the player and the bots.
+- The player's own body had no jump animation (the game's jump clips were unused).
+- The running dive to prone, and the other stance changes, played for bots but not for the player.
+- In the chase view your soldier did not raise his gun to his face when firing.
+- After running and stopping, the gun bobbed on as if still moving.
+- The first-person blend between walking and running was too slow, and other first-person arm transitions were choppy and instant.
+- The medic bag (and the repair pack) animation ran too fast, in first and third person.
+- A ragdoll stretched: the hips fell while the chest and head stayed standing where the man died.
+- A man shot while prone stood up before he fell.
+- Ragdolls folded through themselves (after a suicide, the legs went up through the chest). Joints now have limits.
+- A body killed in the air (a pilot in his plane) lay in the air hundreds of metres up. It now falls.
+- Floating dead bodies after vehicle deaths and blasts. Corpses now drop to the ground under them.
+- Body parts hung in the air around vehicles instead of falling to the ground.
+- The player's own corpse vanished when he died.
+- In LAN games: a weapon switch made the other player vanish and reappear; looking up bent the remote player's body sideways; there was no strafing; stance and gait changes were cuts.
+- The Soviet M91 rifle did not show in the third-person view, and its first-person wrist twisted badly.
+
+
+FIRST PERSON, AIMING AND WEAPONS
+- Looking straight up or down to the limit made the camera flip over.
+- Weapons in hand arrived 5 to 10 seconds into a match, and bots popped in late, even though the loading screen had finished. The loading screen now waits for them. The first equip of a weapon also took about a second.
+- Aim stuck in aim-down-sights mode when playing without the pointer lock (reported on Windows).
+- Right-clicking with dynamite (and the other explosive packs) tried to aim down a sight.
+- Shift alone took the gun off the sights, even standing still.
+- A bolt rifle's last round went back to the scope after its hold.
+- The sniper scope overlay stayed up on the kill cam when you died scoped.
+- The sniper scope's reticle went missing (seen on the German side).
+- No aiming while reloading, and the M91 did not leave the scope for its bolt like the No4.
+- The binoculars called artillery instead of spotting.
+- The knife's stab lit up like a rifle shot.
+- Every gun now has one muzzle flash. In the chase view the sparks were drawn in front of the camera instead of at the gun.
+- Camera-fired guns (the MG42 and the others) drew their tracers from behind the player.
+- The smoke grenade was missing from the weapon bar, though it could be selected.
+- Can't switch weapon slots while crouching (Ctrl held). Ctrl chords blocked every game key: slots, E, G, M, map zoom, scoreboard and chat.
+
+
+BOTS
+- Bots stood still at their spawn at the start, then all started walking at once.
+- The Soviets on Berlin never left their spawn (friends planted as obstacles walled the exit; the Axis camped their door).
+- Bots lying next to an enemy did not shoot him. Men side by side who had once lost sight of each other never fired.
+- Bots walked into walls on the alternative routes and stood there all match.
+- Bots walked into barbed wire and died.
+- Bots stuck far back in dead-end spawns.
+- Bots strafed in front of a prone player and never hit him.
+- Nobody ran from a grenade thrown at their own side.
+- Tanks stopped and stared at men, drove into each other and stuck on corners.
+- Bot tanks were very poor at fighting.
+- Kits on the ground kept turning.
+- A side with no flag to fight over (Battle of Britain) crashed the frame.
+- A bot-driven carrier's collision checks cost 24 ms a tick: Wake ran at about 108 ms a frame, and Midway timed out.
+- The class screen showed 0 0 0 0 0 on every class even when bots had picked them.
+- The radio repeated the same few phrases for ever.
+
+
+SPAWNING, ROUNDS AND THE GAME FLOW
+- Pressing Enter while dead respawned you when you meant to open the class menu.
+- Enter on the class screen respawned a live soldier without warning, where the button said Resume.
+- Switching sides sometimes spawned you in the country you had just left.
+- Main bases with more than one spawn point offered the player only one. On El Alamein the airfield spawns were missing for the player on both teams, though the bots spawned there. Each side now has its base and its airfield, as in the original.
+- The intro camera could be moved before pressing Enter.
+- The minimap's flag bars counted spawn points as flags (7 on El Alamein where the map shows 5). Fixed on every map.
+- A link like map=Anzio without the expansion named opened the wrong map.
+- Expansion levels lost a side's flag in the Instant Battle preview after the menus were merged.
+
+
+CONTROLS AND INPUT
+- Keys stayed held when the window lost focus (QuickTime, another window), which sent the Spitfire into a steady dive and stuck other controls.
+- The touch controls appeared on desktops when the window was narrow.
+
+
+SOUND
+- Sound cut out and came back during heavy fighting, then cut out more and more after 5 to 10 minutes (the audio thread ran out of time).
+- Far gunfire sounded like it was inside a big building.
+- Switching weapon slots made no sound (the original's item-change sound was missing).
+- In LAN games: no footsteps or weapon-change sounds from the other player, and his first shot after a switch was silent.
+
+
+LAN MULTIPLAYER
+- Movement felt very laggy (the server walked and ran at different speeds from the page).
+- Players could not kill each other, with hitscan or with flown rounds.
+- Players' classes and weapons did not show on the other screen.
+- The scoreboard showed each player alone (the join named no side).
+- Mouse look overshot and lagged (corrections dragged every turn back).
+- Turrets and cannon rounds were not shown on the other screen.
+- Shaking while standing still on stairs.
+- The server ran the old game's simulation, not the main edition's.
+- A dropped connection could crash the room server for everyone.
+- Joining failed when the map name's capitals differed from the level folder (Berlin against berlin). Both players also came up on the same side.
+
+
+LOADING, STABILITY AND FRAME RATE
+- The loading bar shot to 83 % and sat there.
+- The loading percentage did not match the bar.
+- Lag spikes from textures and shaders loaded on first sight mid-match.
+- Very slow first minutes on Wake and other maps.
+- The frame rate pacer got stuck at 30 fps after a few minutes. It also held 30 on screens where the GPU timer misread (most Macs), and shows 60 there now.
+- A post chain on high-DPI screens used too much GPU (4x MSAA on the full retina target).
+- Dying caused a one-second freeze (copying the player's body).
+- The texture warm-up walk caused a dropped frame about every 45 frames.
+
+
+VISUAL GLITCHES THAT WERE BUGS
+- Tracers vanished mid-air in long bursts, and flew tail first.
+- Soldiers, including seated jeep drivers, were lit from the wrong side.
+- Plane canopy frames looked see-through.
+- Green squares over burning vehicles (bad effect textures).
+- Pale ghost canopies over pine trees.
+- The shore flickered, and a pale line ran round Wake's reef.
+- Smoke drew under the ambient occlusion.
+- Bullet holes and smoke ignored the ground fog.
+- Name tags swam against the heads they name.
+- Map icons drawn too large (landing craft, radar towers).
+- The HUD and the main menu stretched on wide screens.

@@ -1,0 +1,23 @@
+{
+  "name": "parity-elalamein-rec",
+  "description": "El Alamein co-op with a human client recording beside the server recorder: the parity oracle of features/server-replay-recorder (research/04, 'The parity round'). The tick recorder writes seats, AI LOD, aim, control points and projectiles itself; the 2026-10-04 probe build is in git history.",
+  "preload": "~/bf1942-lab/server/recorder.so",
+  "levels": [
+    {
+      "map": "el_alamein",
+      "mode": "GPM_COOP",
+      "mod": "bf1942"
+    }
+  ],
+  "serverSettings": {
+    "serverMaxPlayers": 32,
+    "serverNumberOfRounds": 1,
+    "serverGameTime": 0,
+    "serverGameStartDelay": 90,
+    "serverGameRoundStartDelay": 10
+  },
+  "autoexec": [
+    "aiSettings.setMaxNBots 30"
+  ],
+  "human": "Join during the pregame with the recorder on. Play normally: drive a tank and a jeep, ride as a gunner, run around near bots, fire a few kinds of weapons. Stay until the round ends or 8-10 minutes."
+}

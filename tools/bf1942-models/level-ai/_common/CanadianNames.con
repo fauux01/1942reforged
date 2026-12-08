@@ -1,0 +1,76 @@
+rem *** Canadian bot names, written for 1942 Reforged: the game ships none
+rem *** (patch 1.6's Canadians fought only in multiplayer). English and
+rem *** French-Canadian first and last names, combined at random as the
+rem *** game's own lists are. features/patch-1-6-content, "Bot names".
+
+game.addFirstNameOnTeam 2 Alex
+game.addFirstNameOnTeam 2 Alfred
+game.addFirstNameOnTeam 2 Andre
+game.addFirstNameOnTeam 2 Angus
+game.addFirstNameOnTeam 2 Archie
+game.addFirstNameOnTeam 2 Bernard
+game.addFirstNameOnTeam 2 Bob
+game.addFirstNameOnTeam 2 Bud
+game.addFirstNameOnTeam 2 Calvin
+game.addFirstNameOnTeam 2 Clarence
+game.addFirstNameOnTeam 2 Claude
+game.addFirstNameOnTeam 2 Donald
+game.addFirstNameOnTeam 2 Doug
+game.addFirstNameOnTeam 2 Earl
+game.addFirstNameOnTeam 2 Elmer
+game.addFirstNameOnTeam 2 Ernie
+game.addFirstNameOnTeam 2 Fernand
+game.addFirstNameOnTeam 2 Gaston
+game.addFirstNameOnTeam 2 Gord
+game.addFirstNameOnTeam 2 Hector
+game.addFirstNameOnTeam 2 Herb
+game.addFirstNameOnTeam 2 Jacques
+game.addFirstNameOnTeam 2 Jean
+game.addFirstNameOnTeam 2 Jimmy
+game.addFirstNameOnTeam 2 Lionel
+game.addFirstNameOnTeam 2 Lorne
+game.addFirstNameOnTeam 2 Louis
+game.addFirstNameOnTeam 2 Mac
+game.addFirstNameOnTeam 2 Marcel
+game.addFirstNameOnTeam 2 Maurice
+game.addFirstNameOnTeam 2 Murray
+game.addFirstNameOnTeam 2 Normand
+game.addFirstNameOnTeam 2 Pierre
+game.addFirstNameOnTeam 2 Ray
+game.addFirstNameOnTeam 2 Rene
+game.addFirstNameOnTeam 2 Roland
+game.addFirstNameOnTeam 2 Roy
+game.addFirstNameOnTeam 2 Stan
+game.addFirstNameOnTeam 2 Wallace
+game.addFirstNameOnTeam 2 Wilfred
+
+game.addSecondNameOnTeam 2 Beaulieu
+game.addSecondNameOnTeam 2 Bouchard
+game.addSecondNameOnTeam 2 Boyd
+game.addSecondNameOnTeam 2 Cameron
+game.addSecondNameOnTeam 2 Campbell
+game.addSecondNameOnTeam 2 Cote
+game.addSecondNameOnTeam 2 Dawson
+game.addSecondNameOnTeam 2 Dubois
+game.addSecondNameOnTeam 2 Fraser
+game.addSecondNameOnTeam 2 Gagnon
+game.addSecondNameOnTeam 2 Gauthier
+game.addSecondNameOnTeam 2 Graham
+game.addSecondNameOnTeam 2 Hudson
+game.addSecondNameOnTeam 2 Lafleur
+game.addSecondNameOnTeam 2 Lapointe
+game.addSecondNameOnTeam 2 Leblanc
+game.addSecondNameOnTeam 2 MacDonald
+game.addSecondNameOnTeam 2 MacKenzie
+game.addSecondNameOnTeam 2 McLeod
+game.addSecondNameOnTeam 2 Morin
+game.addSecondNameOnTeam 2 Moose
+game.addSecondNameOnTeam 2 Ouellette
+game.addSecondNameOnTeam 2 Pelletier
+game.addSecondNameOnTeam 2 Poirier
+game.addSecondNameOnTeam 2 Ross
+game.addSecondNameOnTeam 2 Roy
+game.addSecondNameOnTeam 2 Sinclair
+game.addSecondNameOnTeam 2 Stewart
+game.addSecondNameOnTeam 2 Tremblay
+game.addSecondNameOnTeam 2 Tupper

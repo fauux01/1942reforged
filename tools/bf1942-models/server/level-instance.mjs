@@ -1,0 +1,387 @@
+// One room's mutable half of a level: its World, its vehicle table and the
+// mount glue that mirrors `map.html`'s `setPilot`/`switchSeat`/`leaveVehicle`/
+// `exitVehicle`/`exitPoseManned`. Split out of `level.mjs`, which re-exports
+// `LevelInstance`.
+//
+// The one deliberate divergence is single-drive-per-hull: a vehicle
+// simulates through at most one drive model at a time (the current root-
+// seat occupant's), because the World's `#vehicleTick` integrates
+// `player.vehicle` for every seated player, and two drivers of one hull
+// would advance it twice a tick. Passengers ride in the same cloned node
+// tree without a drive; the room poses them each tick from the root's live
+// world matrix (`player.position` feed), which the driver's `applyTransform`
+// keeps fresh even while the hull coasts. When the driver leaves, the hull
+// parks where it stood (`releaseDriven`, the render's E-key law), and no
+// client ever sees the vehicle die on the spot.
+
+import * as THREE from 'three';
+
+import { VehicleOccupancy, readWorldPose } from '../viewer/seats.js';
+import { Aircraft } from '../viewer/aircraft.js';
+import { bedGroundHeight } from '../viewer/amphibious.js';
+import { GroundVehicle } from '../viewer/wheeled-vehicle.js';
+import { TrackedVehicle } from '../viewer/tracked-vehicle.js';
+import { wheelContactDepths } from '../viewer/vehicle-bodies.js';
+import { bodyPoseOf, bodySpecFor, quaternionToAxes } from './level-bodies.mjs';
+import { buildVehicleTable } from './vehicle-table.mjs';
+import { createHeldCraft } from './held-craft.mjs';
+
+/** The occupancy classes the page hands `VehicleOccupancy` (map.html's own
+ *  pick: `TrackedVehicle` straight out of tracked-vehicle.js). */
+const DRIVE_CLASSES = { Aircraft, GroundVehicle, TrackedVehicle };
+
+// --- one room's mutable half -------------------------------------------------
+
+/**
+ * A room's own World and its mounted vehicle table.
+ *
+ * `table` is one entry per seatable spawn (objectSpawns ∪
+ * vehicleSoldierSpawns, or a fake descriptor's rows), `id` = 1-based index:
+ * `{id, template, owner, root, kind, window, team, seated, driver}`. `root`
+ * is the mount node: the cloned scene instance when the level has one, else
+ * a clone of the template tree at the authored pose (an extract that
+ * predates the pad).
+ */
+export class LevelInstance {
+  constructor(data, { root, spawnersRoot, ownerRoots, collider, world, statics, groundHeightAt,
+                      extras = null, spawnables = null, heldCraft = null }) {
+    this.data = data;
+    // The layer this room plays (`LevelData.instantiate(mode)`): its report
+    // and the spawn rows its vehicle table is built from.
+    this.extras = extras ?? data.extras;
+    this.spawnables = spawnables ?? data.spawnables;
+    this.root = root;
+    this.spawnersRoot = spawnersRoot;
+    this.ownerRoots = ownerRoots;
+    this.collider = collider;
+    this.world = world;
+    this.statics = statics;
+    this.groundHeightAt = groundHeightAt;
+    this.surfaceFrictionAt = surfaceFrictionAt(data, collider, groundHeightAt);
+    this.table = buildVehicleTable(this, data);
+    this.ownerToEntry = new Map();
+    for (const entry of this.table) this.ownerToEntry.set(entry.owner, entry);
+    // The craft a static's spawner holds, kept on it (`held-craft.mjs`).
+    this.held = createHeldCraft(this, heldCraft);
+  }
+
+  // --- the seat points (`setEnterOnSpawn 1`, FHR-10) --------------------------
+  //
+  // A carried spawn point that seats its player rides one hull of the table.
+  // The page binds each to the placed object of its template nearest the
+  // point (`hull-bodies.js` `bindCarriers`) and writes `inactive` and
+  // `carrierNode` onto the scene's own entry; the report here is shared by
+  // every room of the level, so a room keeps its own answer beside it.
+
+  #carriers = new Map();
+
+  /** The table entry whose hull carries `spawn`, or null. */
+  carrierOf(spawn) {
+    if (!spawn?.enterOnSpawn) return null;
+    if (this.#carriers.has(spawn)) return this.#carriers.get(spawn);
+    const want = String(spawn.vehicle ?? '').toLowerCase();
+    const at = spawn.position ?? [];
+    let carrier = null;
+    let best = Infinity;
+    for (const entry of this.table) {
+      if (entry.template.toLowerCase() !== want) continue;
+      const p = entry.home.position;
+      const d = at.length === 3 ? Math.hypot(p.x - at[0], p.z - at[2]) : 0;
+      if (d < best) { best = d; carrier = entry; }
+    }
+    this.#carriers.set(spawn, carrier);
+    return carrier;
+  }
+
+  /** Whether a seat point has a seat to give `playerId`: its carrier in the
+   *  world, not destroyed, and its driver's seat free (the page's rule,
+   *  `bindCarriers`: the driver's seat stands for "a seat"). */
+  seatPointOpen(spawn, playerId) {
+    const carrier = this.carrierOf(spawn);
+    if (!carrier || carrier.live === false) return false;
+    if (this.world.vehicleDamage?.get(carrier.owner)?.destroyed) return false;
+    if (carrier.driver != null && carrier.driver !== playerId) return false;
+    for (const [id, player] of this.world.players) {
+      const occ = player.occupancy;
+      if (id !== playerId && occ?.root === carrier.root && occ.activeSeatId === occ.rootId) return false;
+    }
+    return true;
+  }
+
+  /** Where a seat point is now, `[x, y, z]`: off its carrier as it stands for
+   *  one baked in the carrier's frame (`carrierLocal`, a craft a spawner
+   *  holds), else where the bake put it. */
+  seatPointAt(spawn) {
+    const carrier = this.carrierOf(spawn);
+    if (!carrier || !Array.isArray(spawn.carrierLocal)) return spawn.position;
+    carrier.root.updateWorldMatrix(true, false);
+    const p = new THREE.Vector3().fromArray(spawn.carrierLocal).applyMatrix4(carrier.root.matrixWorld);
+    return [p.x, p.y, p.z];
+  }
+
+  /** The flags the room's HELLO carries (the world owns a copy as well). */
+  get flags() { return this.world.flags; }
+
+  /** The world owner id of the room vehicle whose seat-root is `root` — the
+   *  authority's crash/water attribution lookup (one map hop over the
+   *  table). */
+  ownerOf(root) {
+    for (const [owner, entry] of this.ownerToEntry) {
+      if (entry.root === root) return owner;
+    }
+    return null;
+  }
+
+  /**
+   * Mount `playerId` into `entry`'s seat at `seatIndex` (0 = root, then the
+   * occupancy survey's declaration order — the same index the snapshot's
+   * seatIndex carries).
+   *
+   * Mirrors map.html's `setPilot` enter flow: one VehicleOccupancy per
+   * mounted player (its own active seat and aim rig), a single drive model
+   * per hull (the root seat's occupant — `#vehicleTick` integrates
+   * `player.vehicle` once per seated player, so a second driver would
+   * advance one hull twice a tick), the drivetrain's own FireArms as
+   * `groups` and the active seat's as `manned`, then `world.setPlayerVehicle`
+   * with exactly the shape `#vehicleTick` consumes.
+   *
+   * Returns `{occupancy, vehicle, kind, seatId, entry}`, or null for a bad
+   * id/seat. `world.setPlayerVehicle` has already been called on success.
+   */
+  mountIntoSeat(world, playerId, entry, seatIndex) {
+    if (!entry) return null;
+    if (!world.player(playerId)) return null;   // joined players only
+    const occ = new VehicleOccupancy(entry.root, DRIVE_CLASSES);
+    const order = occ.order;
+    if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= order.length) {
+      seatIndex = 0;
+    }
+    const seatId = order[seatIndex];
+    occ.setActiveSeat(seatId);
+    const kind = occ.rootKind;
+    let vehicle = null;
+    const driveGranted = seatId === occ.rootId
+      && ['air', 'ground', 'tank'].includes(kind)
+      && !this.#driveHeldByOther(playerId, entry);
+    if (driveGranted) {
+      // The page's own inputs (`map.html` `buildHullDrive`): the collider,
+      // which is how a land drive finds the sea BED rather than the sea
+      // (`amphibious.js` `bedGroundHeight`, ledger PHY-16) and an amphibian
+      // its floats' water; the flat sea; the `.sm` header boxes its inertia
+      // and box drag read (COL-15); the drivable decks' normals.
+      const collider = bodyAwareCollider(this.collider, world);
+      vehicle = occ.ensureDrive(this.root, {
+        cockpit: false,                        // no fetch of a cockpit glb
+        groundHeight: (x, z) => this.groundHeightAt(x, z),
+        surfaceFriction: this.surfaceFrictionAt,
+        deckNormal: (x, z, fromY, out) => (this.collider?.deckNormal
+          ? this.collider.deckNormal(x, z, fromY, out) : false),
+        collider,
+        waterLevel: this.collider?.waterLevel ?? this.data.extras?.waterLevel,
+        collisionMeshes: this.data.collisionMeshes,
+      });
+      if (vehicle) {
+        if (kind === 'air') {
+          // map.html's floor and lift: the sea bed plus decks (COL-4, PHY-16).
+          vehicle.groundHeight = bedGroundHeight(this.collider, this.collider?.waterLevel ?? this.data.extras?.waterLevel,
+            (x, z) => this.groundHeightAt(x, z));
+          vehicle.state.position.y += 0.2;
+        }
+        vehicle.autoFirstPerson = false;
+        const spec = entry.owner >= 0 ? bodySpecFor(entry.root, this.data) : null;
+        if (spec) {
+          // `hull-bodies.js` `adoptDrivenBody`'s land half: each wheel's
+          // col0 probe depth, and the root part the sea depth is taken on.
+          wheelContactDepths(vehicle, spec, world.bodyWorld?.tables ?? null);
+          vehicle.water?.useCollisionPart?.(spec.waterPart);
+          world.adoptDriven(entry.owner, vehicle, spec);
+        }
+        entry.driver = playerId;
+      }
+    }
+    const gunGroup = node => ({ node, stats: node.userData?.fireArms || {} });
+    const groups = (occ.seatInfo(occ.rootId)?.fireArms ?? []).map(gunGroup);
+    const manned = occ.activeFireArmsNodes().map(gunGroup);
+    world.setPlayerVehicle(playerId, { occupancy: occ, vehicle, kind, groups, manned });
+    world.setPlayerPosition(playerId, this.positionOf(occ));
+    entry.seated++;
+    return { occupancy: occ, vehicle, kind, seatId, entry };
+  }
+
+  /** Not another mounted player holding this hull's drive. */
+  #driveHeldByOther(playerId, entry) {
+    return entry.driver !== null && entry.driver !== playerId;
+  }
+
+  /** The seat survey a mount would get: for the failure log — the order's
+   *  size and the root kind decide why `mountIntoSeat` refused. */
+  seatSurveyOf(entry) {
+    if (!entry?.root) return null;
+    const occ = new VehicleOccupancy(entry.root, DRIVE_CLASSES);
+    return { order: occ.order.length, kind: occ.rootKind,
+             rootId: occ.rootId, extras: !!(entry.root.userData?.vehicleSoldierSpawns) };
+  }
+
+  /** A seated player's current world position: the root's live world matrix,
+   *  kept fresh by the driver's `applyTransform` (the page's per-frame
+   *  `setPlayerPosition` feed, for the bare-seat combat-area and snapshot). */
+  positionOf(occ) {
+    occ.root.updateMatrixWorld(true);
+    const e = occ.root.matrixWorld.elements;
+    return [e[12], e[13], e[14]];
+  }
+
+  /**
+   * Unmount: the engine's leave law, mirrored from map.html's leaveVehicle +
+   * exitVehicle + exitPoseManned — the drive's velocities zero, the state is
+   * applied back onto the node (`applyTransform`/`applyRig`), the hull parks
+   * on its springs where it stood (`releaseDriven`, carry velocity), the
+   * soldier is re-placed at the seat's exit point, and the world's mount is
+   * cleared. Returns the exit pose, or null if nothing was mounted.
+   */
+  unmountFromSeat(world, playerId, entry) {
+    const player = world.player(playerId);
+    if (!player?.occupancy) return null;
+    const occ = player.occupancy;
+    const exit = this.exitPoseOf(occ);
+    const vehicle = player.vehicle;
+    if (vehicle) {
+      vehicle.state.velocity.set(0, 0, 0);
+      vehicle.state.angularVelocity.set(0, 0, 0);
+      vehicle.state.throttle = 0;
+      vehicle.setInput('c_PIThrottle', 0);
+      vehicle.setInput('c_PIYaw', 0);
+      vehicle.setInput('c_PIFire', 0);
+      vehicle.applyTransform();
+      vehicle.applyRig();
+      const spec = bodySpecFor(occ.root, this.data);
+      if (spec) {
+        const s = vehicle.state;
+        // The wheels' state too, as the page hands it over (hull-bodies.js
+        // `releaseDrivenBody`): without it the parked body started on unloaded
+        // springs and settled half a metre lower than the page's copy, so
+        // every hull a player had driven and left stood sunk into the road on
+        // the other pages (the owner's LAN game, 2026-11-17).
+        const wheelState = vehicle.wheels
+          ? new Map(vehicle.wheels.map(wheel => [wheel.node, wheel])) : null;
+        // At the hull's node, as the page parks it (`bodyPoseOf(vehicle.node)`).
+        vehicle.node?.updateWorldMatrix?.(true, false);
+        const pose = vehicle.node ? bodyPoseOf(vehicle.node) : {
+          position: [s.position.x, s.position.y, s.position.z],
+          axes: quaternionToAxes(s.orientation),
+        };
+        world.releaseDriven(entry.owner, vehicle, spec, pose, wheelState);
+      }
+      entry.driver = null;
+    }
+    if (entry.seated > 0) entry.seated--;
+    world.clearPlayerVehicle(playerId);
+    world.resetStick(playerId);
+    if (player.soldier) {
+      player.soldier.collider = world.collider;
+      player.soldier.spawn(exit.x, exit.y, exit.z, exit.yaw);
+    }
+    return exit;
+  }
+
+  /** The seat's exit point in world space (map.html exitPoseManned — the
+   *  ROOT's transform, not the seat's: a hull door is a hull door, and the
+   *  root is the one the drive keeps fresh). */
+  exitPoseOf(occ) {
+    const exitNode = occ.exitLocationNode();
+    const declared = exitNode?.userData?.physics?.soldierExitLocation;
+    const local = (declared && Array.isArray(declared.position))
+      ? new THREE.Vector3(declared.position[0], declared.position[1],
+        -declared.position[2])
+      : new THREE.Vector3(-2, 0.5, 0);
+    const position = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    // A nested seat's exit is in its own node's frame, as the page has it
+    // (vehicle-entry.js `exitPoseManned`).
+    readWorldPose(exitNode && exitNode !== occ.root ? exitNode : occ.root, position, quat);
+    local.applyQuaternion(quat).add(position);
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(quat);
+    // The exit point, not the hull's origin (2026-11-17): the offset was
+    // worked out and the root's position returned, so the room stood every
+    // man getting out in the middle of his hull, while his page stood him at
+    // the hatch. His page's own collision held him inside the hull until the
+    // room's corrections dragged him out, for seconds (the owner's LAN game).
+    return { x: local.x, y: local.y, z: local.z,
+             yaw: Math.atan2(fwd.x, fwd.z) };
+  }
+
+  /** Seat switch within the same hull: the active seat changes, the manned
+   *  guns and the aim rig rebuild, the bare-seat position feed refreshes.
+   *  The drive model stays with the mounting player and coasts — round 3's
+   *  first disclosed gap is the law here, not a bug to fix. */
+  switchSeat(world, playerId, entry, seatIndex) {
+    const player = world.player(playerId);
+    if (!player?.occupancy?.root || player.occupancy.root !== entry.root) return null;
+    const occ = player.occupancy;
+    const order = occ.order;
+    if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= order.length) {
+      return null;
+    }
+    const seatId = order[seatIndex];
+    if (seatId === occ.activeSeatId) return { occ, seatId, changed: false };
+    occ.setActiveSeat(seatId);
+    const gunGroup = node => ({ node, stats: node.userData?.fireArms || {} });
+    const manned = occ.activeFireArmsNodes().map(gunGroup);
+    world.refreshMount(playerId, { manned });
+    world.setPlayerPosition(playerId, this.positionOf(occ));
+    return { occ, seatId, changed: true };
+  }
+}
+
+/**
+ * The collider a driven hull sweeps against (`hull-bodies.js`
+ * `bodyAwareCollider`): everything the room's holds, except that a sweep
+ * always skips the simulated bodies, which the contact solver owns. The
+ * collider itself without a body world; none for a fake descriptor's mock,
+ * which answers heights and nothing a drive sweeps.
+ */
+function bodyAwareCollider(collider, world) {
+  if (typeof collider?.sweepSphere !== 'function') return null;
+  if (!world?.bodyWorld) return collider;
+  return Object.create(collider, {
+    sweepSphere: {
+      value: (ox, oy, oz, dx, dy, dz, maxDist, radius, skipOwner = -1,
+              _skipBodies = true, deckStepTop = -Infinity, deckFloorCos = 2,
+              passObstacles = false) =>
+        collider.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius, skipOwner,
+                             true, deckStepTop, deckFloorCos, passObstacles),
+    },
+  });
+}
+
+/**
+ * The page's `surfaceFriction(x, z)`: the lazily built material-friction
+ * table from `_shared/damage.json`, water forced to the water material
+ * (damage.json's own WATER id — collision.js's WATER_MATERIAL — is what the
+ * body modules key on), everything else the default 1.0. A level without
+ * damage tables answers the default for every sample.
+ */
+function surfaceFrictionAt(data, collider, groundHeightAt) {
+  let table = null;
+  const materials = data.damageTables?.materials;
+  if (materials) {
+    table = new Float32Array(Math.max(1, ...Object.keys(materials).map(Number)) + 1)
+      .fill(1);
+    for (const [id, m] of Object.entries(materials)) {
+      const n = Number(id);
+      if (Number.isFinite(n) && n >= 0 && n < table.length) {
+        table[n] = Number.isFinite(m?.friction) ? m.friction : 1;
+      }
+    }
+  }
+  const waterLevel = data.extras?.waterLevel;
+  return (x, z) => {
+    if (!table) return 1;
+    let id = collider?.heightfield?.material(x, z) ?? 0;
+    if (Number.isFinite(waterLevel) && groundHeightAt(x, z) <= waterLevel) {
+      id = 1;   // collision.js WATER_MATERIAL — the body modules' key
+    }
+    if (!Number.isInteger(id) || id < 0 || id >= table.length) return 1;
+    return table[id];
+  };
+}

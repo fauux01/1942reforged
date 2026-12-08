@@ -1,0 +1,122 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>WebGPU pilot</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
+<body>
+<script type="module">
+// Scratch pilot (features/webgpu-feasibility): one baked level, stock materials,
+// the same view under WebGLRenderer, WebGPURenderer and WebGPURenderer's WebGL2
+// backend, all three r186. Logs `[pilot] {...}` when done. mute=1 is ignored here
+// (the page makes no sound) but is kept in every URL by rule.
+import * as THREE from '/three186/build/three.webgpu.js';
+import { WebGLRenderer } from '/three186/build/three.module.js';
+import { GLTFLoader } from '/three186/examples/jsm/loaders/GLTFLoader.js';
+
+const q = new URLSearchParams(location.search);
+const R = q.get('r') ?? 'webgl';            // webgl | webgpu | gpugl (WebGPURenderer forceWebGL)
+const map = q.get('map') ?? 'kursk';
+const clone = q.get('clone') !== '0';        // a material per mesh, the way the game's statics are
+const synth = Number(q.get('synth') ?? 0);   // extra boxes, each its own material, to push the draw count
+const view = q.get('view') ?? 'over';        // over (the whole level) | spawn (the level's camera)
+const frames = Number(q.get('frames') ?? 600);
+const bundle = q.get('bundle') === '1';    // WebGPU only: the level in a BundleGroup (render bundle)
+const W = innerWidth, H = innerHeight;
+const log = (o) => console.info('[pilot] ' + JSON.stringify(o));
+
+let renderer;
+if (R === 'webgl') renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+else renderer = new THREE.WebGPURenderer({ antialias: false, forceWebGL: R === 'gpugl', trackTimestamp: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+document.body.appendChild(renderer.domElement);
+if (renderer.init) await renderer.init();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x50483f);
+scene.fog = new THREE.Fog(0x50483f, 50, 1800);
+const camera = new THREE.PerspectiveCamera(60, W / H, 0.5, Number(q.get('far') ?? 4000));
+
+const info = await (await fetch(`/maps/${map}/scene.json`)).json();
+const gltf = await new GLTFLoader().loadAsync(`/maps/${map}/scene.glb`);
+const root = gltf.scene;
+let meshes = 0;
+root.traverse(o => {
+  if (!o.isMesh) return;
+  meshes++;
+  const src = Array.isArray(o.material) ? o.material : [o.material];
+  const mats = src.map(m => {
+    // Stock unlit material for every renderer: MeshBasicMaterial is a node
+    // material under WebGPURenderer automatically.
+    const b = new THREE.MeshBasicMaterial({ map: m.map ?? null, color: m.color ?? 0xffffff, transparent: m.transparent, alphaTest: m.alphaTest, side: m.side });
+    return clone ? b : (m.userData.__b ??= b);
+  });
+  o.material = Array.isArray(o.material) ? mats : mats[0];
+  o.frustumCulled = true;
+});
+if (bundle && THREE.BundleGroup) { const bg = new THREE.BundleGroup(); bg.add(root); scene.add(bg); } else scene.add(root);
+if (synth > 0) {
+  const g = new THREE.BoxGeometry(2, 2, 2);
+  const n = Math.ceil(Math.sqrt(synth));
+  for (let i = 0; i < synth; i++) {
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: new THREE.Color().setHSL(i / synth, 0.6, 0.5) }));
+    m.position.set((i % n - n / 2) * 6, 120 + Math.floor(i / n) * 0.0, (Math.floor(i / n) - n / 2) * 6);
+    scene.add(m);
+  }
+}
+const half = (info.worldSize ?? 1024) / 2;
+if (view === 'spawn' && info.camera) {
+  camera.position.set(...info.camera);
+  camera.lookAt(half, info.camera[1] - 20, -half);
+} else if (view === 'sky') {
+  camera.position.set(half, 200, -half);
+  camera.lookAt(half, 2000, -half - 1);
+} else {
+  camera.position.set(half * 0.15, 420, half * 0.15);
+  camera.lookAt(half, 60, -half);
+}
+
+// Warm: compile every program and upload every texture before timing.
+if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
+for (let i = 0; i < 60; i++) { renderer.render(scene, camera); await new Promise(r => requestAnimationFrame(r)); }
+
+// WebGL GPU time, where the context offers the timer query.
+let gl = null, tq = null;
+if (R === 'webgl') { gl = renderer.getContext(); tq = gl.getExtension('EXT_disjoint_timer_query_webgl2'); }
+const gpuMs = [];
+const pend = [];
+
+const cpu = [], gaps = [];
+let last = performance.now();
+for (let f = 0; f < frames; f++) {
+  await new Promise(r => requestAnimationFrame(r));
+  const t0 = performance.now();
+  gaps.push(t0 - last); last = t0;
+  let query = null;
+  if (tq) { query = gl.createQuery(); gl.beginQuery(tq.TIME_ELAPSED_EXT, query); }
+  renderer.render(scene, camera);
+  if (tq) { gl.endQuery(tq.TIME_ELAPSED_EXT); pend.push(query); }
+  cpu.push(performance.now() - t0);
+  if (R !== 'webgl' && renderer.resolveTimestampsAsync && f % 4 === 0) {
+    renderer.resolveTimestampsAsync('render').then(ms => { if (Number.isFinite(ms) && ms > 0) gpuMs.push(ms); }).catch(() => {});
+  }
+  while (pend.length && gl.getQueryParameter(pend[0], gl.QUERY_RESULT_AVAILABLE)) {
+    const p = pend.shift();
+    if (!gl.getParameter(tq.GPU_DISJOINT_EXT)) gpuMs.push(gl.getQueryParameter(p, gl.QUERY_RESULT) / 1e6);
+    gl.deleteQuery(p);
+  }
+}
+// Drain: a GPU wait, so the last frames count.
+await new Promise(r => setTimeout(r, 300));
+const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? +s[Math.floor(s.length / 2)].toFixed(3) : null; };
+const p90 = a => { const s = [...a].sort((x, y) => x - y); return s.length ? +s[Math.floor(s.length * 0.9)].toFixed(3) : null; };
+renderer.info.autoReset = false; renderer.info.reset();
+renderer.render(scene, camera);
+const ri = { ...renderer.info.render };
+log({
+  r: R, bundle, map, view, clone, synth, size: `${W}x${H}`, meshes,
+  backend: renderer.backend?.constructor?.name ?? 'WebGLRenderer',
+  calls: ri.drawCalls ?? ri.calls, tris: ri.triangles, info: ri,
+  cpuMs: med(cpu), cpuP90: p90(cpu), frameMs: med(gaps.slice(5)), frameP90: p90(gaps.slice(5)),
+  gpuMs: med(gpuMs), gpuN: gpuMs.length, timerQuery: !!tq || R !== 'webgl',
+});
+</script>
+</body></html>

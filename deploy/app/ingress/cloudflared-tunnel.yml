@@ -1,0 +1,90 @@
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cloudflared-config
+  namespace: cloudflared
+data:
+  config.yaml: |
+    tunnel: a363a103-18d0-439f-afdc-b427e9e6a6ad
+    credentials-file: /etc/cloudflared/creds/credentials.json
+    metrics: 0.0.0.0:2000
+    no-autoupdate: true
+    ingress:
+      - hostname: bfstats.io
+        service: http://haproxy-service.haproxy:80
+      - hostname: staging.bfstats.io
+        service: http://haproxy-service.haproxy:80
+      # Routed here rather than through a second cloudflared. That option was
+      # written up on the belief that mesh.bfstats.io was already CNAME'd to
+      # another tunnel and could not be moved -- but the hostname had no DNS
+      # record at all, so nothing was pinning it. HAProxy routes on the Host
+      # header and already carries the mesh ACL, so this rule is the whole
+      # change, and the node keeps the 64Mi a second cloudflared would cost.
+      - hostname: mesh.bfstats.io
+        service: http://haproxy-service.haproxy:80
+      # play.bfstats.io — same shape as mesh above: one rule, HAProxy routes
+      # on the Host header and carries the play ACL. The DNS record is the
+      # CNAME play -> <tunnel-id>.cfargotunnel.com, proxied (see README).
+      - hostname: play.bfstats.io
+        service: http://haproxy-service.haproxy:80
+      # replay.bfstats.io/<slug>, a shared recording's short link: the same
+      # shape again, HAProxy carrying the host's rules. DNS: CNAME replay ->
+      # <tunnel-id>.cfargotunnel.com, proxied.
+      - hostname: replay.bfstats.io
+        service: http://haproxy-service.haproxy:80
+      - hostname: seq.bfstats.io
+        service: http://seq-service.seq:5341
+      - service: http_status:404
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: cloudflared
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: cloudflared
+  template:
+    metadata:
+      labels:
+        app: cloudflared
+    spec:
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:latest
+          args:
+            - tunnel
+            - --config
+            - /etc/cloudflared/config.yaml
+            - run
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 2000
+            failureThreshold: 1
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: config
+              mountPath: /etc/cloudflared
+              readOnly: true
+            - name: creds
+              mountPath: /etc/cloudflared/creds
+              readOnly: true
+          resources:
+            requests:
+              memory: "32Mi"
+              cpu: "25m"
+            limits:
+              memory: "128Mi"
+              cpu: "200m"
+      volumes:
+        - name: creds
+          secret:
+            secretName: tunnel-credentials
+        - name: config
+          configMap:
+            name: cloudflared-config

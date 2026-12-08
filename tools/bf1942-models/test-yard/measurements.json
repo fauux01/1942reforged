@@ -1,0 +1,110 @@
+{
+  "units": "meters",
+  "blender_up": "Z",
+  "gltf_up": "Y",
+  "foot_spawn_gltf": [
+    0,
+    0.05,
+    24
+  ],
+  "forward_gltf": [
+    0,
+    0,
+    -1
+  ],
+  "collision_objects_source": 312,
+  "collision_triangles": 8156,
+  "uv_texture": "Blender generated COLOR_GRID, 1024x1024, packed",
+  "uv_repeat_m": 4,
+  "floor_grid_m": 2,
+  "curb_heights_m": [
+    0.05,
+    0.1,
+    0.15,
+    0.2,
+    0.3,
+    0.4
+  ],
+  "slope_angles_deg": [
+    10,
+    20,
+    30,
+    45,
+    55
+  ],
+  "crawl_clearances_m": [
+    0.65,
+    0.95,
+    1.25,
+    1.65
+  ],
+  "gate_widths_m": [
+    0.65,
+    0.8,
+    1,
+    1.2
+  ],
+  "jump_gaps_m": [
+    0.5,
+    1,
+    1.5,
+    2
+  ],
+  "beam_widths_m": [
+    0.2,
+    0.4,
+    0.6
+  ],
+  "building_floor_tops_m": [
+    0,
+    3.2,
+    6.4
+  ],
+  "pool_floor_m": -2,
+  "suggested_water_y_m": -0.15,
+  "grounds_size_m": [
+    1300,
+    2500
+  ],
+  "range_distances_m": [
+    10,
+    25,
+    50,
+    100,
+    200,
+    300,
+    400,
+    500,
+    750,
+    1000,
+    1250,
+    1500,
+    2000
+  ],
+  "target_count": 26,
+  "range_firing_line_blender_y": 100,
+  "target_distance_definition": "Horizontal distance from each aligned firing marker to board front; bullseye paint is up to 10mm in front.",
+  "tank_maneuver_pad_m": [
+    240,
+    500
+  ],
+  "tank_ridge_angles_deg": [
+    10,
+    20,
+    30
+  ],
+  "airfield_plot_m": [
+    500,
+    2200
+  ],
+  "runway_m": [
+    60,
+    1800
+  ],
+  "taxiway_width_m": 24,
+  "aircraft_apron_m": [
+    170,
+    300
+  ],
+  "validation": "All collider source meshes closed/manifold; UV present; unit object scales; pool, terrain and spawn ground ray checks passed."
+}

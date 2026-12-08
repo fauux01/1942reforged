@@ -1,0 +1,9 @@
+rem *** Invasion of the Philippines ships no single-player scripts; this one
+rem *** only names the bots (written for 1942 Reforged).
+
+console.useRelativePaths 0
+
+run bf1942/game/common/japanesenames
+run bf1942/game/common/americannames
+
+console.useRelativePaths 1

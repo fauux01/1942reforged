@@ -1,0 +1,332 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using api.Authorization;
+using api.Recordings.Models;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Cors;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
+
+namespace api.Recordings;
+
+/// <summary>
+/// The REPLAY feed's API (features/replay-feed): shared bf42plus recordings, newest or most
+/// watched first, their files, views and comments, and sharing one. Reading is public and
+/// open to any origin, so a local viewer can browse the live feed; writing is for a
+/// signed-in user, as one of their linked player names.
+/// </summary>
+[ApiController]
+[Route("stats/recordings")]
+public class RecordingsController(
+    IRecordingService recordings,
+    IRecordingUploadService uploads,
+    IRecordingStorage storage,
+    IRecordingViewCounter views,
+    IConfiguration configuration,
+    IRecordingRoundService rounds,
+    IOptions<RecordingsOptions> options) : ControllerBase
+{
+    /// <summary>The whole upload body: the largest recording and server log the options
+    /// allow, and the multipart framing round them.</summary>
+    private const long UploadLimitBytes = 120L * 1024 * 1024;
+
+    public const string PublicReadCors = "recordings-public";
+    public const string UploadLimit = "recordings-upload";
+    public const string CommentLimit = "recordings-comments";
+    public const string ViewLimit = "recordings-views";
+
+    /// <summary>The feed, narrowed to one <paramref name="server"/>, one
+    /// <paramref name="uploader"/>, the rounds one <paramref name="player"/> played in, or any
+    /// of them together. A name may be given as bfstats.io has it or as a recording wrote it.
+    /// <paramref name="source"/> (<c>server</c> or <c>client</c>) keeps the cards with a
+    /// recording by that kind of recorder (features/recording-source).
+    /// Each card says whether the signed-in viewer may rename or delete it.</summary>
+    [HttpGet]
+    [EnableCors(PublicReadCors)]
+    public async Task<ActionResult<PagedRecordingsDto>> List(
+        [FromQuery] string? sort, [FromQuery] string? server, [FromQuery] string? uploader,
+        [FromQuery] string? player, [FromQuery] string? source,
+        [FromQuery] int page = 1, [FromQuery] int pageSize = RecordingService.DefaultPageSize,
+        CancellationToken ct = default) =>
+        Ok(await recordings.ListAsync(sort, page, pageSize, RecordingFilter.From(server, uploader, player, source), Actor(), ct));
+
+    /// <summary>The servers and uploaders the feed can be narrowed to, each with how many
+    /// recordings it would show beside the other filter (and the source, when one is asked).</summary>
+    [HttpGet("filters")]
+    [EnableCors(PublicReadCors)]
+    public async Task<ActionResult<RecordingFiltersDto>> Filters(
+        [FromQuery] string? server, [FromQuery] string? uploader, [FromQuery] string? source, CancellationToken ct = default) =>
+        Ok(await recordings.FiltersAsync(RecordingFilter.From(server, uploader, source: source), ct));
+
+    /// <summary>The signed-in viewer: the player names they can post as.</summary>
+    [HttpGet("me")]
+    [Authorize]
+    public async Task<ActionResult<RecordingViewerDto>> Me(CancellationToken ct) =>
+        Actor() is { } actor ? Ok(await recordings.ViewerAsync(actor, ct)) : Unauthorized();
+
+    [HttpGet("{slug:length(10)}")]
+    [EnableCors(PublicReadCors)]
+    public async Task<ActionResult<RecordingDetailDto>> Get(string slug, CancellationToken ct) =>
+        await recordings.GetAsync(slug, Actor(), ct) is { } detail ? Ok(detail) : NotFound();
+
+    /// <summary>A recording's short link (features/replay-feed, "Short links"): HAProxy sends
+    /// <c>replay.bfstats.io/&lt;slug&gt;</c> and the play host's <c>/replay/&lt;slug&gt;</c> here. A
+    /// page that goes on to the replay at <c>?t=</c>, with the title, round and cover for
+    /// whatever unfurls the link. A slug retyped in capitals still finds its recording.</summary>
+    [HttpGet("/replay/{slug}")]
+    public async Task<ContentResult> ShortLink(string slug, [FromQuery] string? t, CancellationToken ct)
+    {
+        var detail = RecordingStorage.CleanSlug(slug.ToLowerInvariant()) is { } clean
+            ? await recordings.GetAsync(clean, null, ct)
+            : null;
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        var play = options.Value.PlayOrigin.TrimEnd('/');
+        if (detail is null)
+        {
+            return new ContentResult
+            {
+                Content = RecordingShortLink.Missing(play),
+                ContentType = "text/html; charset=utf-8",
+                StatusCode = StatusCodes.Status404NotFound,
+            };
+        }
+        Response.Headers.CacheControl = "public, max-age=300";
+        return Content(
+            RecordingShortLink.Page(detail, play, options.Value.ShortLinkOrigin.TrimEnd('/'), RecordingShortLink.Moment(t)),
+            "text/html; charset=utf-8");
+    }
+
+    /// <summary>The recording, gzipped on disk and sent as it is (<c>Content-Encoding:
+    /// gzip</c>): the browser unpacks it, and nothing here spends CPU compressing.</summary>
+    [HttpGet("{slug:length(10)}.ndjson")]
+    [EnableCors(PublicReadCors)]
+    public IActionResult RecordingFile(string slug) => Gzipped(slug, storage.RecordingPath, "application/x-ndjson");
+
+    [HttpGet("{slug:length(10)}.xml")]
+    [EnableCors(PublicReadCors)]
+    public IActionResult ServerLogFile(string slug) => Gzipped(slug, storage.ServerLogPath, "text/xml");
+
+    /// <summary>The cover. Its link carries a version (<c>?v=</c>), so it keeps a year.</summary>
+    [HttpGet("{slug:length(10)}.jpg")]
+    [EnableCors(PublicReadCors)]
+    public IActionResult Thumbnail(string slug)
+    {
+        if (RecordingStorage.CleanSlug(slug) is not { } clean) return NotFound();
+        var path = storage.ThumbnailPath(clean);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        Inert();
+        Response.Headers.CacheControl = "public, max-age=31536000, immutable";
+        return PhysicalFile(path, "image/jpeg");
+    }
+
+    /// <summary>Sets the cover: an image in the body, a frame the replay page grabbed.</summary>
+    [HttpPut("{slug:length(10)}/thumbnail")]
+    [Authorize]
+    [RequestSizeLimit(RecordingThumbnails.MaxBytes + 1)]
+    [EnableRateLimiting(CommentLimit)]
+    public async Task<ActionResult<RecordingDetailDto>> SetThumbnail(string slug, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            return await recordings.SetThumbnailAsync(slug, actor, Request.Body, ct) is { } detail ? Ok(detail) : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    [HttpPost]
+    [Authorize]
+    [RequestSizeLimit(UploadLimitBytes)]
+    [DisableFormValueModelBinding]
+    [EnableRateLimiting(UploadLimit)]
+    public async Task<ActionResult<RecordingDetailDto>> Upload(CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            var detail = await uploads.UploadAsync(Request.ContentType, Request.Body, Request.ContentLength, actor, ct);
+            return CreatedAtAction(nameof(Get), new { slug = detail.Slug }, detail);
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    [HttpPatch("{slug:length(10)}")]
+    [Authorize]
+    public async Task<ActionResult<RecordingDetailDto>> Rename(string slug, [FromBody] UpdateRecordingRequest request, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            return await recordings.RenameAsync(slug, actor, request.Title, ct) is { } detail ? Ok(detail) : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    [HttpDelete("{slug:length(10)}")]
+    [Authorize]
+    public async Task<IActionResult> Delete(string slug, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            return await recordings.DeleteAsync(slug, actor, ct) ? NoContent() : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    /// <summary>An admin puts this recording in the round of another (features/replay-feed,
+    /// "Rounds"): <c>{ "with": "&lt;its slug or any link to it&gt;" }</c>. The recording's page
+    /// after. Two recordings whose files fall short of what detection needs are a 409 with the
+    /// evidence (<c>evidence</c>) until the request says <c>"confirm": true</c>.</summary>
+    [HttpPost("{slug:length(10)}/round")]
+    [Authorize]
+    public async Task<ActionResult<RecordingDetailDto>> LinkRound(
+        string slug, [FromBody] LinkRecordingRoundRequest request, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            if (!await rounds.LinkAsync(slug, request.With, actor, request.Confirm, ct)) return NotFound();
+            return await recordings.GetAsync(slug, actor, ct) is { } detail ? Ok(detail) : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    /// <summary>An admin takes this recording out of its round, for good: detection never
+    /// puts it back with those recordings. The recording's page after.</summary>
+    [HttpDelete("{slug:length(10)}/round")]
+    [Authorize]
+    public async Task<ActionResult<RecordingDetailDto>> SeparateRound(string slug, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            if (!await rounds.SeparateAsync(slug, actor, ct)) return NotFound();
+            return await recordings.GetAsync(slug, actor, ct) is { } detail ? Ok(detail) : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    /// <summary>The replay page says so when it opens a recording. Counted a few seconds
+    /// later, in a batch, once per viewer per window: accepted either way.</summary>
+    [HttpPost("{slug:length(10)}/views")]
+    [EnableRateLimiting(ViewLimit)]
+    public async Task<IActionResult> View(string slug, CancellationToken ct)
+    {
+        if (await recordings.WatchableIdAsync(slug, ct) is not { } id) return NotFound();
+        views.Enqueue(id, ViewerKey());
+        return Accepted();
+    }
+
+    [HttpGet("{slug:length(10)}/comments")]
+    [EnableCors(PublicReadCors)]
+    public async Task<ActionResult<PagedRecordingCommentsDto>> Comments(
+        string slug, [FromQuery] string? sort, [FromQuery] int page = 1, [FromQuery] int pageSize = 20,
+        CancellationToken ct = default) =>
+        await recordings.CommentsAsync(slug, sort, page, pageSize, Actor(), ct) is { } comments ? Ok(comments) : NotFound();
+
+    [HttpPost("{slug:length(10)}/comments")]
+    [Authorize]
+    [EnableRateLimiting(CommentLimit)]
+    public async Task<ActionResult<RecordingCommentDto>> AddComment(
+        string slug, [FromBody] CreateRecordingCommentRequest request, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            return await recordings.AddCommentAsync(slug, actor, request, ct) is { } comment
+                ? CreatedAtAction(nameof(Comments), new { slug }, comment)
+                : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    [HttpDelete("{slug:length(10)}/comments/{commentId:int}")]
+    [Authorize]
+    public async Task<IActionResult> DeleteComment(string slug, int commentId, CancellationToken ct)
+    {
+        if (Actor() is not { } actor) return Unauthorized();
+        try
+        {
+            return await recordings.DeleteCommentAsync(slug, commentId, actor, ct) ? NoContent() : NotFound();
+        }
+        catch (RecordingRejectedException ex)
+        {
+            return Rejected(ex);
+        }
+    }
+
+    private IActionResult Gzipped(string slug, Func<string, string> pathOf, string contentType)
+    {
+        if (RecordingStorage.CleanSlug(slug) is not { } clean) return NotFound();
+        var path = pathOf(clean);
+        if (!System.IO.File.Exists(path)) return NotFound();
+        Inert();
+        Response.Headers.ContentEncoding = "gzip";
+        // A slug is never reused, so a file never changes under its name.
+        Response.Headers.CacheControl = "public, max-age=86400";
+        return PhysicalFile(path, contentType);
+    }
+
+    /// <summary>
+    /// A shared file is someone's upload, served from bfstats.io itself. The replay reads it
+    /// with fetch, which none of this touches; a browser sent to it directly must not take it
+    /// for a page. An XML document can carry XHTML script, and a browser runs that in an XML
+    /// page as it would in HTML, with the site's cookies: so the type is the one stated, and
+    /// a page it becomes anyway has no scripts, loads nothing and has no origin.
+    /// </summary>
+    private void Inert()
+    {
+        Response.Headers.XContentTypeOptions = "nosniff";
+        Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+    }
+
+    private ObjectResult Rejected(RecordingRejectedException ex) =>
+        StatusCode(ex.StatusCode, new { message = ex.Message, existingSlug = ex.ExistingSlug, evidence = ex.Evidence });
+
+    private RecordingActor? Actor()
+    {
+        if (User.Identity?.IsAuthenticated != true) return null;
+        var id = User.FindFirstValue(ClaimTypes.NameIdentifier) ?? User.FindFirstValue("sub");
+        if (!int.TryParse(id, out var userId)) return null;
+        var admin = User.IsInRole(AppRoles.Admin) || User.HasClaim(ClaimTypes.Email, AppRoles.AdminEmail);
+        return new RecordingActor(userId, admin);
+    }
+
+    /// <summary>Who is watching, for counting them once: a signed-in user's id, else a keyed
+    /// hash of the address and browser, so that neither is kept.</summary>
+    private string ViewerKey()
+    {
+        if (Actor() is { } actor) return $"u:{actor.UserId}";
+        var secret = configuration["RefreshToken:Secret"] ?? configuration["Jwt:Issuer"] ?? "bfstats";
+        var key = SHA256.HashData(Encoding.UTF8.GetBytes($"recording-views|{secret}"));
+        var visitor = Encoding.UTF8.GetBytes($"{ClientAddress.Of(HttpContext)}|{Request.Headers.UserAgent}");
+        return $"a:{Convert.ToHexStringLower(HMACSHA256.HashData(key, visitor))[..32]}";
+    }
+}

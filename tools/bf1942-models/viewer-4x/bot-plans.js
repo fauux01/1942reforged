@@ -1,0 +1,1610 @@
+// A bot's plans: the winning behaviour's plan generators (Idle, MoveTo,
+// Fire, Scout, TakeCover, Avoid and the medic's Special) and the plan
+// interpreter that runs a plan's actions each tick through the infantry
+// instruction set. Plain functions of the `BotController` (bot.js), which
+// delegates its methods here.
+
+import { isWalkable, traceClear } from './nav-grid.js';
+import { playerPosition, sensedPoint } from './bot-sense.js';
+import { scoutPose, takeCoverPose, fixedPose, directionPose, POSE_EYE } from './bot-pose.js';
+import { firingPose, firePlanFor, fireApproachStep, choseWeapon, FIRE, FIRE_APPROACH, weaponHeatHolds } from './bot-fire.js';
+import { SCOUT, TAKE_COVER, MEDIC } from './bot-behaviours.js';
+import { planeFireMode, PLANE_FIRE, boatControl, BOAT } from './bot-vehicle-air.js';
+import { freeLevel } from './nav-grid.js';
+import { hullDecision, VEHICLE_YAW_SIGN } from './bot-route.js';
+import { AIM_COUNTS_MAX, wrapAngle, faceTarget, turretAimAt, turretMiss, precisionFor, precisionHolds, targetShape,
+  gunSeatAim, gunSeatIndirectLine, aimerOnlyHolds } from './bot-aim.js';
+import { tankTurnTowards } from './bot-vehicle.js';
+import { isArtilleryDriver } from './bot-perception.js';
+import { BEHAVIOUR } from './bot-decision.js';
+import { planAirAvoid, execPlaneAvoid, weaponGroup } from './bot-pilot.js';
+
+/** Local mod: a weapon reaching no farther than this (m) is a melee one. */
+const MELEE_REACH = 3;
+
+/**
+ * Plan action types for infantry (§4.2), the interpreter entries the viewer
+ * runs. `MouseTurretLookAt` and `Sense` carry a direction, the movers a
+ * point or a target id.
+ */
+export const PLAN_ACTION = {
+  InfantryMoveTo: 'InfanteryMoveTo',
+  InfantryMoveToObject: 'InfanteryMoveToObject',
+  InfantryMoveToDirection: 'InfanteryMoveToDirection',
+  /** `BBPFireInfantery`'s move for a tank: hold with a shot, else close by
+   *  `BAPAMoveToObjectFinding` (bot-fire.js `fireApproachStep`). */
+  FireApproach: 'FireApproach',
+  /** `BBPFire2dDriver`: a self-propelled gun's driver turns and places the
+   *  hull for its gun seat, and never fires (`execArtilleryDriver`). */
+  ArtilleryDriver: 'ArtilleryDriver',
+  /** `BAPAMoveToDirect` under a boat's helm: a straight run, no route. */
+  BoatMoveToDirect: 'BoatMoveToDirect',
+  EnterVehicle: 'EnterVehicle',
+  ExitVehicle: 'ExitVehicle',
+  /** `BBPChangeTeleport`: the seat-select key for another seat of the hull. */
+  SwitchSeat: 'SwitchSeat',
+  /** `BBPFire3d`: the aircraft's attack loop (approach, aim and fire, break). */
+  PlaneAttack: 'PlaneAttack',
+  /** `BBPAvoidCollision3d`: the aircraft's turn away from a predicted collision. */
+  PlaneAvoid: 'PlaneAvoid',
+  MoveToMediumSoldier: 'MoveToMediumSoldier',
+  MoveToObjectMediumSoldier: 'MoveToObjectMediumSoldier',
+  MouseTurretAimAt: 'MouseTurretAimAt',
+  MouseTurretLookAt: 'MouseTurretLookAt',
+  Trigger: 'Trigger',
+  TriggerContinously: 'TriggerContinously',
+  InfantryResetControls: 'InfanteryResetControls',
+  Sense: 'Sense',
+  SoldierPose: 'SoldierPose',
+  InfoWrapper: 'InfoWrapper',
+};
+
+/** `BAPALookAtObject` in the fire plan: within 5 deg. */
+const LOOK_TOLERANCE = 5 * Math.PI / 180;
+/** A remembered target's plan gets `firingTargetTime` from `setFiringTarget`. */
+/** The Avoid sidestep (INVENTION, header): a diagonal a second of travel long,
+ *  ended after half a second. */
+const AVOID_STEP = 5.0;
+const AVOID_TIME = 0.5;
+
+// -----------------------------------------------------------------------
+// Plan generators
+// -----------------------------------------------------------------------
+
+export function generatePlan(bot, behaviour, now) {
+  switch (behaviour) {
+    case BEHAVIOUR.Fire: return bot._planFire(now);
+    case BEHAVIOUR.TakeCover: return bot._planTakeCover(now);
+    case BEHAVIOUR.Special: return bot._planSpecial(now);
+    case BEHAVIOUR.Change: return bot._planChange(now);
+    case BEHAVIOUR.MoveTo: return bot._planMoveTo(now);
+    case BEHAVIOUR.Scout: return bot._planScout(now);
+    case BEHAVIOUR.Avoid: return bot._planAvoid(now);
+    case BEHAVIOUR.Idle:
+    default: return bot._planIdle();
+  }
+}
+
+/** `BBPIdleInfantery`: `while (true) reset controls`. */
+export function planIdle(bot) {
+  if (bot.planBehaviour === BEHAVIOUR.Idle && bot.currentPlan.length) return bot.currentPlan;
+  if (bot.vehicle?.kind === 'air' && bot.vehicle.drives) {
+    // `BBPIdle3d::createPlan`: flying (or rolling faster than 0.1 m/s) the
+    // plane holds a `MoveTo3d` to where it is under `ConFalse` — an orbit
+    // of that point; on the ground and still it only resets the controls.
+    const st = bot.vehicle.drive?.state;
+    const speed = st ? Math.hypot(st.velocity.x, st.velocity.y, st.velocity.z) : 0;
+    if (st && (speed > PLANE_FIRE.idleSpeed || !bot.vehicle.drive?.grounded)) {
+      return [{ type: PLAN_ACTION.InfantryMoveTo, waypoint: [st.position.x, st.position.y, st.position.z],
+                orbit: true, persistent: true }];
+    }
+  }
+  return [{ type: PLAN_ACTION.InfantryResetControls, persistent: true }];
+}
+
+/**
+ * `BBPGotoWaypointSoldier::createPlan`: a pose (stand) and a MoveTo to the
+ * waypoint's point with its radius; rebuilt only when the goal moved by
+ * more than `4 * maxSpeed`.
+ */
+export function planMoveTo(bot, now) {
+  const wp = bot.waypoints ?? bot._fallbackWaypoint();
+  if (!wp) return bot._planIdle();
+  // An air order's point carries its height (`orderAirBot`: ground + 75).
+  const goal = [wp.point[0], Number.isFinite(wp.y) ? wp.y : bot.position[1], wp.point[1]];
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.MoveTo && cur.length && cur[0].waypointObject === wp) return cur;
+  if (wp.direct && bot.vehicle?.kind === 'ship' && bot.vehicle.drives) {
+    // `BBPGotoWaypointBoat::createPlan` 0x085b8c50, a beach order inside its
+    // zone (doctrine-landing.js): `while (true) { BAPAMoveToDirect` to the
+    // beach point, no route and no end (its point removal distance is 0.1,
+    // `getMaxPointRemovalDistance` 0x08543160, and the point is on the
+    // shore), `BAPATriggerContinously(PIPitch) }`: the ramp held.
+    return [{ type: PLAN_ACTION.BoatMoveToDirect, waypoint: goal, waypointObject: wp, persistent: true, ramp: true }];
+  }
+  // `gait`: the garrison's patrol walks (doctrine-garrison.js, INVENTION).
+  const plan = [{ type: PLAN_ACTION.InfantryMoveTo, waypoint: goal, arrive: wp.radius, waypointObject: wp,
+                  stance: wp.gait === 'walk' && !bot.vehicle ? 'walk' : 'stand' }];
+  // `BBPGotoWaypoint2d::createPlan` 0x085b5490 runs a `BAPALookAhead(bot,
+  // 5 deg)` beside the move (0x085b5531..) when the unit's ControlInfo looks
+  // on other controls than it drives with (the +0x64 / +0x54 words, 0x085b54fb):
+  // `getLookDirection` 0x0853fa90 is the unit's own facing
+  // (`InformationReal::getFaceing` 0x085e8d60, Information vt+0x2c), so a
+  // tank's turret looks down its hull while it drives and its sense sweep
+  // covers the road ahead. A driven tank stands for the mask test, as in
+  // `approachesByFinding` (Brief R, ledger AI-123). Before, nothing turned
+  // the turret in MoveTo and it kept whatever the last look left it at.
+  if (bot.vehicle?.drives && bot.vehicle.kind === 'tank') plan.push({ type: PLAN_ACTION.MouseTurretLookAt, ahead: true });
+  return plan;
+}
+
+/** `BBPFireInfantery::createPlan` through `firePlanFor`. */
+export function planFire(bot, now) {
+  if (!bot.firingTarget || !bot.targetPosition) return bot._planIdle();
+  if (bot.vehicle?.kind === 'air' && bot.vehicle.drives) {
+    // `BBPFire3d::createPlan`: the target's mode and aim radius, then the
+    // loop `createPlanInternal` builds (`attackRunStep`).
+    const cur = bot.currentPlan;
+    if (bot.planBehaviour === BEHAVIOUR.Fire && cur.length && cur.targetId === bot.firingTarget
+        && !bot._firePlanDone(cur, now)) return cur;
+    const info = bot._unitInfo(bot.firingTarget);
+    const fm = planeFireMode({ extents: info.extents ?? [0.6, 1.8, 0.6], vehicle: !!info.seats?.length || !!info.vehicle,
+                               large: info.large === true, mobile: info.mobile !== false });
+    const weapon = bot.weapons[bot.weaponIndex] ?? bot.weapons[0];
+    bot._attackState = { phase: 'approach', breakFrom: null };
+    const plan = [{ type: PLAN_ACTION.PlaneAttack, targetId: bot.firingTarget, targetPos: [...bot.targetPosition],
+                    mode: fm.mode, radius: fm.radius, maxRange: weapon?.maxRange ?? 300, persistent: true,
+                    heatLimit: fm.mode === 0 ? PLANE_FIRE.weaponHeatSmall : PLANE_FIRE.weaponHeatVehicle }];
+    plan.targetId = bot.firingTarget; plan.startedAt = now; bot._shotsThisPlan = 0;
+    return plan;
+  }
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.Fire && cur.length && cur.targetId === bot.firingTarget
+      && !bot._firePlanDone(cur, now)) {
+    // The plan fires the weapon it chose, whatever `BBFire` scored since.
+    if (Number.isInteger(cur.weaponIndex)) bot.weaponIndex = cur.weaponIndex;
+    return cur;
+  }
+  if (isArtilleryDriver(bot.vehicle)) {
+    // `BBPFire2dDriver::createPlan` 0x08596fa0: one statement for the hull,
+    // re-read every tick (`execArtilleryDriver`); no look, no trigger.
+    const plan = [{ type: PLAN_ACTION.ArtilleryDriver, targetId: bot.firingTarget, targetPos: [...bot.targetPosition],
+                    persistent: true }];
+    plan.targetId = bot.firingTarget;
+    plan.startedAt = now;
+    return plan;
+  }
+  // `createPlan` 0x085a3870 fires the weapon `choseWeapon` picks for the
+  // target's distance, `BBFire`'s own choice counting three times
+  // (bot-fire.js `choseWeapon`). With none, the plan keeps `BBFire`'s: the
+  // thrown weapon's branch (`soldier_choseThrownWeapon` 0x085cf300 and the
+  // decisions that pick a throw) is not ported.
+  const chosen = choseWeapon(bot.weapons, bot.weaponIndex, distance3(bot.position, bot.targetPosition),
+                             bot._unitInfo?.(bot.firingTarget)?.type ?? 'Infantry');
+  if (chosen >= 0) bot.weaponIndex = chosen;
+  // Local mod (the tactical doctrines): no knife drawn for a man out of its
+  // reach. With nothing else that fires, there is no fight here: the brain
+  // takes him to a supply depot (soldier-brain.js `resupply`).
+  if (bot.waypoints?.tactical) {
+    const held = bot.weapons[bot.weaponIndex];
+    const d = distance3(bot.position, bot.targetPosition);
+    if (held && (held.maxRange ?? 0) <= MELEE_REACH && d > (held.maxRange ?? 0) + 0.75) return bot._planIdle();
+  }
+  const grenade = tacticalGrenade(bot, now);
+  if (grenade >= 0) bot.weaponIndex = grenade;
+  const weapon = bot.weapons[bot.weaponIndex] ?? bot.weapons[0];
+  if (approachesByFinding(bot)) {
+    // `createPlanInternal` 0x085a74e0 from 0x085a7c5e: the approach, the
+    // look and the trigger side by side (bot-fire.js `FIRE_APPROACH`).
+    const plan = [
+      { type: PLAN_ACTION.FireApproach, targetId: bot.firingTarget, targetPos: [...bot.targetPosition], persistent: true },
+      { type: PLAN_ACTION.MouseTurretAimAt, targetId: bot.firingTarget, targetPos: [...bot.targetPosition] },
+      { type: weapon?.burst ? PLAN_ACTION.TriggerContinously : PLAN_ACTION.Trigger,
+        targetId: bot.firingTarget, targetPos: [...bot.targetPosition], startedAt: now, timeout: FIRE.planTimeout,
+        shots: weapon?.burst ? 0 : Math.min(FIRE.shotsMax, 1 + Math.floor(Math.random() * FIRE.shotsMax)) },
+    ];
+    plan.targetId = bot.firingTarget;
+    plan.startedAt = now;
+    plan.weaponIndex = bot.weaponIndex;
+    bot._shotsThisPlan = 0;
+    return plan;
+  }
+  // `getFiringPose` 0x085a26f0 against the point the bot sensed on the
+  // target (bot-sense.js `sensedPoint`); no LOD in the viewer, so no force.
+  const pose = firingPose(bot.position, firingPoint(bot), (a, b) => bot._lineClear(a, b));
+  // The plan changes his hands to the weapon (`createPlanInternal` 0x085a74e0
+  // builds a `BAPAChangeWeapon`): the knife he stabs with is the knife his
+  // body holds (bot-visuals.js `drawnWeaponOf`).
+  if (!bot.vehicle) bot.heldWeapon = weapon?.name ?? null;
+  const plan = firePlanFor({
+    position: bot.position, targetPos: bot.targetPosition, targetId: bot.firingTarget,
+    weapon, pose, now,
+  });
+  plan.targetId = bot.firingTarget;
+  plan.startedAt = now;
+  plan.weaponIndex = bot.weaponIndex;
+  bot._shotsThisPlan = 0;
+  return plan;
+}
+
+/** The straight-line distance between two points. */
+function distance3(a, b) {
+  return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+}
+
+/**
+ * The point `createPlan` hands `getFiringPose`: the bot's memory record of
+ * its target, its sense point (+4..+0xc) through the target's matrix
+ * (0x085a4145..0x085a41c1). Without a record, the target's position 1 m up.
+ */
+export function firingPoint(bot) {
+  const id = bot.firingTarget;
+  const p = id != null ? bot.world?.players?.get?.(id) : null;
+  const rec = id != null ? bot.senses?.memory?.get(id) : null;
+  const owner = p ? (bot.senses?.unitOwnerOf?.(p) ?? -1) : -1;
+  const point = rec ? sensedPoint(bot.world?.collider, rec, p, owner) : null;
+  if (point) return point;
+  const t = bot.targetPosition;
+  return [t[0], t[1] + 1.0, t[2]];
+}
+
+/**
+ * Whether the bot's fire plan takes `BAPAMoveToObjectFinding` (bot-fire.js
+ * `FIRE_APPROACH`): its unit moves (the Mobile plug-in) and drives on other
+ * controls than it aims with, and its vehicle type runs `BBPFireInfantery`
+ * (`AIbehaviours.con`: Tank; a car's Fire is `BBPFireDriveAttack`). The
+ * viewer does not extract the ControlInfo's drive and aim channels; every
+ * vanilla tank declares `driveTurnControl PIYaw` and `aimHorizontalControl
+ * PIMouseLookX` (Objects/Vehicles/Land/<hull>/AI/Objects.con, the Sherman's
+ * lines 25..28), so a driven tank stands for the test (INFERRED for the
+ * mods' hulls).
+ */
+export function approachesByFinding(bot) {
+  // `_noApproach`: the runner's control (tests/sim_vehicles_harness.mjs).
+  return !!(bot.vehicle && bot.vehicle.drives && bot.vehicle.kind === 'tank' && !bot._noApproach);
+}
+
+/**
+ * `BAPConObjectValidPitchAiming` / `ValidAiming` as the approach's S reads
+ * it: the line from the gun to the target inside the seat's camera pitch
+ * window (`cameraMinDeg` / `cameraMaxDeg` y, the engine's pitch negative
+ * up: the Sherman's -20 .. 5 is 20 deg up to 5 deg down). The engine aims
+ * along `internalAiming`'s ballistic lead (0x085527d0); the straight line
+ * stands for it here (INFERRED). No window, no limit.
+ *
+ * The pitch is taken in the hull's frame, not the world's:
+ * `validateCameraDirectionPitch` 0x085d4570 (and the pitch half of
+ * `validateCameraDirection` 0x085d4170) dots the aim with the second row of
+ * `getCameraBaseTransformation` (the base's up axis) and tests -asin of that
+ * against +0x6c / +0x78, so a hull nosed down a slope still reaches a target
+ * below the horizon (read 2026-09-24, ledger AI-128).
+ */
+export function approachAimValid(bot, targetPos) {
+  const c = bot.vehicle?.controlInfo;
+  const lo = c?.cameraMinDeg?.[1], hi = c?.cameraMaxDeg?.[1];
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(hi > lo)) return true;
+  const o = bot._aimOrigin?.() ?? bot.position;
+  const dx = targetPos[0] - o[0], dy = targetPos[1] + 1.0 - o[1], dz = targetPos[2] - o[2];
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-6) return true;
+  const u = hullUp(bot);
+  const s = Math.max(-1, Math.min(1, (dx * u[0] + dy * u[1] + dz * u[2]) / len));
+  const up = Math.asin(s) * 180 / Math.PI;
+  bot._approachPitch = up;
+  return up >= -hi && up <= -lo;
+}
+
+/** The hull's up axis in the world: its drive's orientation, else the seat
+ *  node's world matrix (the y column), else straight up. */
+export function hullUp(bot) {
+  const q = bot.vehicle?.drive?.state?.orientation;
+  if (q) {
+    // q * (0, 1, 0)
+    const { x, y, z, w } = q;
+    return [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
+  }
+  const e = bot.vehicle?.node?.matrixWorld?.elements;
+  if (e) {
+    const l = Math.hypot(e[4], e[5], e[6]) || 1;
+    return [e[4] / l, e[5] / l, e[6] / l];
+  }
+  return [0, 1, 0];
+}
+
+/**
+ * One tick of the approach (bot-fire.js `fireApproachStep`): S is the
+ * target within minRange .. 0.9 maxRange (3D), a valid aim and a line of
+ * fire (`BAPConObjectLineOfFire` 0x08551890: the memory record of it is
+ * seen). Holding resets the drive only (`BAPAResetControls(1, 0, 0)` at
+ * 0x085aa111): the look and the trigger go on. Closing is the page's route
+ * to the target with the finding's goal radius; the path is searched again
+ * when S is lost after holding (`update` 0x08546df0, its +0xb4 latch).
+ * The finding's 0.5 maxSpeed arrival speed is not ported.
+ *
+ * Two departures (INVENTION, 2026-09-24, features/bot-stalemates):
+ *  - S also asks for a clear line from the barrel to the target
+ *    (`muzzleClear`). The engine's S reads only the memory record, which the
+ *    sensing sets from the seat's camera; a hull pressed against a building
+ *    with its camera over the roof line held S and shelled the wall (Bocage,
+ *    an M10 at the lumber mill).
+ *  - Inside `mid` the engine's tank holds wherever S fails, and nothing in
+ *    its fire state machine gives a tank another firing point
+ *    (`BBPFireInfantery::createPlan` 0x085a3870: state 1 keeps the bot's own
+ *    position; the portal states need the soldier flag). A tank looking
+ *    down at a target below its 5 deg depression, or at one it cannot see,
+ *    sat there for minutes, and so did the target. After `FIRE_UNBLOCK.grace`
+ *    seconds without S (kept on the bot: the plan is rebuilt every few
+ *    seconds by the urge curve) the tank moves: toward the target when the
+ *    target is too low, unseen or behind cover (down a slope the hull noses
+ *    over and its gun reaches), away from it when it is above the gun's
+ *    elevation, until S holds again.
+ */
+export const FIRE_UNBLOCK = { grace: 2.0, backOffMargin: 2.0 };
+
+export function execFireApproach(bot, action, dt) {
+  const p = bot.world?.players?.get(action.targetId);
+  const pos = playerPosition(p) ?? action.targetPos;
+  if (!pos) return true;
+  const weapon = bot.weapons[bot.weaponIndex] ?? bot.weapons[0];
+  const [x, y, z] = bot.position;
+  const dist = Math.hypot(pos[0] - x, pos[1] - y, pos[2] - z);
+  const min = weapon?.minRange ?? 0, max = weapon?.maxRange ?? 0;
+  const seen = !!bot.senses?.memory?.get(action.targetId)?.seen;
+  const inRange = dist >= min && dist <= FIRE_APPROACH.inRangeFraction * max;
+  const aim = approachAimValid(bot, pos);
+  const muzzle = inRange && seen && aim ? muzzleClear(bot, pos) : null;
+  const holds = inRange && seen && aim && muzzle !== false;
+  const now = bot._now ?? 0;
+  if (holds || bot._approachBlock?.targetId !== action.targetId) {
+    bot._approachBlock = holds ? null : { targetId: action.targetId, since: now };
+  }
+  const blockedFor = bot._approachBlock ? now - bot._approachBlock.since : 0;
+  // The firing point: here, or `calculateAwayPosition` when the target is
+  // inside minRange + 1 (bot-fire.js `firePlanFor`'s back-off radius).
+  let point = [x, y, z];
+  if (dist < min + FIRE.tooClose) {
+    const r = FIRE.awayRadius(min);
+    const d2 = Math.hypot(pos[0] - x, pos[2] - z);
+    const ux = d2 > 1e-3 ? (pos[0] - x) / d2 : 0, uz = d2 > 1e-3 ? (pos[2] - z) / d2 : 1;
+    point = [pos[0] - ux * r, y, pos[2] - uz * r];
+  }
+  const near = Math.hypot(pos[0] - point[0], pos[1] - point[1], pos[2] - point[2])
+    <= FIRE_APPROACH.nearPointScale * min + FIRE_APPROACH.nearPointPad;
+  const ext = bot._unitInfo?.(action.targetId)?.extents ?? [0.6, 1.8, 0.6];
+  const targetRadius = 0.5 * Math.hypot(ext[0], ext[1], ext[2]);
+  let step = fireApproachStep({ dist, holds, weapon, nearFiringPoint: near, targetRadius });
+  // The unblocking move (header): inside `mid`, S lost for the grace period.
+  let unblock = null;
+  if (!holds && step.move !== 'find' && blockedFor >= FIRE_UNBLOCK.grace && dist >= min + FIRE.tooClose) {
+    const tooHigh = inRange && seen && !aim && approachTooHigh(bot);
+    unblock = tooHigh ? 'back' : 'close';
+    step = { move: 'find', arrive: FIRE_APPROACH.arriveTargetScale * targetRadius };
+  }
+  bot._fireApproachDbg = { move: unblock ? `unblock-${unblock}` : step.move, dist, seen, holds, inRange, aim,
+                           muzzle, pitch: bot._approachPitch };
+  action.holds = holds;
+  if (step.move === 'end') { action.ended = true; return true; }
+  if (step.move === 'hold' || (step.move === 'point' && point[0] === x && point[2] === z)) {
+    action.held = step.move === 'hold';
+    bot.moveForward = 0; bot.moveStrafe = 0; bot._lastThrottle = 0;
+    return false;
+  }
+  if (step.move === 'find' && (action.held || action.unblock !== unblock)) { bot.route = null; action.held = false; }
+  action.unblock = unblock;
+  let goal = point;
+  if (unblock === 'back') {
+    goal = backOffGoal(bot, pos, FIRE_APPROACH.inRangeFraction * max);
+    if (!goal) { action.ended = true; action.noGoal = true; return true; }
+  } else if (step.move === 'find') {
+    goal = approachGoal(bot._nav?.(), pos, bot.position, FIRE_APPROACH.inRangeFraction * max);
+    if (!goal) { action.ended = true; action.noGoal = true; return true; }
+  }
+  action.move ??= {};
+  action.move.waypoint = goal;
+  action.move.arrive = unblock === 'back' ? FIRE_UNBLOCK.backOffMargin : step.move === 'find' ? step.arrive : undefined;
+  bot._execInfantryMoveTo(action.move, dt);
+  return false;
+}
+
+/** Whether the barrel's straight line to the target's aim point is clear
+ *  of everything but the bot's own hull and the target's (INVENTION, the
+ *  approach's header); null when the bot has no barrel to cast from. */
+export function muzzleClear(bot, targetPos) {
+  const o = bot._aimOrigin?.();
+  if (!o || !bot._lineClear) return null;
+  return bot._lineClear(o, [targetPos[0], targetPos[1] + 1.0, targetPos[2]]);
+}
+
+/** The last `approachAimValid` failed above the window's top (the target
+ *  higher than the gun elevates) rather than below its bottom. */
+function approachTooHigh(bot) {
+  const hi = bot.vehicle?.controlInfo?.cameraMinDeg?.[1];
+  return Number.isFinite(bot._approachPitch) && Number.isFinite(hi) && bot._approachPitch > -hi;
+}
+
+/**
+ * Where a tank backs off to for a target above its elevation (INVENTION,
+ * `FIRE_UNBLOCK`): along the line from the target through the tank, at the
+ * horizontal distance where the rise is `backOffMargin` degrees inside the
+ * window's top, no further than `radius` (0.9 maxRange); the first walkable
+ * point back toward the tank from there, or null.
+ */
+export function backOffGoal(bot, targetPos, radius) {
+  const c = bot.vehicle?.controlInfo;
+  const top = -(c?.cameraMinDeg?.[1] ?? -20) - FIRE_UNBLOCK.backOffMargin;
+  const o = bot._aimOrigin?.() ?? bot.position;
+  const rise = targetPos[1] + 1.0 - o[1];
+  const dx = bot.position[0] - targetPos[0], dz = bot.position[2] - targetPos[2];
+  const h = Math.hypot(dx, dz);
+  if (!(h > 1e-3) || !(top > 1)) return null;
+  const want = Math.min(radius, Math.max(h + 5, rise / Math.tan(top * Math.PI / 180)));
+  const ux = dx / h, uz = dz / h;
+  const nav = bot._nav?.();
+  const cell = nav?.cellSize ?? 1;
+  for (let d = want; d > h; d -= cell) {
+    const gx = targetPos[0] + ux * d, gz = targetPos[2] + uz * d;
+    if (!nav || isWalkable(nav, gx, gz)) return [gx, bot.position[1], gz];
+  }
+  return null;
+}
+
+/**
+ * The approach's goal (Brief R item 4, ledger AI-126):
+ * `BAPAMoveToObjectFinding::initObjectFinding` 0x08545df0 beyond the
+ * away radius takes the target's own point when it is valid on the unit's
+ * map (`AIPathfinding::isValidPosition` vt+0x78); else the target's last
+ * valid position (`IPIMobileReal::getValidPosition` 0x085eab10 ->
+ * `AIObjectMobile::getValidPosition` 0x085d5bb0, +0x20 while +0x2c is set)
+ * when that is valid here and within the finding's radius (+0x68, 0.9
+ * maxRange) of the target; else `traceValidPoint` (vt+0x54 0x0847e500 ->
+ * 0x0847e3a0: the target's point if valid, else a Bresenham line of map
+ * pixels from the target toward the bot, the first valid one) within that
+ * radius; else the same trace toward `getNearStrategicPosition` (vt+0x9c);
+ * else the finding has no goal (+0x6c cleared). Here the target's last valid
+ * position and the strategic fallback are not ported (the target's
+ * controller is not reachable from the plan), and a finding with no goal
+ * ends the plan (INFERRED: what `update` 0x08546df0 does with +0x6c clear
+ * was not read). Before, the route took the target's point and moved a
+ * blocked goal to the nearest free metre within 20 m (INVENTION), failing
+ * every retry when there was none (El Alamein seed 10, 634 failures).
+ */
+export function approachGoal(nav, target, from, radius) {
+  if (!nav) return [target[0], target[1], target[2]];
+  if (isWalkable(nav, target[0], target[2])) return [target[0], target[1], target[2]];
+  const dx = from[0] - target[0], dz = from[2] - target[2];
+  const len = Math.hypot(dx, dz);
+  const step = nav.cellSize ?? 1;
+  const n = Math.max(1, Math.ceil(len / step));
+  for (let i = 1; i <= n; i++) {
+    const t = i / n;
+    const x = target[0] + dx * t, z = target[2] + dz * t;
+    if (Math.hypot(x - target[0], z - target[2]) > radius) break;
+    if (isWalkable(nav, x, z)) return [x, target[1], z];
+  }
+  return null;
+}
+
+/**
+ * A self-propelled gun's driver in Fire (`BBPFire2dDriver::createPlan`
+ * 0x08596fa0, read 2026-09-30, ledger SPOT-16). The plan is the hull's
+ * alone: it moves and turns it for the gun seat and has no trigger and no
+ * look. `createPlan` rebuilds it whenever the target, the sight state or the
+ * too-close flag changes (the kept plan is compared on all three,
+ * 0x0859a546..0x0859a567); its `If`s re-read their conditions every tick
+ * (`BAPFlowCIf`, last argument 1). With the gun seat's chosen weapon's
+ * `min` / `max` range and `d` the 3D distance from the hull to the target:
+ *
+ *  * sight: the bot's memory record of the target is seen (1), else the
+ *    gun has an indirect line of fire to it (2, `hasIndirectLineOfFire`,
+ *    bot-aim.js `gunSeatIndirectLine`), else neither (0);
+ *  * sight 0: close in (`BAPAMoveToObjectFinding`, the object-finding radius
+ *    `min(0.95 max, 0.75 d)`, re-routed when the target moves 10 m,
+ *    `BAPConObjectMoved(target, 10)`; a target off the unit's map gives a
+ *    `BAPAMoveToFinding` to the trace's valid point at `(max - min) 0.1 +
+ *    min`);
+ *  * too close (`d < min + 0.5`, the `fucompp` at 0x0859730d): back off to
+ *    a point `2 min + 5` from the target (`TraceUtils::tracePointOnCircle`
+ *    0x086584a0 from the target's bearing to the hull, turned 0, +15, -15,
+ *    +30 .. 90 deg; the first whose map line from the hull is clear,
+ *    `AIPathfinding::trace` vt+0x4c), until `d > min + 1`;
+ *  * else: inside `min + 0.5`, nothing; beyond `0.9 max`, or the gun unable
+ *    to aim at it, close in as above; else, when the hull's Mobile template
+ *    has `isTurnable` (AITemplateMobile +0x30, ConsoleClass540 0x08503dd9),
+ *    the gun's yaw inside its window holds the hull (`ResetControls(1, 1,
+ *    1)` while the target lives and the gun seat is held) and outside it
+ *    turns the hull toward the target (`BAPATurnTowardsObject`, 5 deg,
+ *    bot-vehicle.js `tankTurnTowards`); a hull without it tests yaw and pitch
+ *    together and holds. "Able to aim" is the pitch alone when turnable,
+ *    both otherwise (`BAPConObjectValidPitchAiming` 0x08553060 /
+ *    `ValidAiming` 0x08552710 over `BAPWrapperAiming` 0x08559770's aim).
+ *
+ * The object finding's goal radius follows AI-126's reading of
+ * `initObjectFinding` (`min(r, 1.1 x the target's radius)`), and its speed
+ * terms are not ported, as for the tank's approach. The `BAPIWFire` info
+ * wrapper round the plan has no action of its own.
+ */
+export const ARTILLERY_DRIVER = {
+  tooClose: 0.5,
+  backOffDone: 1.0,
+  circleScale: 2.0,
+  circlePad: 5.0,
+  circleStep: 15 * Math.PI / 180,
+  circleSweep: 90 * Math.PI / 180,
+  inRange: 0.9,
+  approachRangeFraction: 0.95,
+  approachDistFraction: 0.75,
+  offMapArriveSpan: 0.1,
+  turnTolerance: 0.08726646,
+  targetMoved: 10.0,
+};
+
+export function execArtilleryDriver(bot, action, dt) {
+  const A = ARTILLERY_DRIVER;
+  const m = bot.vehicle;
+  const gun = m?.gunSeat;
+  const p = bot.world?.players?.get(action.targetId);
+  const pos = playerPosition(p) ?? action.targetPos;
+  if (!gun || !pos) { action.ended = true; return true; }
+  // The plan's `BAPFlowCWhile` tests the target's health before its body
+  // (`firePlanDone`), so a tick after the kill moves no hull: without it the
+  // dead man's record is unseen, sight is 0 and the hull closed in on him.
+  if (bot.world?.armorOf?.(action.targetId)?.destroyed) { action.ended = true; return true; }
+  const weapon = gun.weapons?.[bot.weaponIndex] ?? gun.weapons?.[0] ?? {};
+  const min = weapon.minRange ?? 0, max = weapon.maxRange ?? 0;
+  const [x, y, z] = bot.position;
+  const dist = Math.hypot(pos[0] - x, pos[1] - y, pos[2] - z);
+  const point = firingPoint(bot);
+  const tv = p?.vehicle?.state?.velocity ?? p?.soldier?.body?.body?.velocity;
+  const vel = tv ? [tv.x ?? tv[0] ?? 0, tv.y ?? tv[1] ?? 0, tv.z ?? tv[2] ?? 0] : [0, 0, 0];
+  const seen = !!bot.senses?.memory?.get(action.targetId)?.seen;
+  const sight = seen ? 1 : gunSeatIndirectLine(bot, point, (a, b) => bot._lineClear(a, b)) ? 2 : 0;
+  const tooClose = dist < min + A.tooClose;
+  const key = `${sight}:${tooClose}`;
+  if (action.key !== key) {
+    // `createPlan` builds a new plan: a new route, `d` taken now.
+    action.key = key;
+    action.d0 = dist;
+    action.goal = null;
+    action.move = null;
+    bot.route = null;
+  }
+  let step, pitch = null, yaw = null;
+  if (sight === 0) step = 'close';
+  else if (tooClose) step = 'back';
+  else {
+    const aim = gunSeatAim(bot, point, vel);
+    pitch = gunSeatPitchValid(bot, aim);
+    yaw = gunSeatYawValid(bot, aim);
+    if (dist > A.inRange * max || !pitch || (!m.isTurnable && !yaw)) step = 'close';
+    else step = m.isTurnable && !yaw ? 'turn' : 'hold';
+  }
+  bot._artilleryDbg = { step, sight, dist, pitch, yaw };
+  if (step !== 'close' && step !== 'back') {
+    action.move = null;
+    if (step === 'hold') {
+      bot.moveForward = 0; bot.moveStrafe = 0; bot._lastThrottle = 0;
+      return false;
+    }
+    // `EntryTankTurnTo::execute` 0x08624ff0: the angle to the target against
+    // the heading (tankControl's sign), the law in bot-vehicle.js.
+    const f = bot._vehicleForward();
+    const dx = pos[0] - x, dz = pos[2] - z;
+    const len = Math.hypot(dx, dz) || 1;
+    const angle = Math.atan2(f[0] * dz / len - f[1] * dx / len, f[0] * dx / len + f[1] * dz / len);
+    const v = m.drive?.state?.velocity;
+    const r = tankTurnTowards({ angle, speed: v ? Math.hypot(v.x, v.z) : 0, tolerance: A.turnTolerance });
+    bot.moveForward = r.throttle;
+    bot.moveStrafe = VEHICLE_YAW_SIGN * r.steer;
+    bot._lastThrottle = 0;
+    return false;
+  }
+  if (step === 'back') {
+    if (dist > min + A.backOffDone) { bot.moveForward = 0; bot.moveStrafe = 0; return false; }
+    action.goal ??= backOffPoint(bot, pos, A.circleScale * min + A.circlePad);
+    action.move ??= { waypoint: action.goal };
+    bot._execInfantryMoveTo(action.move, dt);
+    return false;
+  }
+  // Close in: the target's own point on the unit's map, else the trace's
+  // valid point toward the hull (`approachGoal`, no radius cap here).
+  const nav = bot._nav?.();
+  const onMap = !nav || isWalkable(nav, pos[0], pos[2]);
+  if (!action.move || (onMap && action.goal
+      && Math.hypot(pos[0] - action.goal[0], pos[2] - action.goal[2]) > A.targetMoved)) {
+    const goal = approachGoal(nav, pos, bot.position, Infinity);
+    if (!goal) { action.ended = true; action.noGoal = true; return true; }
+    const ext = bot._unitInfo?.(action.targetId)?.extents ?? [0.6, 1.8, 0.6];
+    const radius = Math.min(A.approachRangeFraction * max, A.approachDistFraction * action.d0);
+    action.goal = [pos[0], pos[1], pos[2]];
+    action.move = { waypoint: goal, arrive: onMap
+      ? Math.min(radius, FIRE_APPROACH.arriveTargetScale * 0.5 * Math.hypot(ext[0], ext[1], ext[2]))
+      : (max - min) * A.offMapArriveSpan + min };
+    bot.route = null;
+  }
+  bot._execInfantryMoveTo(action.move, dt);
+  return false;
+}
+
+/**
+ * `BAPConObjectValidPitchAiming` 0x08553060 and `BAPConObjectValidYawAiming`
+ * 0x08553730 on the gun seat: false unless the wrapper's aim is valid, then
+ * `AIObjectControlInfo::validateCameraDirectionPitch` / `Yaw` of the seat's
+ * ControlInfo on the aim's direction. The pitch is taken against the hull's
+ * up axis inside the camera window (`cameraMinDeg` / `cameraMaxDeg` y, the
+ * engine's pitch negative up), as `approachAimValid` takes a tank's (AI-128);
+ * the yaw against the hull's heading inside the gun rig's traverse, as
+ * `fixedAimable` takes a fixed gun's, else the ControlInfo's yaw window
+ * (INFERRED: the vanilla guns' two agree, the Priest's +-25 deg, the
+ * Wespe's +-20). No window, no limit.
+ */
+export function gunSeatPitchValid(bot, aim) {
+  if (!aim?.valid) return false;
+  const c = bot.vehicle?.gunSeat?.controlInfo;
+  const lo = c?.cameraMinDeg?.[1], hi = c?.cameraMaxDeg?.[1];
+  if (!Number.isFinite(lo) || !Number.isFinite(hi) || !(hi > lo)) return true;
+  const u = hullUp(bot);
+  const s = Math.max(-1, Math.min(1, aim.dir[0] * u[0] + aim.dir[1] * u[1] + aim.dir[2] * u[2]));
+  const up = Math.asin(s) * 180 / Math.PI;
+  return up >= -hi && up <= -lo;
+}
+
+export function gunSeatYawValid(bot, aim) {
+  if (!aim?.valid) return false;
+  const gun = bot.vehicle?.gunSeat;
+  let limits = gun?.yawLimits ?? null;
+  if (!limits) {
+    const lo = gun?.controlInfo?.cameraMinDeg?.[0], hi = gun?.controlInfo?.cameraMaxDeg?.[0];
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi > lo) limits = [lo * Math.PI / 180, hi * Math.PI / 180];
+  }
+  if (!limits) return true;
+  const want = wrapAngle(Math.atan2(aim.dir[0], aim.dir[2]) - bot.yaw);
+  return want >= limits[0] && want <= limits[1];
+}
+
+/**
+ * The back-off point (`TraceUtils::tracePointOnCircle` 0x086584a0, swept by
+ * `createPlan`): `R` from the target along its bearing to the hull turned by
+ * 0, +15, -15, +30, -30 .. 90 deg, the first whose map line from the hull is
+ * clear (`AIPathfinding::trace` vt+0x4c; INFERRED: a clear trace hands back
+ * the circle's point, which already lies farther than `R - 1`, so the sweep
+ * stops there); the hull's own position when none is.
+ */
+export function backOffPoint(bot, target, R) {
+  const A = ARTILLERY_DRIVER;
+  const [x, y, z] = bot.position;
+  let dx = x - target[0], dz = z - target[2];
+  const len = Math.hypot(dx, dz);
+  if (len > 1e-3) { dx /= len; dz /= len; } else { dx = 1; dz = 0; }
+  const nav = bot._nav?.();
+  for (let a = 0, i = 0; Math.abs(a) <= A.circleSweep + 1e-6; i++) {
+    const c = Math.cos(a), s = Math.sin(a);
+    const px = target[0] + (dx * c - dz * s) * R, pz = target[2] + (dx * s + dz * c) * R;
+    if (!nav || traceClear(nav, x, z, px, pz, bot.obstacles)) return [px, y, pz];
+    a = -a;
+    if (a >= 0) a += A.circleStep;
+  }
+  return [x, y, z];
+}
+
+/** The fire plan's end conditions: target dead, timeout, shots spent. */
+export function firePlanDone(bot, plan, now) {
+  if (plan.some(a => a.type === PLAN_ACTION.FireApproach && a.ended)) return true;
+  const driver = plan.find(a => a.type === PLAN_ACTION.ArtilleryDriver);
+  if (driver) {
+    // The hold's `BAPFlowCWhile` runs while the target has health and the
+    // gun seat is held (`BAPConObjectHealth(target, 0)` 0x08550bd0,
+    // `BAPConObjectOccupied(gun seat)` 0x08551e50); the plan has no
+    // timeout, no shot count and no magazine.
+    if (driver.ended) return true;
+    if (bot.world?.armorOf?.(plan.targetId)?.destroyed || !bot.world?.players?.get(plan.targetId)) return true;
+    return !bot.vehicle?.gunSeatHeld?.();
+  }
+  const attack = plan.find(a => a.type === PLAN_ACTION.PlaneAttack);
+  if (attack) {
+    // The loop's conditions: the target exists with health, the magazine
+    // is not dry, and the plane is within the battle zone.
+    if (bot.world?.armorOf?.(plan.targetId)?.destroyed) return true;
+    if (!bot.world?.players?.get(plan.targetId)) return true;
+    if (bot.magazineEmpty) return true;
+    return false;
+  }
+  const trigger = plan.find(a => a.type === PLAN_ACTION.Trigger || a.type === PLAN_ACTION.TriggerContinously);
+  if (!trigger) return true;
+  if (now - plan.startedAt > trigger.timeout) return true;
+  if (trigger.shots > 0 && (bot._shotsThisPlan ?? 0) >= trigger.shots) return true;
+  // An empty magazine breaks the loop only where `createFirePlan` 0x085ac240
+  // adds the break (the referee's `magazineEndsPlan`: no `autoReload`, more
+  // than one magazine), and here only a magazine this plan ran dry
+  // (INVENTION: a plan made while the reload runs rides it out aiming;
+  // ended at once, it was rebuilt, its route dropped, every frame of a 4 s
+  // reload). A Bazooka's plan never ends on it: it waits out the reload.
+  if (bot.magazineEmpty && bot.magazineEndsPlan !== false && (bot._shotsThisPlan ?? 0) > 0) return true;
+  if (bot.world?.armorOf?.(plan.targetId)?.destroyed) return true;
+  return false;
+}
+
+/**
+ * `BBPScoutInfantery::createPlan` 0x085c5070: look along the direction,
+ * sense, and the variable pose `BAPASoldierPose(stand, prone, trunc(1 + 9 x
+ * rand), crouch, 0)` (bot-pose.js `scoutPose`). The plan is kept while the
+ * direction holds (cos 0.95), and with it the pose's own random threshold
+ * and its 5 s decision; a new direction draws a new one.
+ */
+export function planScout(bot, now) {
+  const dir = bot._scoutDir;
+  if (!dir) return bot._planIdle();
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.Scout && cur.length && cur.dir) {
+    const dot = cur.dir[0] * dir[0] + cur.dir[1] * dir[1] + cur.dir[2] * dir[2];
+    if (dot > SCOUT.planReuseCos) return cur;
+  }
+  const plan = [
+    { type: PLAN_ACTION.SoldierPose, component: scoutPose(bot.random) },
+    { type: PLAN_ACTION.MouseTurretLookAt, dir, persistent: true },
+    { type: PLAN_ACTION.Sense, dir, deviation: SCOUT.senseDeviation },
+  ];
+  plan.dir = dir;
+  return plan;
+}
+
+/**
+ * `BBPTakeCoverInfantry::createPlan` 0x085c97d0 (read 2026-09-24, ledger
+ * BODY-13). With a cover object: the variable pose `BAPASoldierPose(stand,
+ * prone, 5, crouch, 0)` (bot-pose.js `takeCoverPose`) in a parallel with the
+ * move behind the cover, which ends when the move arrives (the combiner's
+ * any-done mode, `BAPCombinerParallel::execute` 0x0854c810); then, once, the
+ * ladder `If(LineOfFire(danger, stand), stand, If(LineOfFire(danger,
+ * crouch), crouch, prone))`; then the look at the danger. The move's own
+ * pose asks after the statement's in the parallel, so while he walks it is
+ * the move's that reaches the soldier. Without one (0x085cd3c7..): prone,
+ * the move to the lowest ground in a 100 m box on the far side, prone again,
+ * and the look. The plan's first look at the danger is not ported.
+ */
+export function planTakeCover(bot, now) {
+  const r = bot._coverResult;
+  if (!r?.urgency) return bot._planIdle();
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.TakeCover && cur.length && cur.danger && r.dangerPos) {
+    const moved = Math.hypot(cur.danger[0] - r.dangerPos[0], cur.danger[2] - r.dangerPos[2]);
+    if (moved < (r.dangerId ? TAKE_COVER.reuseMoveObject : TAKE_COVER.reuseMoveStatic)) return cur;
+  }
+  let goal = r.goal;
+  let arrive = Math.max(TAKE_COVER.arriveMin, 0.5 * 5.0);
+  let prone = false;
+  if (!goal) {
+    const low = bot.cover.lowestGround({
+      position: bot.position,
+      isWalkable: bot.navGrid ? (x, z) => isWalkable(bot.navGrid, x, z) : null,
+      heightAt: (x, z) => bot.world?.collider?.surfaceHeight?.(x, z) ?? 0,
+    }, r.dangerPos);
+    if (!low) return bot._planIdle();
+    goal = low;
+    arrive = TAKE_COVER.arriveMin;
+    prone = true;
+  }
+  const waypoint = [goal[0], bot.position[1], goal[1]];
+  const plan = prone ? [
+    // The move waits for the prone statement (a serial statement); its own
+    // pose then asks to stand, which the 10 s gate holds back first.
+    { type: PLAN_ACTION.SoldierPose, component: fixedPose('prone', bot.random), serial: true },
+    { type: PLAN_ACTION.InfantryMoveTo, waypoint, arrive, afterPose: true },
+    { type: PLAN_ACTION.SoldierPose, component: fixedPose('prone', bot.random), afterMove: true },
+    { type: PLAN_ACTION.MouseTurretLookAt, target: r.dangerPos, afterMove: true, persistent: true },
+  ] : [
+    { type: PLAN_ACTION.SoldierPose, component: takeCoverPose(bot.random), whileMoving: true },
+    { type: PLAN_ACTION.InfantryMoveTo, waypoint, arrive },
+    { type: PLAN_ACTION.SoldierPose, ladder: true, danger: r.dangerPos, afterMove: true },
+    { type: PLAN_ACTION.MouseTurretLookAt, target: r.dangerPos, afterMove: true, persistent: true },
+  ];
+  plan.danger = r.dangerPos;
+  return plan;
+}
+
+/** The Avoid sidestep: a diagonal away from the body (header). */
+export function planAvoid(bot, now) {
+  if (bot.vehicle?.kind === 'air' && bot.vehicle.drives) {
+    // `BBPAvoidCollision3d::createPlan` 0x08587420 (bot-pilot.js).
+    const cur = bot.currentPlan;
+    if (bot.planBehaviour === BEHAVIOUR.Avoid && cur.length && cur.otherId === bot._airAvoidBest?.id
+        && !cur.every(a => a.done)) return cur;
+    const r = planAirAvoid(bot, now);
+    if (!r) return bot._planIdle();
+    const plan = [{ type: PLAN_ACTION.PlaneAvoid, point: r.point, until: r.until }];
+    plan.otherId = r.otherId;
+    return plan;
+  }
+  const t = bot._avoidThreatDir;
+  if (!t) return bot._planIdle();
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.Avoid && cur.length && now < bot.avoidUntil) return cur;
+  const fx = Math.sin(bot.yaw), fz = Math.cos(bot.yaw);
+  const rx = fz, rz = -fx;
+  const side = (t[0] * rx + t[1] * rz) > 0 ? -1 : 1;
+  const dx = (fx + side * rx) * Math.SQRT1_2, dz = (fz + side * rz) * Math.SQRT1_2;
+  bot.avoidUntil = now + AVOID_TIME;
+  return [{ type: PLAN_ACTION.InfantryMoveToDirection, direction: [dx, dz], distance: AVOID_STEP, until: bot.avoidUntil }];
+}
+
+/**
+ * `BBPMedicAssist::createPlan`: the healing weapon, the walk to `R +
+ * 0.9 * range` when farther, then the look within 5 deg and the trigger
+ * held while the friend is under 95 % and in reach.
+ */
+export function planSpecial(bot, now) {
+  const r = bot._medicResult;
+  if (!r?.targetId || !(r.urgency > 0)) return bot._planIdle();
+  const cur = bot.currentPlan;
+  if (bot.planBehaviour === BEHAVIOUR.Special && cur.length && cur.targetId === r.targetId
+      && !bot._healPlanDone(cur, now)) {
+    bot.weaponIndex = cur.weaponIndex;
+    return cur;
+  }
+  bot.weaponIndex = r.weaponIndex;
+  if (!bot.vehicle) bot.heldWeapon = bot.weapons[r.weaponIndex]?.name ?? null;
+  // No pose statement: `BBPMedicAssist::createPlan` 0x085bf350 builds none,
+  // and the move's own pose decides (bot-pose.js `movePose`).
+  const plan = [
+    { type: PLAN_ACTION.InfantryMoveToObject, targetId: r.targetId, arrive: r.arrive },
+    { type: PLAN_ACTION.MouseTurretAimAt, targetId: r.targetId, afterMove: true },
+    { type: PLAN_ACTION.TriggerContinously, targetId: r.targetId, tolerance: MEDIC.lookTolerance,
+      afterMove: true, timeout: Infinity, shots: 0, heal: true, startedAt: now },
+  ];
+  plan.targetId = r.targetId;
+  plan.weaponIndex = r.weaponIndex;
+  plan.arrive = r.arrive;
+  plan.startedAt = now;
+  return plan;
+}
+
+/** The heal plan's end: the friend gone, healed, out of reach, or the pack dry. */
+export function healPlanDone(bot, plan, now) {
+  const world = bot.world;
+  const p = world?.players?.get(plan.targetId);
+  const armor = world?.armorOf?.(plan.targetId);
+  if (!p || !armor || armor.destroyed) return true;
+  if (armor.hitPoints / armor.maxHitPoints >= MEDIC.healthBelow) return true;
+  const pos = playerPosition(p);
+  if (!pos) return true;
+  const d = Math.hypot(pos[0] - bot.position[0], pos[2] - bot.position[2]);
+  if (d > plan.arrive + 2.0) return true;             // walked out of reach: re-plan
+  const w = bot.weapons[plan.weaponIndex];
+  if (w && w.ammo === 0) return true;
+  return false;
+}
+
+// -----------------------------------------------------------------------
+// Plan interpreter (§4.2)
+// -----------------------------------------------------------------------
+
+/**
+ * `EntryTriggerContinously::execute` 0x08625ff0 for the beach leg's
+ * `BAPATriggerContinously(1, BAPConTrue, BAPConFalse, BAPConFalse)`
+ * (`BBPGotoWaypointBoat::createPlan` 0x085b8c50): while its start condition
+ * (+0x18, true) holds and its end (+0x20, false) does not, it writes 1.0
+ * (`0x3f800000`) into channel 1, `PIPitch`, every tick. The Daihatsu's
+ * `DaihatsuLanding1/2` and the LCVP's `Lcvp_Ramp` bundles are bound to it.
+ */
+export const RAMP_INPUT = 1.0;
+
+/**
+ * The channels a plan holds that the bot's input word does not carry
+ * (bot-aim.js `writeInput` writes the move, the look and the triggers): the
+ * ramp's `PIPitch` on a ship, into the word the world consumes this tick
+ * (`world-vehicle-tick.js`: a ship reads `c_PIPitch` raw, as the engine's
+ * channel is; `pad` marks it the page's own override).
+ */
+export function writeHeldChannels(bot) {
+  const pitch = bot._heldPitch ?? 0;
+  if (!pitch || bot.vehicle?.kind !== 'ship') return;
+  const entry = bot.world?.players?.get?.(bot.playerId)?.pending;
+  if (!entry?.input) return;
+  entry.input = { ...entry.input, pitch, pad: true };
+}
+
+/**
+ * The boat's helm toward a point, one tick: `BoatControl::towardsDirection`
+ * 0x0860df70 -- `actionStatusDecision` on the water map, then
+ * `speedControl` 0x0860cf40 (bot-vehicle-air.js `boatControl`) -- as
+ * `EntryBoatMoveTo::execute` 0x08613d60 runs it for every boat move. bot.js
+ * `_steerToward` sends a driven ship here; bot-route.js `steerToward` keeps
+ * the land hulls and the soldier.
+ *
+ * Two engine facts the helm needs from the bot:
+ *  * The throttle channel persists. `BotMain::updatePlayerAction` 0x08526430
+ *    clears only channels 8, 23, 24 and 28 of the bot's `PlayerInput` before
+ *    handing it on, so `speedControl`'s turn reads last tick's throttle
+ *    (`param_7[3]`, the channel it writes): full ahead or astern is kept at
+ *    or under 3 m/s, which is how a boat turns in place, backing and filling
+ *    between +-3 m/s with the rudder flipping with the motion. The viewer
+ *    rebuilds the bot's word every tick; `bot._heldThrottle` (bot.js, the
+ *    throttle written last tick) stands for the channel.
+ *  * `EntryBoatMoveTo` enables the hull's AI physics when it is off
+ *    (`hasPhysicsEnabled` at 0x08613e78, `enablePhysics` at 0x08614023): the craft's
+ *    `isTouchingLand` is its terrain contact from then on (bot-units.js
+ *    `touchingLand`), until a driver's bail disables it again.
+ */
+export function steerBoat(bot, x, z, speed = 1) {
+  const dx = x - bot.position[0];
+  const dz = z - bot.position[2];
+  if (dx * dx + dz * dz < 1e-8) { bot.moveForward = 0; return; }
+  const m = bot.vehicle;
+  if (m.drive) m.drive.aiPhysics = true;
+  const st = m.drive?.state;
+  const nav = bot._nav();
+  const w = st?.angularVelocity;
+  const r = boatControl({
+    forward: bot._vehicleForward(), velocity: st ? [st.velocity.x, st.velocity.z] : [0, 0],
+    toTarget: [dx, dz], radius: 0,
+    // A declared 0 stays 0 (the carriers: the AI may not move them), and
+    // only a hull whose template declares no speed is unknown. `||` turned
+    // the carriers' 0 into null, whose fallback law steams full ahead: a bot
+    // at a carrier's helm sailed it for its order point, which on Midway is
+    // the map's corner, (0, 0), and both carriers left the combat area (the
+    // owner, 2026-11-21: "both carriers on both sides will literally just
+    // drive out of the map").
+    maxSpeed: m.hullMaxSpeed || m.maxSpeed || (m.aiMaxSpeed === 0 ? 0 : null),
+    prevSpeed: bot._boatPrevSpeed ?? 0,
+    // A THREE yaw rate about +y turns the heading toward a negative angle.
+    yawRate: w ? -w.y : 0,
+    level: nav ? freeLevel(nav, bot.position[0], bot.position[2]) : Infinity,
+    prevThrottle: bot._heldThrottle ?? 0,
+    decision: nav ? hullDecision(bot, dx, dz, BOAT.baseLevel) : null,
+  });
+  bot._boatPrevSpeed = r.speed ?? 0;
+  bot.moveForward = r.throttle * (speed > 0 ? 1 : 0);
+  bot.moveStrafe = r.steer;
+  bot._dbgSteerAngle = r.angle;
+}
+
+/** Run every action in the plan for this tick. */
+export function runPlan(bot, dt, now) {
+  let allComplete = true;
+  let moved = false;
+  bot._heldPitch = 0;
+  for (const action of bot.currentPlan) {
+    if (action.afterMove && bot.currentPlan.some(a => (a.type === PLAN_ACTION.InfantryMoveTo
+          || a.type === PLAN_ACTION.InfantryMoveToObject) && !a.done)) {
+      allComplete = false;
+      continue;
+    }
+    // A serial pose statement ahead of a move: the move waits for the pose.
+    if (action.afterPose && bot.currentPlan.some(a => a.type === PLAN_ACTION.SoldierPose && a.serial && !a.reached)) {
+      allComplete = false;
+      continue;
+    }
+    const complete = bot._executeAction(action, dt, now);
+    if (complete) action.done = true;
+    if (!complete && !action.persistent) allComplete = false;
+    if (action.type === PLAN_ACTION.InfantryMoveTo || action.type === PLAN_ACTION.InfantryMoveToObject
+        || action.type === PLAN_ACTION.FireApproach) moved = true;
+  }
+  if (allComplete && !bot.currentPlan.some(a => a.persistent)) bot.currentPlan = [];
+  if (!moved) bot._lastThrottle = 0;
+}
+
+export function executeAction(bot, action, dt, now) {
+  switch (action.type) {
+    case PLAN_ACTION.InfantryMoveTo:
+    case PLAN_ACTION.MoveToMediumSoldier:
+      return bot._execInfantryMoveTo(action, dt);
+    case PLAN_ACTION.InfantryMoveToObject:
+    case PLAN_ACTION.MoveToObjectMediumSoldier:
+      return bot._execInfantryMoveToObject(action, dt);
+    case PLAN_ACTION.InfantryMoveToDirection:
+      return bot._execInfantryMoveToDirection(action, dt, now);
+    case PLAN_ACTION.FireApproach:
+      return execFireApproach(bot, action, dt);
+    case PLAN_ACTION.ArtilleryDriver:
+      return execArtilleryDriver(bot, action, dt);
+    case PLAN_ACTION.BoatMoveToDirect:
+      // The boat's own helm (`BoatControl::towardsDirection` with its box
+      // state machine, as `_steerToward` runs it on a route leg) straight at
+      // the point, with the move's own state; the while loop never
+      // completes, so the plan ends only when the order does. In parallel,
+      // `BAPATriggerContinously(PIPitch)`: the ramp held down.
+      bot._asd = action._asd ?? (action._asd = { state: 0 });
+      bot._steerToward(action.waypoint[0], action.waypoint[2], 1);
+      bot._dbgSteer = [action.waypoint[0], action.waypoint[2]];
+      if (action.ramp) bot._heldPitch = RAMP_INPUT;
+      return false;
+    case PLAN_ACTION.MouseTurretAimAt:
+      return bot._execMouseTurretAimAt(action);
+    case PLAN_ACTION.MouseTurretLookAt:
+      return bot._execMouseTurretLookAt(action);
+    case PLAN_ACTION.Trigger:
+    case PLAN_ACTION.TriggerContinously:
+      return bot._execTrigger(action, now);
+    case PLAN_ACTION.InfantryResetControls:
+      return bot._execInfantryResetControls();
+    case PLAN_ACTION.EnterVehicle:
+      return bot._execEnterVehicle(action);
+    case PLAN_ACTION.ExitVehicle:
+      return bot._execExitVehicle();
+    case PLAN_ACTION.SwitchSeat:
+      return bot._execSwitchSeat(action);
+    case PLAN_ACTION.PlaneAttack:
+      return bot._execPlaneAttack(action, now);
+    case PLAN_ACTION.PlaneAvoid:
+      return execPlaneAvoid(bot, action, now);
+    case PLAN_ACTION.Sense:
+      return bot._execSense(action);
+    case PLAN_ACTION.SoldierPose:
+      return bot._execSoldierPose(action);
+    case PLAN_ACTION.InfoWrapper:
+    default:
+      return true;
+  }
+}
+
+/** `InfanteryMoveToObject`: the target's live position is the goal. */
+export function execInfantryMoveToObject(bot, action, dt) {
+  const p = bot.world?.players?.get(action.targetId);
+  const pos = playerPosition(p) ?? action.targetPos;
+  if (!pos) return true;
+  action.waypoint = [pos[0], pos[1], pos[2]];
+  return bot._execInfantryMoveTo(action, dt);
+}
+
+/** `InfanteryMoveToDirection`: walk a direction for a while, with the
+ *  move's own pose (`BAPAMoveToDirection`'s component, bot-pose.js
+ *  `directionPose`), asked on every tick it steers
+ *  (`EntryInfanteryMoveToDirection::execute` 0x08616780). */
+export function execInfantryMoveToDirection(bot, action, dt, now) {
+  if (now >= action.until) return true;
+  const [dx, dz] = action.direction;
+  bot._steerToward(bot.position[0] + dx * action.distance, bot.position[2] + dz * action.distance, 1);
+  bot._lastThrottle = bot.moveForward;
+  if (!bot.vehicle) {
+    action._pose ??= directionPose(bot.random);
+    bot._requestPose(bot._poseOf(action._pose, now, 'control'));
+  }
+  return false;
+}
+
+/** `MouseTurretAimAt` (`EntryMouseTurretAimAt`): aim at the target's live
+ *  position, the engine's 4-count rate. A mounted gunner leads it and turns
+ *  through the seat's ControlInfo (bot-aim.js `turretAimAt`). */
+/** Local mod: a cannon on the tactical doctrines waits for a tighter aim than
+ *  the engine's (a quarter of the target's three sizes: 2.9 m on a Tiger). */
+const CANNON_PRECISION = 0.45;
+function tankPrecision(bot, weapon, precision) {
+  return bot._tacticalDoctrine && !weapon?.burst ? Math.max(0.4, precision * CANNON_PRECISION) : precision;
+}
+
+/** Local mod (INVENTION): a bot's lead on an aircraft. The turret aim led
+ *  the plane's true velocity every tick, so an AA gun or a tank's machine
+ *  gun tracked a Spitfire at full speed like a laser (the owner). Here the
+ *  velocity he leads with is his estimate, following the true one with a
+ *  `lag` s time constant (a turn or a dive is led late), and the point he
+ *  aims at wanders round the aircraft by `spread` s of its speed, slowly
+ *  (`wander` rad/s, a phase his own). Returns `[aimPoint, velocity]`. */
+export const AIR_AIM = { lag: 0.6, spread: 0.065, wander: [0.7, 1.1] };
+function airAim(bot, targetId, at, vel) {
+  const now = bot._now ?? 0;
+  let e = bot._airAim;
+  if (!e || e.id !== targetId) {
+    e = bot._airAim = { id: targetId, vel: [...vel], t: now,
+                        ph: [Math.random() * 6.3, Math.random() * 6.3, Math.random() * 6.3],
+                        w: AIR_AIM.wander[0] + Math.random() * (AIR_AIM.wander[1] - AIR_AIM.wander[0]) };
+  }
+  const dt = Math.max(0, now - e.t);
+  e.t = now;
+  const k = 1 - Math.exp(-dt / AIR_AIM.lag);
+  for (let i = 0; i < 3; i++) e.vel[i] += (vel[i] - e.vel[i]) * k;
+  const speed = Math.hypot(vel[0], vel[1], vel[2]);
+  const r = speed * AIR_AIM.spread;
+  const off = [Math.sin(now * e.w + e.ph[0]) * r, Math.sin(now * e.w * 0.8 + e.ph[1]) * r * 0.6, Math.sin(now * e.w * 1.2 + e.ph[2]) * r];
+  return [[at[0] + off[0], at[1] + off[1], at[2] + off[2]], e.vel];
+}
+
+/** Local mod (the tactical doctrines): how far over a man's feet to aim,
+ *  by his stance (`AIM_UP`); the engine's 1 m for everything else, and for
+ *  every bot of the engine's own doctrine. A man lying down was shot at
+ *  1 m over his feet, over his back: bots ran back and forth in front of a
+ *  prone player emptying their guns and never hit him (the owner). */
+export const AIM_UP = { stand: 1.0, crouch: 0.7, prone: 0.25 };
+function aimUp(bot, p) {
+  if (!bot._tacticalDoctrine || !p?.soldier || p.vehicle) return 1.0;
+  const st = p.soldier.stance;
+  return st === 'prone' ? AIM_UP.prone : st === 'crouch' ? AIM_UP.crouch : AIM_UP.stand;
+}
+
+export function execMouseTurretAimAt(bot, action) {
+  const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
+  const pos = playerPosition(p) ?? action.targetPos;
+  if (!pos) return true;
+  if (bot.vehicle && bot.vehicle.kind !== 'air') {
+    const tv = p?.vehicle?.state?.velocity ?? p?.soldier?.body?.body?.velocity;
+    let vel = tv ? [tv.x ?? tv[0] ?? 0, tv.y ?? tv[1] ?? 0, tv.z ?? tv[2] ?? 0] : [0, 0, 0];
+    let at = [pos[0], pos[1] + aimUp(bot, p), pos[2]];
+    // Local mod: a gunner on an aircraft leads it as a man would (`airAim`).
+    if (bot._tacticalDoctrine && p?.vehicle?.constructor?.name === 'Aircraft') [at, vel] = airAim(bot, action.targetId, at, vel);
+    const aim = turretAimAt(bot, at, vel);
+    if (aim) { aim.targetId = action.targetId ?? null; return true; }
+  }
+  const aim = faceTarget(bot._aimOrigin(), [pos[0], pos[1] + aimUp(bot, p), pos[2]]);
+  bot._aimLook(aim.yaw, aim.pitch, action.maxCounts ?? AIM_COUNTS_MAX);
+  return true;
+}
+
+/** `MouseTurretLookAt` (`BAPALookInDir` / `LookAtObject`): a direction or a point. */
+export function execMouseTurretLookAt(bot, action) {
+  if (action.ahead && bot.firingTarget && bot.senses?.memory?.get(bot.firingTarget)?.seen) {
+    // INVENTION (2026-09-24, features/bot-stalemates): a tank that holds a
+    // firing target it sees keeps its gun on it while MoveTo drives, where
+    // the engine's `BAPALookAhead` turns it down the hull. The urge curve
+    // hands a firing tank to MoveTo for a tick every few seconds; the look
+    // ahead swung the turret off by a few degrees each time, which a slow
+    // turret (the M10's scale 1 count) never won back, and it never fired.
+    execMouseTurretAimAt(bot, { targetId: bot.firingTarget, targetPos: bot.targetPosition });
+    return true;
+  }
+  if (action.ahead) {
+    const f = bot._unitForward3?.();
+    if (f) bot._aimLook(Math.atan2(f[0], f[2]), Math.atan2(f[1], Math.hypot(f[0], f[2])), AIM_COUNTS_MAX);
+    return true;
+  }
+  if (action.target) {
+    const aim = faceTarget(bot._eye(), [action.target[0], action.target[1] + 1.0, action.target[2]]);
+    bot._aimLook(aim.yaw, aim.pitch, AIM_COUNTS_MAX);
+  } else if (action.dir) {
+    const yaw = Math.atan2(action.dir[0], action.dir[2]);
+    const pitch = Math.atan2(action.dir[1], Math.hypot(action.dir[0], action.dir[2]));
+    bot._aimLook(yaw, pitch, AIM_COUNTS_MAX);
+  } else if (action.yaw !== undefined) {
+    bot._aimLook(action.yaw, action.pitch ?? null, AIM_COUNTS_MAX);
+  }
+  return true;
+}
+
+/**
+ * `EntryTrigger` / `EntryTriggerContinously`: the trigger goes down while
+ * the aim condition holds — the live facing within the plan's tolerance
+ * of the target — and the page fires rounds at the weapon's rate. The
+ * statement ends on the plan's end conditions (`_firePlanDone`).
+ */
+export function execTrigger(bot, action, now) {
+  const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
+  const pos = playerPosition(p) ?? action.targetPos;
+  if (!pos) return true;
+  // Local mod: an attacking man's legs keep to his route while he aims and
+  // shoots (`fireAndMove`).
+  const advancing = fireAndMove(bot, pos);
+  // Local mod: still bringing the gun onto a new target (bot-decision.js
+  // `TACTICAL.reactMin`): the aim goes on, the trigger waits.
+  if (now < (bot._reactUntil ?? -Infinity)) { if (bot.waypoints?.tactical) TRIGGER_STATS.react++; return false; }
+  // A hot gun holds its fire and the plan goes on (`heatHolds`).
+  if (heatHolds(bot, action)) return false;
+  // A mounted gunner's aim condition is `BAPCConPrecision` 0x0854b570: the
+  // lead's miss at the impact time within the plan's precision (bot-aim.js).
+  const aim = bot._turretAim;
+  if (bot.vehicle && bot.vehicle.kind !== 'air' && aim && aim.targetId === (action.targetId ?? null)) {
+    const shape = targetShape(p);
+    const weapon = bot.weapons?.[bot.weaponIndex];
+    const miss = turretMiss(bot, aim);
+    action.precisionState ??= {};
+    // Local mod: a tactical tank driver against a man on foot needs to land
+    // the round near him, not on him: the engine's precision for a soldier
+    // (0.4 m) held 93 % of the tanks' trigger ticks on Berlin, and they sat
+    // looking at the men in the street (the owner).
+    let precision = precisionFor(shape.extents, shape.air);
+    if (bot.waypoints?.tactical && bot.vehicle.kind === 'tank' && !shape.air && !p?.vehicle) {
+      precision = Math.max(precision, weapon?.burst ? TANK_SPLASH.burst : TANK_SPLASH.shell);
+    }
+    const holds = aimerOnlyHolds(bot, aim, weapon)
+      || precisionHolds(miss, tankPrecision(bot, weapon, precision), !!weapon?.burst, action.precisionState);
+    bot._turretMissDbg = miss;
+    // A tank's plan (`createPlanInternal` 0x085a74e0, the tank branch from
+    // 0x085a9b7b) wraps its fire plan in `If(Not(S), LookAtObject, fire plan)`
+    // (`BAPFlowCIf` built at 0x085aa7d3..0x085aa832, the fire plan from
+    // `createFirePlan` at 0x085aaae9): the aim and the trigger run only
+    // while S holds (in range, a valid aim, the memory record of the target
+    // not lost), and `createFirePlan` 0x085ac240 gives the trigger no line
+    // test of its own, only `BAPCConPrecision` (0x085aca1c) and the
+    // magazine. The line of fire is the sensing's (Brief R item 3, ledger
+    // AI-125). Other mounted gunners keep the line test (INVENTION).
+    const approach = bot.currentPlan?.find?.(a => a.type === PLAN_ACTION.FireApproach);
+    if (bot.waypoints?.tactical && bot.vehicle?.kind === 'tank') {
+      const T = TANK_TRIGGER_STATS;
+      T.ticks++;
+      if (!holds) { T.precision++; const k = !Number.isFinite(miss) ? 'inf' : miss < 1 ? '<1' : miss < 2 ? '<2' : miss < 5 ? '<5' : miss < 20 ? '<20' : '>20'; (T.miss ??= {})[k] = (T.miss[k] ?? 0) + 1; T.lastWeapon = weapon?.name; T.burst = !!weapon?.burst; T.aimValid = !!aim?.valid; }
+      else if (approach && !approach.holds) T.approach++;
+      else if (friendInLine(bot, bot._eye(), [pos[0], pos[1] + aimUp(bot, p), pos[2]])) T.friend++;
+      else if (!approach && !bot._lineClear(bot._eye(), [pos[0], pos[1] + aimUp(bot, p), pos[2]])) T.noLine++;
+      else T.fired++;
+    }
+    if (approach) {
+      if (holds && approach.holds && !friendInLine(bot, bot._eye(), [pos[0], pos[1] + aimUp(bot, p), pos[2]])) bot.isFiring = true;
+      return false;
+    }
+    if (holds && bot._lineClear(bot._eye(), [pos[0], pos[1] + aimUp(bot, p), pos[2]])
+        && !friendInLine(bot, bot._eye(), [pos[0], pos[1] + aimUp(bot, p), pos[2]])) bot.isFiring = true;
+    return false;
+  }
+  const s = bot.vehicle?.kind === 'air' ? bot._noseReference() : bot._aimReference();
+  const want = faceTarget(bot._aimOrigin(), [pos[0], pos[1] + aimUp(bot, p), pos[2]]);
+  const dy = wrapAngle(want.yaw - (s?.yaw ?? bot.yaw));
+  const dp = s && s.pitch === null ? 0 : want.pitch - (s?.pitch ?? bot.pitch);
+  const tol = Math.max(action.tolerance ?? LOOK_TOLERANCE, LOOK_TOLERANCE);
+  const aligned = Math.hypot(dy, dp) < tol;
+  const aimAt = [pos[0], pos[1] + aimUp(bot, p), pos[2]];
+  const lineClear = bot._lineClear(bot._eye(), aimAt);
+  if (bot.waypoints?.tactical) {
+    if (!aligned) TRIGGER_STATS.unaligned++;
+    else if (!lineClear) TRIGGER_STATS.noLine++;
+    // Local mod (the commander): a man who cannot see his target for
+    // `BLIND_GIVE_UP` s (his suppressive bursts done) gives it up for the
+    // engine's feedback veto, and the plan ends: bots stood aiming at the
+    // wall a known enemy was behind, three times as often as they fired.
+    if (!lineClear && !bot.vehicle && action.targetId) {
+      action._blindSince ??= now;
+      if (now - action._blindSince > BLIND_GIVE_UP) {
+        // Behind cover within a throw: the grenade goes next (the plan ends
+        // and the next one takes it); otherwise he gives the man up.
+        if (grenadeReach(bot, pos)) {
+          bot._forceGrenade = true;
+          bot._grenadeAt = -Infinity;
+        } else {
+          // Out of the choice for `BLIND_VETO` s, not the engine's 20 (which
+          // lifts only for a man moving: two men standing side by side once
+          // out of sight of each other never shot each other again).
+          bot.vetoedTargets?.set(action.targetId, now - FIRE.feedbackVeto + BLIND_VETO);
+          TRIGGER_STATS.gaveUp++;
+        }
+        return true;
+      }
+    } else action._blindSince = null;
+  }
+  // Local mod: a grenade (an indirect weapon in a man's hand) goes over what
+  // is between: lined up on its arc, it is thrown with no straight line to
+  // the target (that line is what the cover breaks), if no friend is near
+  // where it lands. Before, a tactical bot threw only at a man in the open.
+  const lob = bot.waypoints?.tactical && !bot.vehicle && !!bot.weapons?.[bot.weaponIndex]?.indirect;
+  if (aligned && lob && !lineClear) {
+    if (!friendInLine(bot, bot._eye(), aimAt)) { bot.isFiring = true; TRIGGER_STATS.lobbed++; }
+    return false;
+  }
+  if (aligned && lineClear) {
+    if (lob) TRIGGER_STATS.lobbed++;
+    if (!friendInLine(bot, bot._eye(), aimAt)) {
+      bot.isFiring = true;
+      if (bot.waypoints?.tactical) { TRIGGER_STATS.fired++; if (!advancing) combatStrafe(bot, pos, now); }
+    }
+    else if (bot.waypoints?.tactical) TRIGGER_STATS.friend++;
+  } else if (aligned && suppressing(bot, action, now) && !friendInLine(bot, bot._eye(), aimAt)) {
+    bot.isFiring = true;
+  }
+  return false;
+}
+
+/** Local mod (every tactical doctrine, INVENTION): fire and movement. A man
+ *  on an order that moves him (a follow, or any order of an assault) keeps
+ *  walking to his next route point while he shoots at a target past
+ *  `ADVANCE.near` m: the gun on the target, the legs toward the route. The
+ *  engine's Fire behaviour stands a soldier still for as long as he has a
+ *  target, so an attack met a single defender and stopped where it was,
+ *  crowds of men in a street shooting and no one going forward (the owner,
+ *  on Berlin, 19 tickets left). Not on a hold, not prone, not in a vehicle,
+ *  and not toward a target nearer than `near` (there he fights it).
+ *  `walk` is the gait while firing past `walkFar` m (aimed fire), else the
+ *  run. The strafe input moves a soldier along (-cos yaw, sin yaw), forward
+ *  along (sin yaw, cos yaw) (measured, walking-body.js). True when it moved
+ *  him. */
+export const ADVANCE = { near: 15, walkFar: 60 };
+function fireAndMove(bot, targetPos) {
+  // The soldier brain (soldier-brain.js) moves its men's legs itself.
+  if (bot._brain?.owns) return false;
+  const o = bot.waypoints;
+  if (!o?.tactical || bot.vehicle || bot.stance === 'prone') return false;
+  if (!(o.kind === 'WPFollow' || o.assault)) return false;
+  const [bx, , bz] = bot.position;
+  if (Math.hypot(targetPos[0] - bx, targetPos[2] - bz) < ADVANCE.near) return false;
+  // His route to the order's point, followed as the move would (refined,
+  // passed points dropped, the farthest point his body gets to).
+  const raw = o.point ?? bot.waypoint;
+  if (!raw) return false;
+  const target = raw.length === 2 ? [raw[0], bot.position[1], raw[1]] : raw;
+  if (Math.hypot(target[0] - bx, target[2] - bz) < 4) return false;
+  let point = null;
+  if (bot._ensureRoute?.(target)) {
+    bot._extendRoute();
+    bot._popPassed();
+    point = bot._lookAhead();
+  }
+  const goal = point ? [point[0], point[1]] : [target[0], target[2]];
+  let dx = goal[0] - bx, dz = goal[1] - bz;
+  const d = Math.hypot(dx, dz);
+  if (d < 1.5) return false;
+  dx /= d; dz /= d;
+  const sy = Math.sin(bot.yaw), cy = Math.cos(bot.yaw);
+  let f = dx * sy + dz * cy, st = -dx * cy + dz * sy;
+  const m = Math.max(Math.abs(f), Math.abs(st));
+  f /= m; st /= m;
+  bot.moveForward = f;
+  bot.moveStrafe = st;
+  bot.walkInput = Math.hypot(targetPos[0] - bx, targetPos[2] - bz) > ADVANCE.walkFar;
+  return true;
+}
+
+/** Local mod (the commander): a man on his feet shooting at someone past
+ *  `STRAFE.near` m does not stand still in the open: he sidesteps one way,
+ *  then the other, every `STRAFE.min`..`STRAFE.max` s. */
+export const STRAFE = { near: 8, min: 1.2, max: 2.0 };
+function combatStrafe(bot, pos, now) {
+  if (bot.vehicle || bot.stance === 'prone') return;
+  if (Math.hypot(pos[0] - bot.position[0], pos[2] - bot.position[2]) < STRAFE.near) return;
+  if (!(now < (bot._strafeUntil ?? -Infinity))) {
+    bot._strafeSign = (bot._strafeSign ?? (Math.random() < 0.5 ? 1 : -1)) * -1;
+    bot._strafeUntil = now + STRAFE.min + Math.random() * (STRAFE.max - STRAFE.min);
+  }
+  bot.moveStrafe = bot._strafeSign;
+}
+
+/** Local mod (the fireteam play): a man on a tactical order holds his fire
+ *  while one of his own side stands within `FRIEND_CLEARANCE` m of his line
+ *  of fire short of the target. The engine's bots check nothing of the
+ *  kind, and every round meets whoever is in its way (ledger FF-1): in a
+ *  street full of a team's own men they shot each other in the back. */
+/** Local mod: what stopped a tactical bot's trigger, for measuring. */
+/** A tactical tank's precision on a man on foot: within this of him is a hit
+ *  (a shell's blast, a burst's spread), metres. */
+export const TANK_SPLASH = { shell: 4.0, burst: 2.5 };
+export const TANK_TRIGGER_STATS = { ticks: 0, precision: 0, approach: 0, friend: 0, noLine: 0, fired: 0 };
+export const TRIGGER_STATS = { lobbed: 0, fired: 0, friend: 0, react: 0, unaligned: 0, noLine: 0, gaveUp: 0, grenades: 0 };
+/** Local mod: seconds a tactical man keeps a target he cannot see. */
+export const BLIND_GIVE_UP = 2.5;
+/** ...and leaves him out of the choice this long. */
+export const BLIND_VETO = 4;
+export const FRIEND_CLEARANCE = 1.2;
+function friendInLine(bot, from, to) {
+  if (!bot.waypoints?.tactical) return false;
+  const players = bot.world?.players;
+  if (!players) return false;
+  const dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
+  const L2 = dx * dx + dy * dy + dz * dz;
+  if (!(L2 > 0)) return false;
+  // A rocket or a shell strays further off the line than a bullet, and
+  // bursts on what it meets: a wider berth on the line and none at his side.
+  const blast = explosive(bot.weapons?.[bot.weaponIndex], bot);
+  if (blast && friendNear(bot, from, FRIEND_BESIDE)) return true;
+  const held = bot.weapons?.[bot.weaponIndex];
+  const clearance = blast ? FRIEND_CLEARANCE_BLAST : held?.burst ? FRIEND_CLEARANCE_BURST : FRIEND_CLEARANCE;
+  // The rounds spread: the berth grows along the line (a cone), so a friend
+  // 2.5 m off it 30 m out is not safe from a DP's burst.
+  const cone = blast ? FRIEND_CONE_BLAST : held?.burst ? FRIEND_CONE_BURST : FRIEND_CONE;
+  const L = Math.sqrt(L2);
+  // On the ground plane: a friend lying under the line (a man prone in front
+  // of the shooter, his middle a metre below where a standing man's is) is
+  // as much in the way as one standing in it.
+  const H2 = dx * dx + dz * dz;
+  if (!(H2 > 0)) return false;
+  const H = Math.sqrt(H2);
+  for (const id of players.keys()) {
+    if (id === bot.playerId) continue;
+    const p = players.get(id);
+    if (!p || p.team !== bot.team) continue;
+    const at = playerPosition(p);
+    if (!at) continue;
+    const px = at[0] - from[0], pz = at[2] - from[2];
+    const t = (px * dx + pz * dz) / H2;
+    if (t <= 0 || t >= 1) continue;
+    const ex = px - t * dx, ez = pz - t * dz;
+    // Right at the muzzle only a man straight in front is in the way (a
+    // buddy lying beside the shooter blocked every shot of a prone group);
+    // the berth widens to the full clearance over the first few metres.
+    const along = t * H;
+    // A target this close is shot past a friend unless he is right in the way.
+    const berth = H < FRIEND_CLOSE ? FRIEND_CLOSE_BERTH : Math.min(clearance, 0.5 + 0.35 * along) + cone * along;
+    if (ex * ex + ez * ez < berth * berth) return true;
+  }
+  // A blast: no friend within `FRIEND_SPLASH` m of where it lands either.
+  if (blast) return friendNear(bot, to, FRIEND_SPLASH);
+  return false;
+}
+
+/** Local mod: the round goes off where it lands (a grenade, a rocket, a
+ *  tank's main gun): the weapon's AI says indirect, or its name, or it
+ *  carries a handful of rounds. */
+export const FRIEND_SPLASH = 8;
+/** An explosive's berth off the line, and round the shooter himself. */
+export const FRIEND_CLEARANCE_BLAST = 3;
+/** An automatic's burst spreads: its berth off the line. */
+export const FRIEND_CLEARANCE_BURST = 2;
+/** The spread's growth along the line, metres a metre (~2, 3.5, 4.5 degrees). */
+/** Within `FRIEND_CLOSE` m of the target, only `FRIEND_CLOSE_BERTH` m off the line blocks. */
+export const FRIEND_CLOSE = 10, FRIEND_CLOSE_BERTH = 0.6;
+export const FRIEND_CONE = 0.035, FRIEND_CONE_BURST = 0.06, FRIEND_CONE_BLAST = 0.08;
+export const FRIEND_BESIDE = 2;
+function explosive(w, bot) {
+  if (!w || w.healing) return false;
+  if (w.indirect) return true;
+  if (/MainGun|shreck|Bazooka|Grenade|Satchel|Molotov|Mortar|PIAT|Gewehr_?Granate/i.test(w.name ?? '')) return true;
+  return !bot.vehicle && w.rounds != null && w.rounds > 0 && w.rounds < 10 && (w.maxRange ?? 0) > 5;
+}
+
+/** One of the bot's own side within `r` m of `at` (not himself). */
+function friendNear(bot, at, r) {
+  const players = bot.world?.players;
+  if (!players) return false;
+  const r2 = r * r;
+  for (const id of players.keys()) {
+    if (id === bot.playerId) continue;
+    const p = players.get(id);
+    if (!p || p.team !== bot.team) continue;
+    const q = playerPosition(p);
+    if (!q) continue;
+    if ((q[0] - at[0]) ** 2 + (q[1] - at[1]) ** 2 + (q[2] - at[2]) ** 2 < r2) return true;
+  }
+  return false;
+}
+
+/** Local mod (the fireteam play, INVENTION): a soldier on a tactical order
+ *  with a grenade throws it at infantry `GRENADE.min`..`GRENADE.max` m off
+ *  (the throw's own reach), most of all at one he cannot see (behind
+ *  cover), once every `GRENADE.every` s, never with a friend near the
+ *  landing. The engine's weapon choice took the grenade for armour; the
+ *  owner wanted them used on men too. Returns the weapon's index, or -1. */
+export const GRENADE = { min: 6, max: 25, every: 6, unseenChance: 0.8, seenChance: 0.6 };
+/** A grenade in hand and the point within its throw, no friend near it. */
+function grenadeReach(bot, at) {
+  if (!bot.waypoints?.tactical || bot.vehicle || !at) return false;
+  if (!(bot.weapons ?? []).some(w => w?.indirect && /Grenade/i.test(w.name ?? '') && (w.rounds ?? 1) > 0)) return false;
+  const d = distance3(bot.position, at);
+  return d >= GRENADE.min && d <= GRENADE.max + 3 && !friendNear(bot, at, FRIEND_SPLASH);
+}
+
+export function tacticalGrenade(bot, now) {
+  if (!bot.waypoints?.tactical || bot.vehicle || !bot.targetPosition) return -1;
+  if (now < (bot._grenadeAt ?? -Infinity)) return -1;
+  const type = bot._unitInfo?.(bot.firingTarget)?.type ?? 'Infantry';
+  if (type !== 'Infantry') return -1;
+  const i = (bot.weapons ?? []).findIndex(w => w?.indirect && /Grenade/i.test(w.name ?? '') && (w.rounds ?? 1) > 0);
+  if (i < 0) return -1;
+  const d = distance3(bot.position, bot.targetPosition);
+  if (d < GRENADE.min || d > GRENADE.max) return -1;
+  if (friendNear(bot, bot.targetPosition, FRIEND_SPLASH)) return -1;
+  bot._grenadeAt = now + GRENADE.every;
+  const forced = bot._forceGrenade;
+  bot._forceGrenade = false;
+  const chance = bot.targetVisible ? GRENADE.seenChance : GRENADE.unseenChance;
+  if (!forced && Math.random() >= chance) return -1;
+  TRIGGER_STATS.grenades++;
+  return i;
+}
+
+/** Local mod (the fireteam play, INVENTION): suppressive fire. A soldier on a
+ *  tactical order whose target has just gone behind something keeps putting
+ *  short bursts where it was, for `SUPPRESS.seconds` after he last saw it,
+ *  with a gun that has the rounds for it (not a rocket, a mortar or a medic
+ *  pack). The rounds fly as any other and stop in the cover. */
+export const SUPPRESS = { seconds: 4.0, minAmmo: 20, burstOn: 0.6, burstCycle: 1.5 };
+function suppressing(bot, action, now) {
+  if (!bot.waypoints?.tactical || bot.vehicle || !action.targetId) return false;
+  const w = bot.weapons?.[bot.weaponIndex];
+  // A magazine's worth (`rounds`; `ammo` is -1, unlimited, on a bot).
+  if (!w || w.indirect || w.healing || !((w.rounds ?? 0) >= SUPPRESS.minAmmo)) return false;
+  const m = bot.senses?.memory?.get?.(action.targetId);
+  if (!m || m.seen || !(now - m.lastSeen <= (bot._suppressFor ?? SUPPRESS.seconds))) return false;
+  if (w.maxRange && Math.hypot(m.pos[0] - bot.position[0], m.pos[2] - bot.position[2]) > w.maxRange) return false;
+  return (now % SUPPRESS.burstCycle) < SUPPRESS.burstOn;
+}
+
+/**
+ * The heat of the weapon the bot holds, or null for one with no heat: a
+ * seat's gun group's `FireState` (the world's, the one that gates the
+ * trigger), or the hand weapon's own (`bot._heat`, bot-referee.js
+ * `heatOf`). `createFirePlan` adds the heat condition only when the weapon
+ * `hasHeat` (`Weapon` vt+0x74).
+ */
+export function weaponHeatOf(bot) {
+  let state = null;
+  if (bot.vehicle) {
+    const group = weaponGroup(bot);
+    state = group?.node && bot.world?.fireStateFor ? bot.world.fireStateFor(group.node) : null;
+  } else {
+    state = bot._heat?.get(bot.weaponAi?.name ?? bot.kitPrimary ?? null) ?? null;
+  }
+  return state?.hasHeat ? state.heat : null;
+}
+
+/**
+ * True while a hot gun holds its fire. `createFirePlan` 0x085ac240 wraps the
+ * loop's body in `If(Or(empty, Not(BAPConWeaponHeat(0.8, 0.5))), hold, fire)`,
+ * a `BAPFlowCIf` re-read every tick (0x085acf54; the `Or` 0x085ac4ac, the
+ * heat condition 0x085aedc4; ledger AI-144). The hold (0x085ac50e) lets go of
+ * the fire channel (`BAPAResetControls` 0x085ac560, template +0x44) and keeps
+ * looking at the target (`BAPALookAtObject` 0x085ac619, its end condition a
+ * `BAPConFalse`); the plan goes on. So the trigger stops the tick the heat
+ * reaches 0.8 and starts again once it is down to 0.5, inside one plan. The
+ * condition is the plan's own (`action`'s): a new plan's starts unlatched,
+ * and fires while the heat is under 0.8. Under the heat law (GUN-14, GUN-15)
+ * a held MG42 or Browning reaches 0.8 on its 30th round, which is where the
+ * lab's bot bursts stop. The `Or`'s other half, the empty magazine, takes
+ * the same hold with a reload press; `firePlanDone` ends the plan on it
+ * instead (open, AI-144).
+ */
+export function heatHolds(bot, action) {
+  const heat = weaponHeatOf(bot);
+  if (heat === null) return false;
+  action.heatCond ??= { latched: false };
+  return !weaponHeatHolds(action.heatCond, heat);
+}
+
+/** `InfanteryResetControls`: clear every movement/aim input. Not the pose:
+ *  `infanteryResetControls` 0x08627740 never writes the crouch or lie
+ *  channel (bot-pose.js); the pose request and its hold are the bot's. */
+export function execInfantryResetControls(bot) {
+  bot.moveForward = 0;
+  bot.moveStrafe = 0;
+  bot.walkInput = false;
+  bot.isFiring = false;
+  bot.lookX = 0;
+  bot.lookY = 0;
+  bot.waypoint = null;
+  bot.route = null;
+  bot._lastThrottle = 0;
+  return true;
+}
+
+/** `Sense` (`EntrySense`): complete when the look is within the deviation
+ *  of the scout direction; `BAPICScout` marks the tick as scouting. */
+export function execSense(bot, action) {
+  bot._scoutRan = true;
+  const dir = action.dir;
+  if (!dir) return true;
+  const fx = Math.sin(bot.yaw) * Math.cos(bot.pitch), fy = Math.sin(bot.pitch), fz = Math.cos(bot.yaw) * Math.cos(bot.pitch);
+  const dot = fx * dir[0] + fy * dir[1] + fz * dir[2];
+  if (dot >= Math.cos(action.deviation ?? SCOUT.senseDeviation)) {
+    bot.scout.senseComplete();
+    return true;
+  }
+  return false;
+}
+
+/**
+ * `SoldierPose` (`EntrySoldierPose::execute` 0x08622bb0): the statement's
+ * component (bot-pose.js) computes the pose from the attacker strength, the
+ * security (`getSecurity`, IAIEnvironment vt+0x70) and the water under the
+ * bot; the pose is requested (`requestSoldierPose`, vt+0x178) while the
+ * soldier's differs, and the statement is done once it matches. A fixed
+ * pose is the one-pose component (`fixedPose`, the water rule alone moves
+ * it). The TakeCover ladder is decided once, when the bot reaches the cover
+ * (INFERRED: its `If`s are built with a last argument of 0, where the fire
+ * approach's re-evaluated statement passes 1, bot-fire.js): stand when the
+ * line from the standing eye to the danger is clear, else crouch when the
+ * crouching eye's is, else prone (`BAPConLineOfFire::evaluate` 0x0854ec50:
+ * the pose's camera position through the bot's matrix, POSE_EYE, to the
+ * danger's point, 1 m over its feet, the bot's unit ignored).
+ */
+export function execSoldierPose(bot, action, now = bot._now ?? 0) {
+  if (bot.vehicle) return true;
+  // A serial statement is behind the plan once reached; the variable pose
+  // beside a move ends with the move.
+  if (action.serial && action.reached) return true;
+  if (action.whileMoving && !movesPending(bot.currentPlan)) return true;
+  if (!action.component) {
+    const pose = action.ladder ? ladderPose(bot, action.danger)
+      : (action.pose === 'crouch' || action.pose === 'prone') ? action.pose : 'stand';
+    action.component = fixedPose(pose, bot.random);
+  }
+  const pose = bot._poseOf(action.component, now, 'security');
+  action.reached = bot.stance === pose;
+  if (!action.reached) bot._requestPose(pose);
+  action.persistent = true;
+  return true;
+}
+
+/** The TakeCover ladder's pick, from where the bot stands. */
+export function ladderPose(bot, danger) {
+  if (!danger) return 'prone';
+  const to = [danger[0], danger[1] + 1.0, danger[2]];
+  for (const name of ['stand', 'crouch']) {
+    if (bot._lineClear([bot.position[0], bot.position[1] + POSE_EYE[name], bot.position[2]], to)) return name;
+  }
+  return 'prone';
+}
+
+/** Whether a walk of the plan is still under way. */
+export function movesPending(plan) {
+  return !!plan?.some?.(a => (a.type === PLAN_ACTION.InfantryMoveTo || a.type === PLAN_ACTION.InfantryMoveToObject) && !a.done);
+}

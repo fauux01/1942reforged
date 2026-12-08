@@ -1,0 +1,85 @@
+rem *** Create strategic areas ***
+rem *** `create <name> <corner> <position> <radius>`: a corner, then the area's
+rem *** centre (the box is the corner mirrored through it).
+rem *** One area a control point, at the flag, in the engine's x/z (the viewer's
+rem *** z negated). Canada starts at its base in the south; Germany holds the
+rem *** river, the bridge, the town (church, park) and its headquarters.
+
+aiStrategicArea.create CanadianBase 965/617 980/632 30
+aiStrategicArea.create SouthRiver 1213/1039 1233/1059 120
+aiStrategicArea.create PegasusBridge 950/1235 970/1255 120
+aiStrategicArea.create Church 872/1381 892/1401 100
+aiStrategicArea.create Park 1048/1401 1068/1421 100
+aiStrategicArea.create GermanHQ 959/1460 979/1480 100
+
+aiStrategicArea.setActive CanadianBase
+AIStrategicArea.addNeighbour SouthRiver
+AIStrategicArea.addNeighbour PegasusBridge
+aiStrategicArea.addObjectTypeFlag Base
+AIStrategicArea.setOrderPosition Tank 975/650
+AIStrategicArea.setOrderPosition Car 975/650
+AIStrategicArea.setOrderPosition Infantery 980/640
+aiStrategicArea.setSide 2
+aiStrategicArea.vehicleSearchRadius 70.0
+aiStrategicArea.setTakeable 1 0
+
+aiStrategicArea.setActive SouthRiver
+AIStrategicArea.addNeighbour CanadianBase
+AIStrategicArea.addNeighbour PegasusBridge
+AIStrategicArea.addNeighbour Park
+aiStrategicArea.addObjectTypeFlag River
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1235/1045
+AIStrategicArea.setOrderPosition Car 1235/1045
+AIStrategicArea.setOrderPosition Infantery 1233/1059
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive PegasusBridge
+AIStrategicArea.addNeighbour CanadianBase
+AIStrategicArea.addNeighbour SouthRiver
+AIStrategicArea.addNeighbour Church
+AIStrategicArea.addNeighbour Park
+aiStrategicArea.addObjectTypeFlag Bridge
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 978/1240
+AIStrategicArea.setOrderPosition Car 978/1240
+AIStrategicArea.setOrderPosition Infantery 970/1255
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 60.0
+
+aiStrategicArea.setActive Church
+AIStrategicArea.addNeighbour PegasusBridge
+AIStrategicArea.addNeighbour Park
+AIStrategicArea.addNeighbour GermanHQ
+aiStrategicArea.addObjectTypeFlag Town
+aiStrategicArea.addObjectTypeFlag West
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 900/1395
+AIStrategicArea.setOrderPosition Car 900/1395
+AIStrategicArea.setOrderPosition Infantery 892/1401
+aiStrategicArea.setSide 1
+
+aiStrategicArea.setActive Park
+AIStrategicArea.addNeighbour PegasusBridge
+AIStrategicArea.addNeighbour SouthRiver
+AIStrategicArea.addNeighbour Church
+AIStrategicArea.addNeighbour GermanHQ
+aiStrategicArea.addObjectTypeFlag Town
+aiStrategicArea.addObjectTypeFlag East
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1060/1415
+AIStrategicArea.setOrderPosition Car 1060/1415
+AIStrategicArea.setOrderPosition Infantery 1068/1421
+aiStrategicArea.setSide 1
+
+aiStrategicArea.setActive GermanHQ
+AIStrategicArea.addNeighbour Church
+AIStrategicArea.addNeighbour Park
+aiStrategicArea.addObjectTypeFlag HQ
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 985/1505
+AIStrategicArea.setOrderPosition Car 985/1505
+AIStrategicArea.setOrderPosition Infantery 979/1480
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 60.0

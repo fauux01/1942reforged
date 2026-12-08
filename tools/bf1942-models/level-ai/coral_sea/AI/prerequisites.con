@@ -1,0 +1,5 @@
+rem *** Create Prerequisites ***
+rem *** Coral Sea (written for 1942 Reforged) ***
+
+aiStrategy.createPrerequisite alwaysPrereq
+aiStrategy.addCondition alwaysCond 10.0

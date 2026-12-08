@@ -1,0 +1,525 @@
+// The Instant Battle screen, drawn from the game's own layout.
+//
+// `menu-layout.json` (extract_menu_layout.py) is `menu/Background`,
+// `menu/SkirmishMenu` and `menu/SkirmishNavigation` flattened to draw lists
+// in the engine's 800x600 virtual units, each leaf carrying its rect, its
+// plate or fill colour, its font and alignment, its resolved string and the
+// `CullNode` conditions the game evaluates before drawing it. This module
+// evaluates those conditions against a variable table and paints the leaves
+// in file order, which is what the game does.
+//
+// Everything here is pure: no `three`, no globals, no DOM beyond the 2D
+// context it is handed, so `tests/menu_screen_harness.mjs` can run it under
+// node against a stub context.
+
+import { drawTtfText, platesOf, seatLabel } from '../bitmap-text.js';
+
+/** The engine's team numbering, as `menu/SkirmishMenu`'s own TEAM rows set
+ *  `Campaign/Team`: 1 under AXIS, 2 under ALLIED. */
+export const AXIS = 1;
+export const ALLIED = 2;
+
+/** The bot settings: the CUSTOM / EASY / NORMAL / HARD list, OVERALL
+ *  DIFFICULTY, the AI SKILLS, PLAYER DEATH TICKET PENALTY and ENEMY VS.
+ *  FRIENDLY UNITS RATIO sliders, and the PERFORMANCE block (NUMBER OF BOTS,
+ *  CPU-TIME GIVEN TO AI), all under the INSTANT BATTLE tab. They are the
+ *  screen's whole left column, and every one of them configures bots.
+ *
+ *  Switched off, not removed. The site had no bots on 2026-09-20, so the
+ *  column was a panel of controls that changed nothing. This comment used to
+ *  say the bots waited on research that had not been done. It has been done:
+ *  ledger AI-20 records how `Skirmish/SkirmishAiSkill`, `SkirmishBotRatio`
+ *  and `SkirmishNrOfLives` convert, and AI-21 found the retail AI SKILL
+ *  slider inert. Where the two `Options/General/SkirmishPercentageOf*`
+ *  variables go is still open, section 5.4 of
+ *  features/bf1942-ai-research-2026-09-21. The bots exist now and the column
+ *  stays off. `bot-settings.js` draws the two controls the viewer takes, as
+ *  features/instant-battle-bot-settings says.
+ *
+ *  The layout pack still carries every one of these elements; set this to
+ *  `true` and the screen is the game's again. */
+export const SHOW_BOT_SETTINGS = false;
+
+/** The x the bot settings stop at. The flattened layout carries no group
+ *  names, so the column is told apart by where it sits: it is everything on
+ *  the Instant Battle page that starts left of the plate the level list sits
+ *  on - the right-most plate starting at or left of the list box. */
+export function botSettingsEdge(layout) {
+  const box = listBox(layout);
+  if (!box) return null;
+  let edge = null;
+  for (const el of layout.pages.skirmish?.elements || []) {
+    if (el.kind !== 'picture' || el.rect[0] > box.rect[0]) continue;
+    if (edge === null || el.rect[0] > edge) edge = el.rect[0];
+  }
+  return edge;
+}
+
+/** The pages the screen is, in the order they paint. `exit` is the last
+ *  because it is the only one that is not always up: it is `menu/ExitMenu`'s
+ *  END CURRENT GAME button, and there is a game to end only when the screen
+ *  is the Esc menu over a running level.
+ *
+ *  Which pages are up is the viewer's call on every one of these — the
+ *  engine's own `SetPathAction`s choose them and nothing in a page says "I
+ *  am showing" — and for this one the answer is whatever
+ *  `Join/Disconnect/ShowDisconnect` is: 0 is the front end and the page is
+ *  down, 2 is a singleplayer game and it is up. `menuVars` writes the
+ *  variable from the same flag, so the button's own two labels (DISCONNECT
+ *  for a server, END CURRENT GAME for a singleplayer game) pick themselves
+ *  out of the file. See `EXIT_RECTS` in `extract_menu_layout.py`. */
+export const PAGES = ['background', 'skirmish', 'navigation', 'exit'];
+
+/** The pages up for a given state: `exit` only in a game. */
+export function livePages(state) {
+  return state?.disconnect ? PAGES : PAGES.filter(page => page !== 'exit');
+}
+
+/** A page's elements, less the bot settings while they are switched off.
+ *  Painting and hit-testing both walk this, so what is not drawn cannot be
+ *  clicked either. */
+export function pageElements(layout, page, showBotSettings = SHOW_BOT_SETTINGS) {
+  const elements = layout.pages[page]?.elements || [];
+  if (showBotSettings || page !== 'skirmish') return elements;
+  const edge = botSettingsEdge(layout);
+  return edge === null ? elements : elements.filter(el => el.rect[0] >= edge);
+}
+
+/** The rectangle the level rows are drawn in.
+ *
+ *  `BfNewListBoxNode` has no rect of its own - it fills the transform it
+ *  shares with the scroll arrows - and the engine's own row origin was not
+ *  traced. The plate behind it has a recessed well for the rows, which
+ *  `extract_menu_layout.list_rows` reads off the shipped art and carries as
+ *  `listRows`. Without it the first row is drawn over the LEVELS heading.
+ */
+export function rowArea(layout, box) {
+  const [x, y, w, h] = box.rect;
+  // The scroll column - the two arrows and the track between them - is a set
+  // of siblings inside the same transform, so the rows stop at its left edge
+  // rather than running under it.
+  const width = (trackRect(layout)?.[0] ?? x + w) - x;
+  const rows = layout.listRows;
+  if (!rows) return [x, y, width, h];
+  return [x, rows.top, width, rows.bottom - rows.top];
+}
+
+/** Rows shown at once. The game shows whole rows only. */
+export function visibleRows(layout, box) {
+  return Math.max(1, Math.floor(rowArea(layout, box)[3] / box.rowHeight));
+}
+
+/** One condition of a `when`, against the variable table. The operators are
+ *  the ones `extract_spawn_layout.condition` emits. */
+export function condOk(c, vars) {
+  if (c.op === 'and') return c.terms.every(t => condOk(t, vars));
+  if (c.op === 'or') return c.terms.some(t => condOk(t, vars));
+  const v = vars[c.var];
+  const want = (c.value && typeof c.value === 'object') ? vars[c.value.var] : c.value;
+  switch (c.op) {
+    case 'eq': return v === want || Number(v) === Number(want);
+    case 'ne': return !(v === want || Number(v) === Number(want));
+    case 'lt': return Number(v) < Number(want);
+    case 'le': return Number(v) <= Number(want);
+    default: return true;
+  }
+}
+
+export const elementVisible = (el, vars) => (el.when || []).every(c => condOk(c, vars));
+
+/** Virtual-to-stage mapping. The game stretches 800x600 to the display; at
+ *  a narrower aspect than 4:3 a uniform scale is used instead so the panels
+ *  do not turn to slivers — the same rule `map.html` follows for the spawn
+ *  screen. That stage sits at the top of the screen, not centred: on a phone
+ *  held upright a centred menu left a black band above it. */
+export function stageScale(width, height, virtual = [800, 600]) {
+  const [vw, vh] = virtual;
+  // Local mod (the owner, 2026-11-14: "can you not stretch the GUI on the
+  // main menu too? do it like you did in the in game HUD"): one scale on both
+  // axes at every shape, the layout centred across a wide window. It was
+  // stretched sideways past 4:3, as retail stretches 800x600. A plate that
+  // spans the layout's whole width runs on to the window's edges
+  // (`paintElement`, `stageSpan`), so the sides are not black bars.
+  const s = Math.min(width / vw, height / vh);
+  return { sx: s, sy: s, ox: (width - vw * s) / 2, oy: 0 };
+}
+
+/** The window's left and right edges in virtual units, read off the
+ *  canvas's current transform (every screen sets one before it paints). */
+export function stageSpan(ctx) {
+  const t = ctx.getTransform();
+  if (!(t.a > 0)) return null;
+  return [-t.e / t.a, (ctx.canvas.width - t.e) / t.a];
+}
+
+/** A rect that spans the layout's whole width. */
+function spansWidth(rect, layout) {
+  const vw = layout?.virtual?.[0] ?? 800;
+  return rect[0] <= 0 && rect[0] + rect[2] >= vw;
+}
+
+/** Stage pixels back to virtual units, for hit-testing a pointer. */
+export function toVirtual(s, px, py) {
+  return [(px - s.ox) / s.sx, (py - s.oy) / s.sy];
+}
+
+export const inRect = (rect, x, y) =>
+  x >= rect[0] && x < rect[0] + rect[2] && y >= rect[1] && y < rect[1] + rect[3];
+
+/** The game the exit button is offering to leave, as the engine numbers
+ *  them: 1 a server, 2 a singleplayer game. Instant Battle is the second,
+ *  which is the `END CURRENT GAME` label. */
+export const SINGLEPLAYER_GAME = 2;
+
+/** The state the screen's conditions read. The file's own defaults, with
+ *  the player's two choices written over them under the names the layout
+ *  uses: `Campaign/Team` for the TEAM list, and the difficulty variables
+ *  left at their shipped values because this site runs no bots.
+ *
+ *  `state.disconnect` is whether the screen is up over a running level, and
+ *  it goes in under the name the exit page reads to pick its label. */
+export function menuVars(layout, state) {
+  return {
+    ...(layout.variables || {}),
+    'Campaign/Team': state.team,
+    'Join/Disconnect/ShowDisconnect': state.disconnect ? SINGLEPLAYER_GAME : 0,
+  };
+}
+
+/** The row the pointer is over in the list box, or -1. */
+export function rowAt(layout, box, scroll, x, y) {
+  const area = rowArea(layout, box);
+  if (!inRect(area, x, y)) return -1;
+  return scroll + Math.floor((y - area[1]) / box.rowHeight);
+}
+
+/** Keep `scroll` so that `index` is on screen, the way the arrows and the
+ *  keyboard both need. */
+export function scrollTo(layout, box, scroll, index, count) {
+  const rows = visibleRows(layout, box);
+  const max = Math.max(0, count - rows);
+  let next = scroll;
+  if (index < scroll) next = index;
+  else if (index >= scroll + rows) next = index - rows + 1;
+  return Math.min(max, Math.max(0, next));
+}
+
+/** The scroll thumb in the track, as a fraction of it: the share of the
+ *  list on screen, offset by how far down it is. The reference shows a
+ *  thumb about half the track tall, which is 11 rows of 23. */
+export function thumbSpan(layout, box, scroll, count) {
+  const rows = visibleRows(layout, box);
+  if (count <= rows) return null;
+  const size = Math.max(0.08, rows / count);
+  const offset = (scroll / (count - rows)) * (1 - size);
+  return [offset, size];
+}
+
+/** The row tag for a level with no single-player scripts: no bots on it. */
+export const NO_SP_TAG = 'NO BOTS';
+
+/** Local mod (owner, 2026-11-23): levels with no single-player scripts that
+ *  still take bots. They play Conquest with bots on the painted navigation map
+ *  (`nav-grid.js`) and walk to the nearest enemy flag (`bot-decision.js`), as
+ *  the level ships no `AI.con` (features/patch-1-6-content, "Bots on Caen"). */
+export const BOTS_WITHOUT_SP = new Set(['liberation_of_caen',
+  // The owner, 2026-11-23: "Add bots for all maps in the single player mode"
+  // (features/bots-on-every-map).
+  'aberdeen', 'coral_sea', 'invasion_of_the_philippines', 'raid_on_agheila']);
+
+/** A level that starts with no bots: no single-player scripts and not allowed
+ *  bots anyway (`BOTS_WITHOUT_SP`). */
+export const isBotless = level => level?.singlePlayer === false && !BOTS_WITHOUT_SP.has(level?.dir);
+
+export const rgb = c => `rgb(${c.slice(0, 3).map(v => Math.round(v * 255)).join(',')})`;
+
+/** Width of a string in a bitmap face, by the `.dif` metrics: each glyph
+ *  advances the pen by left + width + right. */
+export function measureText(font, text) {
+  let w = 0;
+  for (const ch of text) {
+    const g = font.meta.glyphs[ch.charCodeAt(0)];
+    if (g) w += g[0] + g[1] + g[2];
+  }
+  return w;
+}
+
+/** One line of bitmap text, its top at `y`. The atlas is white with the
+ *  coverage as alpha, so a tinted copy is made per colour — `tint(font,
+ *  rgbTriple)` returns it. */
+export function drawBitmapText(ctx, font, tint, text, x, y, color) {
+  // Trebuchet MS from the TTF (bitmap-text.js), the bitmap otherwise.
+  if (drawTtfText(ctx, font, text, x, y + font.meta.baseline, { rgb: color.slice(0, 3) })) return;
+  const atlas = tint(font, color.slice(0, 3));
+  if (!atlas) return;
+  const base = font.meta.baseline;
+  let pen = x;
+  for (const ch of text) {
+    const g = font.meta.glyphs[ch.charCodeAt(0)];
+    if (!g) continue;
+    const [left, width, right, ascent, x0, y0, x1, y1] = g;
+    // The space glyph's rectangle is an opaque corner texel; it only
+    // advances the pen.
+    if (ch !== ' ' && width > 0 && y1 > y0) {
+      ctx.drawImage(atlas, x0, y0, x1 - x0, y1 - y0,
+                    pen + left, y + base - ascent, x1 - x0, y1 - y0);
+    }
+    pen += left + width + right;
+  }
+}
+
+/**
+ * Paint the whole screen.
+ *
+ * `env` supplies what the module will not reach for itself:
+ *   texture(name)  -> an image, or null
+ *   font(id)       -> {meta, img}, or null
+ *   tint(font,rgb) -> the atlas in that colour
+ *   level          -> the selected level record from menu-levels.json
+ *   levels         -> every level record, in list order
+ *   hover          -> {kind, index} under the pointer, or null
+ */
+export function paintMenu(ctx, layout, state, env, showBotSettings = SHOW_BOT_SETTINGS) {
+  const vars = menuVars(layout, state);
+  for (const page of livePages(state)) {
+    for (const el of pageElements(layout, page, showBotSettings)) {
+      if (!elementVisible(el, vars)) continue;
+      paintElement(ctx, el, layout, state, env);
+    }
+  }
+  paintPreviewFlags(ctx, layout, state, env);
+  paintRows(ctx, layout, state, env);
+  ctx.globalAlpha = 1;
+}
+
+/** One leaf: fill, picture, button or text. Screen-agnostic - every
+ *  `kind` it handles is keyed off the element itself, not which page it
+ *  came from - so `mod-picker.js` reuses it for the Custom Game dialog's
+ *  own leaves rather than re-implementing this switch. */
+export function paintElement(ctx, el, layout, state, env) {
+  const [x, y, w, h] = el.rect;
+  const color = el.color || [1, 1, 1, 1];
+  ctx.globalAlpha = color[3];
+  switch (el.kind) {
+    case 'fill': {
+      ctx.fillStyle = rgb(color);
+      // Local mod: a band across the layout runs to the window's edges.
+      const span = spansWidth(el.rect, layout) ? stageSpan(ctx) : null;
+      if (span) ctx.fillRect(span[0], y, span[1] - span[0], h);
+      else ctx.fillRect(x, y, w, h);
+      break;
+    }
+    case 'picture': {
+      // The preview slot is a VariablePictureNode: the engine swaps the
+      // selected level's own menu thumbnail into it.
+      const name = el.var === 'Skirmish/SkirmishMap' ? null : el.texture;
+      const img = name ? env.texture(name) : env.thumbnail(state.level);
+      if (!img) break;
+      ctx.imageSmoothingEnabled = !(img.width <= 16 && img.height <= 16);
+      // Local mod: a plate across the layout's whole width (the backdrop,
+      // the movie, the bands) fills the window's width as well: scaled the
+      // same on both axes to that width and cut to its own band, so it is
+      // never stretched and the sides are not black.
+      const span = spansWidth(el.rect, layout) ? stageSpan(ctx) : null;
+      if (span && span[1] - span[0] > w + 0.5) {
+        const W = span[1] - span[0];
+        const H = h * (W / w);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(span[0], y, W, h);
+        ctx.clip();
+        ctx.drawImage(img, span[0], y + (h - H) / 2, W, H);
+        ctx.restore();
+      } else {
+        ctx.drawImage(img, x, y, w, h);
+      }
+      break;
+    }
+    case 'button': {
+      // MEME-7: a button plate draws at its texture's own size; the node's
+      // Width/Height is the pointer region, not a scale.
+      const over = env.hover?.kind === 'button' && env.hover.rect === el.rect;
+      const img = env.texture(over ? el.hover : el.texture);
+      if (!img) break;
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(img, x, y, img.width, img.height);
+      break;
+    }
+    case 'text': {
+      const font = env.font(el.font);
+      if (!font) break;
+      // A `var` node's shipped `text` is the file's own placeholder (the
+      // vanilla default the engine substitutes at runtime, e.g. the Custom
+      // Game dialog's URL/INFO fields) - a screen that wants a live value
+      // there supplies `env.text(name)`.
+      const text = (el.var && env.text?.(el.var)) || el.text || '';
+      const width = measureText(font, text);
+      const tx = el.align === 'center' ? x + (w - width) / 2
+        : el.align === 'right' ? x + w - width : x;
+      // Local mod (the owner, 2026-11-13: "Check that all UI buttons in the
+      // game have aligned center text both vertically and horizontally"): a
+      // centred label on a button plate is centred on the plate's art by its
+      // ink (`bitmap-text.js` `seatLabel`), not placed by its own rect.
+      const seat = seatLabel(el, text, font, platesOf(layout), env.texture);
+      ctx.imageSmoothingEnabled = false;
+      drawBitmapText(ctx, font, env.tint, text, seat ? seat[0] : Math.round(tx), seat ? seat[1] : y, color);
+      break;
+    }
+    case 'listbox':
+    case 'hit':
+    default:
+      break;
+  }
+}
+
+/** The two nation flags over the preview. Not in the layout: their
+ *  rectangle is `previewFlags`, which `extract_menu_layout.py` marks
+ *  `fromCapture`. Allied left, Axis right, as the reference shows. */
+function paintPreviewFlags(ctx, layout, state, env) {
+  const slots = layout.previewFlags;
+  const level = state.level;
+  if (!slots || !level) return;
+  ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = true;
+  for (const side of ['allied', 'axis']) {
+    const flag = level[side]?.flag;
+    // Local mod: a merged pack's own nation (skirmish.js `flagImage`).
+    const img = (flag && env.texture(flag)) || env.flagImage?.(level[side]);
+    if (!img) continue;
+    const [x, y, w, h] = slots[side];
+    ctx.drawImage(img, x, y, w, h);
+  }
+}
+
+/** The level titles inside the list box.
+ *
+ *  The rows are the one part of this screen that is not in the file: the
+ *  engine fills `Skirmish/SkirmishLevelsList` at runtime from the level
+ *  archives. They are drawn here in the box's own font at its own row
+ *  height, with the selected row filled in the box's own "Select color".
+ */
+function paintRows(ctx, layout, state, env) {
+  const box = listBox(layout);
+  if (!box) return;
+  const font = env.font(box.font);
+  const [bx, by, width] = rowArea(layout, box);
+  const rows = visibleRows(layout, box);
+  const levels = env.levels;
+  for (let i = 0; i < rows; i++) {
+    const index = state.scroll + i;
+    const level = levels[index];
+    if (!level) break;
+    const y = by + i * box.rowHeight;
+    if (index === state.index) {
+      ctx.globalAlpha = box.select[3];
+      ctx.fillStyle = rgb(box.select);
+      ctx.fillRect(bx, y, width, box.rowHeight);
+    } else if (env.hover?.kind === 'row' && env.hover.index === index) {
+      ctx.globalAlpha = box.select[3] * 0.4;
+      ctx.fillStyle = rgb(box.select);
+      ctx.fillRect(bx, y, width, box.rowHeight);
+    }
+    if (!font) continue;
+    ctx.globalAlpha = 1;
+    ctx.imageSmoothingEnabled = false;
+    // The rows are indented off the box's left edge by the inset the box
+    // carries for its scrollbar.
+    drawBitmapText(ctx, font, env.tint, level.title,
+                   Math.round(bx + box.scrollbarOffset), y + 1, [0.78, 0.78, 0.78]);
+    // A level without `SinglePlayer<Side>.con` is listed too (a viewer
+    // departure, `skirmish.js` buildLevels) and starts in Conquest with no
+    // bots; a dim tag at the row's right edge says so.
+    if (isBotless(level)) {
+      const w = measureText(font, NO_SP_TAG);
+      drawBitmapText(ctx, font, env.tint, NO_SP_TAG,
+                     Math.round(bx + width - w - 4), y + 1, [0.5, 0.5, 0.5]);
+    }
+  }
+  paintThumb(ctx, layout, box, state, levels.length);
+}
+
+/** The scroll track: the black 0.8-alpha quad beside the list box. */
+export function trackRect(layout) {
+  const page = layout.pages.skirmish?.elements || [];
+  const box = listBox(layout);
+  if (!box) return null;
+  const [bx, , bw] = box.rect;
+  for (const el of page) {
+    if (el.kind !== 'fill' || !el.color) continue;
+    const [x, , w, h] = el.rect;
+    if (h > 40 && w < 20 && x > bx && x < bx + bw) return el.rect;
+  }
+  return null;
+}
+
+function paintThumb(ctx, layout, box, state, count) {
+  const track = trackRect(layout);
+  const span = track && thumbSpan(layout, box, state.scroll, count);
+  if (!span) return;
+  const [tx, ty, tw, th] = track;
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(tx, ty + span[0] * th, tw, span[1] * th);
+}
+
+export function listBox(layout) {
+  for (const page of Object.values(layout.pages || {})) {
+    for (const el of page.elements) if (el.kind === 'listbox') return el;
+  }
+  return null;
+}
+
+/** What the pointer is over, in virtual units: a list row, a TEAM row, a
+ *  scroll arrow, the START button or, in a game, the one that ends it.
+ *
+ *  `showBotSettings` has to be the same answer the paint was given: what is
+ *  not drawn must not be clickable, and what *is* drawn must be. The bot
+ *  column is the case that matters — with the flag left at its default the
+ *  sliders paint and then swallow every click, because `pageElements` has
+ *  already filtered them out of the walk below. */
+export function hitTest(layout, state, x, y, count,
+                        showBotSettings = SHOW_BOT_SETTINGS) {
+  const box = listBox(layout);
+  if (box && inRect(rowArea(layout, box), x, y)) {
+    const index = rowAt(layout, box, state.scroll, x, y);
+    if (index >= 0 && index < count) return { kind: 'row', index };
+    return null;
+  }
+  const vars = menuVars(layout, state);
+  for (const page of livePages(state)) {
+    if (page === 'background') continue;
+    for (const el of pageElements(layout, page, showBotSettings)) {
+      // Nothing the conditions hold back is clickable either: the exit
+      // page's own button is in the file whether or not there is a game.
+      if (!elementVisible(el, vars)) continue;
+      if (el.kind === 'hit' && el.sets?.some(s => s.var === 'Campaign/Team')
+          && inRect(el.rect, x, y)) {
+        return { kind: 'team', team: el.sets.find(s => s.var === 'Campaign/Team').value };
+      }
+      // Bot settings sliders: AiSkill (1-4), BotRatio (1-4), NrOfLives (1-4),
+      // PercentageOfBots (50-400), PercentageOfCpu (10-25).
+      if (el.kind === 'hit' && el.sets?.length && inRect(el.rect, x, y)) {
+        const botVar = el.sets.find(s =>
+          s.var === 'Skirmish/SkirmishAiSkill' ||
+          s.var === 'Skirmish/SkirmishBotRatio' ||
+          s.var === 'Skirmish/SkirmishNrOfLives' ||
+          s.var === 'Options/General/SkirmishPercentageOfBots' ||
+          s.var === 'Options/General/SkirmishPercentageOfCpu');
+        if (botVar) return { kind: 'botSlider', sets: el.sets, rect: el.rect };
+      }
+      if (el.kind === 'button' && inRect(el.rect, x, y)) {
+        if (el.calls?.includes('Skirmish/StartSkirmish')) {
+          return { kind: 'button', action: 'start', rect: el.rect };
+        }
+        // `menu/ExitMenu`'s own button, by the locale key of its label.
+        if (el.id === 'MENU_DISCONNECT') {
+          return { kind: 'button', action: 'disconnect', rect: el.rect };
+        }
+        const scroll = el.texture.includes('upp') ? -1
+          : el.texture.includes('ner') ? 1 : 0;
+        if (scroll) return { kind: 'button', action: 'scroll', by: scroll, rect: el.rect };
+      }
+    }
+  }
+  return null;
+}
