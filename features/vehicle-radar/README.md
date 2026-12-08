@@ -93,8 +93,7 @@ every hull but the Pantsyr, where it is the gunner (`Pantsyr_C3PCO`).
 
 ## Battle of Britain's radar towers (2026-11-13)
 
-The owner: "battle of britain have radars, should these work? i don't remember
-the purpose of these radars". Read from the level's own scripts
+The owner: whether Battle of Britain's radars should work, and what they were for. Read from the level's own scripts
 (`bf1942/levels/Battle_of_Britain`):
 
 - **Four towers** (`Clacton_`, `Felixstowe_`, `East_Harwick_`,

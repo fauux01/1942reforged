@@ -1,22 +1,12 @@
 # Destructible buildings (local mod, prototype, parked)
 
-**Parked 2026-11-06.** The owner: "I honestly think we should revert back, not
-to mess with the original buildings as of yet. might come back to it in the
-future". Off by default: the buildings load as they always did, nothing is
+**Parked 2026-11-06.** The owner: revert for now and leave the original buildings alone, perhaps returning to it later. Off by default: the buildings load as they always did, nothing is
 cut, no hole is registered with the collider, and every hook below returns at
 once. `?destruct=1` turns the prototype back on, as it stood when parked. The
 code stays wired so it can be picked up again; what it would take to finish is
 under "Not done" and "Why parked".
 
-The owner: "In the PS2 game Black and the PS3 game Battlefield Bad Company 2
-both had destructible buildings to some extent... is there a way to
-automatically generate some kind of system that break apart these simple 3D
-models into smaller bits when you shoot them, bomb them etc? where shooting
-them with small arms hardly dents them, maybe corners can be shot out with
-rifle and MG42? and a bazooka shell can make a hole, same with grenades and
-tank shell etc... the chunks hidden geometry that will be generated must have
-the same uv map right?... just try on one building model for now, to see if
-it's even possible."
+The owner: a request to look into automatic destruction for the simple building models, as in Black and Bad Company 2: small arms barely mark them, rifles and MG42s chip corners, bazookas, grenades and tank shells make holes; the generated inner geometry keeps the same UV mapping; try it on one building first to see if it is feasible.
 
 It is. One building model, generated at load from its own meshes, no
 authoring: Berlin's `rusruin07_m1`, the tall ruined shell with the window

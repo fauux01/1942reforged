@@ -5,10 +5,7 @@ Beach and Iwo Jima; hands, cocking reach and third-person hold fixed the same
 day (below). Not published. Local mod, not retail: BF1942 has no
 M1 Carbine.
 
-The owner, 2026-12-04: "can you add this into an American class that makes
-sense? Use a switch weapon toggle like the German assault class (MG-42 or
-STG-44 choice)." And: "the M1 garand have that PLING noise when you're out of
-bullets in the mag, the M1 carbine didn't right?" It did not: the ping is the
+The owner, 2026-12-04: add the carbine to a fitting American class, with a weapon switch like the German assault class's MG 42 / StG 44 choice. And: the M1 Garand plays its ping on an empty clip, which the carbine should not. It did not: the ping is the
 Garand's empty en-bloc clip, and the carbine feeds from a detachable box.
 
 ## Who carries it
@@ -67,7 +64,7 @@ box comes out downwards, as the carbine's does):
   the base colour (all in the shared texture store).
 
 The second model, 2026-12-04 (`M1Carbine_sights_fixed_v2.glb`, now the
-source): the owner, "I've updated the weapon slightly, just some verticies".
+source): the owner, a slightly updated model, a few vertices changed.
 Only the body changed. Its sight surfaces are rebuilt as a third primitive
 with its own material ("repaired sight surfaces", reusing the base colour and
 occlusion-roughness-metal images; no new textures), and the main body went
@@ -101,7 +98,7 @@ cd tools/bf1942-models && python3 graft_m1carbine.py && python3 optimise_mesh.py
   box in) in place of the Garand's clip and bolt slam.
 - Kill line: "M1 Carbine" (`DISPLAY_NAMES`).
 - Casings up and to the right, as the carbine ejects (the owner,
-  2026-12-04: "right now they fly to the left, should it be right?"). The
+  2026-12-04: the casings flew left and should probably go right). The
   carbine borrows the StG 44's casing bundle, `e_Shell792mm`, whose emitter
   `Em_Shell792mm` throws along its frame's right after a `startRotation` of
   150 degrees: straight to the gun's left (`effects-core.js`
@@ -145,10 +142,7 @@ mesh); a held trigger fires one round, three pulls fire three; R reloads to
 
 ## The hands, the cocking and the length
 
-The owner, 2026-12-04, on first person: "I think the hand need to be adjusted
-to better hold the gun, can you check if the m1 carbine is the right scale
-length wise? He also cocks the gun with his left hand on top here", and "also
-make sure he's holding the gun correctly in 3rd person view".
+The owner, 2026-12-04, on first person: the hand should grip the gun better, the carbine's length should be checked, and he was working the bolt with his left hand over the top, and the third-person grip should be correct too.
 
 - **Length.** The model runs z -0.5 to 0.4045 in its frame, 904.5 mm; the
   real carbine is 904 mm (35.6 in). Right as it is.
@@ -182,8 +176,7 @@ make sure he's holding the gun correctly in 3rd person view".
 - **Third-person right hand.** The StG 44's right hand closes on its
   pistol grip under the receiver: on the carbine its fist hung 4 to 8 cm
   under the wood and its index finger sat just under the trigger (the owner,
-  2026-12-04: "can you fix the right hand placement where he's gripping the
-  wood correctly and the trigger finger is actually on the trigger?"). The
+  2026-12-04: the right hand should grip the stock properly with the trigger finger on the trigger). The
   gun hangs from that hand (`M1Carbine_grip` under `Bip01 R Hand`), so the
   hand cannot simply be moved onto the gun. Each pose carries a
   `ppshHold: 'rightHand'` node (`RIGHT_GRIP_3P`), and `ppsh-hold.js`

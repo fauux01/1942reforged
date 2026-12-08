@@ -310,7 +310,7 @@ round (nothing the dump reads changed).
 ## The bars and the dial (2026-11-21)
 
 The owner found the `artillery_*` pictures in the game files and asked for
-them ("can you add it to the game if it's not too much work?"); they chose
+them (asking for them to be added if the work was modest); they chose
 the rulers and the dial.
 
 ### What it does

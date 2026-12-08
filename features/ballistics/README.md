@@ -1,9 +1,6 @@
 # Ballistics and rocket smoke (local mod)
 
-The owner: "experiment with bullet velocity, bullet drop, with tracers, and a
-debug tool so I can see all the bullet trajectories with a time out... I also
-want bullet travel times based on their speed, and I want bullet energy to
-slowly go slower and fall faster as irl." And of the Bazooka's trail: "make it
+The owner: a request to experiment with muzzle velocity, bullet drop and tracers, with a debug view that draws every trajectory for a while; travel time from the round's speed, and rounds that lose energy and drop faster over distance, as in reality. And of the Bazooka's trail: "make it
 more realistic now right? like have it more streaky, instead of separate balls
 of smoke?"
 
@@ -79,8 +76,7 @@ back.
 
 ## Headshots in the kill feed
 
-The owner: "make a new icon based on the game assets I've sent here and mark
-headshots... transparent to fit the vibe... an icon like symbol". A kill whose
+The owner: a new headshot icon in the kill feed, drawn from the supplied game assets, transparent and in keeping with the HUD's style. A kill whose
 round went through the head (`soldier-death.js` `isHeadHit` on the killing
 hit's bone; a bot's `opts.hit`, the human's `soldierArmor.lastHit`; never a
 splash) prints its line with `icons/hud/icon_headshot.png` between the weapon
@@ -94,8 +90,7 @@ transparency. 256 px, drawn by `headshot_icon.py` in this folder
 
 ## Aircraft guns at real speed, 5 s (2026-11-11)
 
-The owner, on never landing a hit on a far plane: "realistic round speed I
-guess, they should live 5 seconds". Retail flies every vanilla fighter's
+The owner, on never landing a hit on a far plane: rounds should fly at a realistic speed and live about 5 seconds. Retail flies every vanilla fighter's
 round at 400 m/s for 1.5 s, so a burst ended about 600 m out, closer than
 the view distance now lets a pilot see his target.
 
@@ -119,10 +114,7 @@ Measured on Wake from a Corsair: rounds leave at 858 m/s, are at 460 m/s at
 
 ## Per-weapon rounds (2026-11-23)
 
-The owner: "adjust muzzle velocity for all weapons, don't touch vehicle
-weapons for now ... adjust drop rates and whatnot of a bullet based on the
-muzzle velocity and ... barrel length and caliber ... keep it easy ... these
-must be fixed values for each weapon".
+The owner: set a muzzle velocity for every infantry weapon (vehicle weapons left for later), with drop derived from muzzle velocity, barrel length and calibre; keep it simple, as fixed values per weapon.
 
 `viewer-4x/ballistics.js` `MUZZLE` is now one row a hand weapon, `[pattern,
 muzzle velocity, k]`, both fixed; a shot only reads them, and the flight is
@@ -162,8 +154,7 @@ the same integration as before (drag `dv/dt = -k |v| v`, 9.81 m/s^2).
   `viewer/` tree's copy.
 - **Published** 2026-11-23 to 1942reforged.com (version `bc56791c`); the live
   `ballistics.js` matches the tree.
-- **Audit of every infantry weapon** (2026-11-23, the owner: "is there any
-  weapons you're missing? from infantry"): every kit's weapons in vanilla,
+- **Audit of every infantry weapon** (2026-11-23, the owner: a check for any infantry weapons still missing): every kit's weapons in vanilla,
   Road to Rome and Secret Weapons (`kits.json`, `loadouts.json`) and the
   added M91, M91Iron, TT33, NVAShovel and mines run through `ballisticLaw`.
   All 34 guns (every spelling) have their own row. Two non-guns fell to the

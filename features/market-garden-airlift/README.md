@@ -5,15 +5,7 @@ owner's test (section 5), and published to 1942reforged.com the same day
 (section 6). Nothing is committed to git.
 
 The owner, after the game's intro shot of the sky over the Arnhem bridge full
-of parachutes: "Can we make a system where there's multiple planes contantly
-flying over parts of hte map and when you spawn you are selected to one of
-these planes ... you can't choose when you press 9, the parachute
-automatically deploys ... if you don't press e to jump in time it will throw
-you out automatically when getting close to the border of the map ... they
-can't drop over enemy territory ... Enemy planes and flak can still shoot
-these down ... the planes should go from south to north. There should always
-be around at least 10 c-47 over the map, you get assigned a random plane when
-you choose air spawn, so you don't see the spawn point moving across the map".
+of parachutes: a system of C-47s constantly crossing parts of the map from south to north, at least about ten at a time; choosing the air spawn puts you in a random one, so the spawn point is not seen moving; no choice of drop point; the parachute opens automatically; a player who has not jumped with E by the map's edge is thrown out; no drops over enemy territory; enemy planes and flak can still shoot the planes down.
 Then, while it was being built:
 - "you actually sit inside hte c-47 before pressing E".
 - "maybe you don't even get the choice when you press E? maybe the game
@@ -228,12 +220,7 @@ sound is the B-17's run loop, on the lead plane of each vic.
 
 ## 5. Changes of 2026-12-06
 
-The owner, testing on Market Garden: "there's tons of fake parachutes in the
-sky, we don't need that, disable it, don't delete it for now. I only want real
-players and bots jump out of planes. There are plane paths that are too far to
-the west and east of the map, make it a bit more centred to the middle of the
-map. The bots seems to spawn in these standing and not sitting in the planes,
-they need to sit in the c-47 planes." Then: "make the airlift spawn more
+The owner, testing on Market Garden: disable (but keep) the decorative parachutes so only real players and bots jump; move the outermost flight paths towards the middle of the map; bots stood in the planes and should sit in the C-47s. Then: "make the airlift spawn more
 desirable for bots instead of most of them spawning in the main US base. I
 wanna see more bots jump off planes".
 

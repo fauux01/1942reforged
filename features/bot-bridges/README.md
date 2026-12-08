@@ -1,8 +1,6 @@
 # Infantry bots and bridges (2026-11-23, fixed, not published)
 
-The owner: "the current bot build struggles to cross any river, they start
-crossing it, jump, turn around and keep going back and forth, none can cross
-rivers other than vehicles. The infantry can't, no matter the map." Shown on
+The owner: infantry bots could not cross rivers on any map: they started across, jumped, turned back and went back and forth; only vehicles made it. Shown on
 Liberation of Caen's small stone bridge north of the Canadian base
 (`stonebridge_sml_M1` at 984, -714).
 

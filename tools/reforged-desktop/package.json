@@ -3,13 +3,14 @@
   "productName": "1942 Reforged",
   "version": "1.0.0",
   "private": true,
-  "description": "Windows app that plays 1942reforged.com in its own window",
+  "description": "Windows and Mac app that plays 1942reforged.com in its own window",
   "homepage": "https://1942reforged.com",
   "license": "MIT",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win portable"
+    "dist:win": "electron-builder --win portable",
+    "dist:mac": "electron-builder --mac dmg"
   },
   "devDependencies": {
     "electron": "44.7.0",
@@ -19,8 +20,21 @@
     "appId": "com.1942reforged.desktop",
     "productName": "1942 Reforged",
     "artifactName": "1942Reforged.${ext}",
-    "directories": { "output": "dist" },
-    "files": ["src/**/*", "package.json"],
-    "win": { "target": "portable" }
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "portable"
+    },
+    "mac": {
+      "target": "dmg",
+      "category": "public.app-category.games",
+      "identity": "-",
+      "hardenedRuntime": false
+    }
   }
 }

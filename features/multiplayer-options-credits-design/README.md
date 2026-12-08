@@ -2,14 +2,7 @@
 
 Status: designed in Figma 2026-11-17. Built in game so far: the fan-project notice, the rights-holder dialog, CREDITS, the new OPTIONS, MULTIPLAYER (LAN, Create game), the landing page, the multiplayer messages, REPLAY and the map vote (below).
 
-The owner, 2026-11-17: "can you start building the layout and logic of the
-new multiplayer and LAN mode in Figma? I know we haven't bought a domain or
-server yet. Just planning for the future. You can also start building the
-revised Options screen. Lastly we should have a credits page [...] plus the
-work I've done and the original github repo we used as a starting platform.
-we also need somewhere that always says in the menu [...] this is unlicensed
-and unofficial [...] non-profit fan made etc, and a button for github/contact
-if someone request the future page to be shut down".
+The owner, 2026-11-17: a request to design the new multiplayer and LAN modes in Figma, as planning ahead of a domain or server, along with a revised Options screen, a credits page covering this work and the original repository it started from, a permanent menu notice that this is an unlicensed, unofficial, non-profit fan project, and a GitHub or contact button for takedown requests.
 
 ## Where it is (file `tTEyPrv2qixsT1qKLSj1Ct`, page 1)
 
@@ -171,15 +164,12 @@ The owner, asked what else to design: "make it all".
 
 ## Scope: the base game only (2026-11-17)
 
-The owner, on the Mods frame: "idk about mod support as of now, that sounds
-like a can of worms to translate all to js and three.js lol, think we
-should stick with the base game+ the extension packs we have and the work we
-have done to enhance the original game". The Mods frame (194:1495) is
+The owner, on the Mods frame: no mod support for now, as porting mods to JavaScript and three.js would be a large undertaking; stay with the base game, the expansion packs and the improvements made. The Mods frame (194:1495) is
 shelved, and Credits names no mod teams.
 
 ## Built in game (2026-11-17)
 
-The owner: "start building things in game". First, the notice and Credits:
+The owner: start building it in game. First, the notice and Credits:
 
 - `ui/fan-notice.js`: the footer (badge, notice, GitHub, "Rights holder?
   Contact us") on the new menu (`play/sp-menu.js`, also in the in-game Escape
@@ -977,7 +967,7 @@ stage's hidden nav).
 
 ## Custom game taken out of the new menu (2026-11-18)
 
-The owner: "can you hide Custom game from the new menu? we don't need it".
+The owner: hide Custom game from the new menu, as it is not needed.
 - **Navs:** the button is gone from the top-right nav of SINGLEPLAYER
   (`play/sp-menu.js`), MULTIPLAYER, OPTIONS, REPLAY and CREDITS. Their navs
   now read Options, Replay, Credits (and the sound button).
@@ -988,9 +978,7 @@ The owner: "can you hide Custom game from the new menu? we don't need it".
 
 ## This version's own keys in CONTROLS (2026-11-27)
 
-The owner: "can you also add more of the keybindings to the options menu? Like
-H for hide UI, Z, X for tank stuff, the sniper hold breath also had a key I
-forgot, probably some more I forgot?"
+The owner: add more key bindings to the options menu, such as H to hide the UI, Z and X for tanks, the sniper's hold-breath key and any others missing.
 
 The CONTROLS tables listed only the rows retail's pages have
 (`controls-rows.js`), read from the player's profile. The page's own keys
@@ -1044,10 +1032,9 @@ to rebind.
 
 ## Models and effects (2026-12-04)
 
-The owner: "can you add this weapon to the credits" (the Sketchfab M1 Carbine,
+The owner: add this weapon to the credits (the Sketchfab M1 Carbine,
 https://sketchfab.com/3d-models/m1-carbine-d9edbccc56fe4b6db765ebc494dc2ceb,
-by roelandvermeulen, CC Attribution) "and maybe some of the smoke, flame and
-explosion too be credited if you used some of those assets". A new section,
+by roelandvermeulen, CC Attribution) and credit any smoke, flame and explosion assets used. A new section,
 "Models and effects", in `ui/credits-modern.js`:
 
 - the M1 Carbine (features/m1-carbine), with its link, licence and what was

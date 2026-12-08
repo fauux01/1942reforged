@@ -71,7 +71,7 @@ The water draws without depth, so the occlusion read the seabed's depth under it
 - Measured: `place` 10.7 % to 2.2 % of the frame, `syncSeated` 6.7 % to 2.4 %.
 - `engine-audio.js` `#ramp` asks the target it set before reading the AudioParam's value (2 % of a frame there).
 
-**Deaths in a vehicle (the owner: "you kinda just slump over").**
+**Deaths in a vehicle (the owner: the body just slumped).**
 - A man shot in his seat already slumped (`dieInVehicle`), but every hit still threw gore. `gore.js` `wound` now throws nothing for a seated man.
 - A hull's destruction unseated its crew and then killed them on foot: ragdolls, severed limbs and blood over the water. The referee now marks that death `inHull`, and `bot-visuals.js` `killBot` leaves no body: the crew goes with the wreck.
 - Checked: a full LCVP destroyed on Omaha killed all six, with no corpse and no gore.
@@ -112,7 +112,7 @@ Version bc752ac9 on 1942reforged.com (2026-11-22, the owner: "Yes, publish"), wi
 
 ## 8. Island levels: open sea past the edge, not the island again
 
-The owner: "can you make exceptions of these maps and not have the terrain repeat on all corners? it looks weird to see Midway island copied in every direction" (Wake, Midway, Iwo Jima, Guadalcanal, "and maybe some other").
+The owner: make an exception for these maps instead of repeating the terrain on every side, as Midway's island copied in every direction looked odd (Wake, Midway, Iwo Jima, Guadalcanal, "and maybe some other").
 
 The engine repeats every level's terrain past the heightmap's edge, and the collider wraps with it (TERR-6, `features/terrain-edge-wrap`). The page keeps that on land levels. On an island level it now draws open sea out there, and the ground it meets there is the border's sea floor, so a plane flying out does not hit an island it cannot see.
 
@@ -137,7 +137,7 @@ The engine repeats every level's terrain past the heightmap's edge, and the coll
 
 ## 9. Four more fighter gunsights
 
-The owner sent reflector-sight reticles for the Yak-9, the P-51, the F4U and the Zero (256 px), to fit "like we added realistic gunsights bf 109 and spitfire".
+The owner sent reflector-sight reticles for the Yak-9, the P-51, the F4U and the Zero (256 px), to fit like the realistic gunsights added to the Bf 109 and Spitfire.
 
 Each is a row in `REFLECTOR_SIGHTS` (`reflector-sight.js`), on the same system as the Bf 109 and Spitfire: the reticle is drawn on the cockpit's own sight glass, the retail crosshair pane found by its texture, and the guns converge at 300 m.
 
@@ -156,7 +156,7 @@ The hull pattern is not anchored: the first-person cockpit's nodes are named `1P
 
 ## 10. Health and sprint icons
 
-The owner sent `health.svg` (a cross) and `sprint.svg` (a double arrow) to sit by the modern HUD's health and sprint bars, "instead of them just being lines".
+The owner sent `health.svg` (a cross) and `sprint.svg` (a double arrow) to sit by the modern HUD's health and sprint bars, instead of plain lines.
 
 - `ui/hud-modern.js`: both SVGs inlined with their own paths and view boxes. Each bar is now a `.hm-vital` row, with the icon in front.
 - `ui/theme.css`: the cross is the HUD's accent green, and turns red at low health. The arrows are the HUD's text colour, and turn red while winded. The sprint row still shows only while stamina is not full.
@@ -171,7 +171,7 @@ Version f0c8ee7c on 1942reforged.com (2026-11-22, the owner: "Yes, publish"), wi
 
 **Sight sizes.** The owner tuned the four new sights in `?sighttune=1` and sent the rows. `TUNED` in `reflector-sight.js` now has: Yak-9 2.5, P-51 1.01, F4U 1.58, Zero 2.5 (all `headOnAxis`, no offsets).
 
-**Stamina in a vehicle.** The owner: "sprint should replenish when inside a vehicle normally, right now it's on pause until you exit the vehicle". The stamina's `update` ran only in the on-foot branch of `sampleInput` (`local-player.js`). A seat takes that branch's place, and `onFoot` stays set while he rides, so the value stood still until he got out. A seated player now gets his breath back at the standing-still rate (`regenStill`, 14 a second).
+**Stamina in a vehicle.** The owner: stamina should recover normally in a vehicle; it was paused until leaving it. The stamina's `update` ran only in the on-foot branch of `sampleInput` (`local-player.js`). A seat takes that branch's place, and `onFoot` stays set while he rides, so the value stood still until he got out. A seated player now gets his breath back at the standing-still rate (`regenStill`, 14 a second).
 
 New test hook under `?shots`: `__stamina()` returns the local player's stamina.
 
@@ -183,7 +183,7 @@ Version 16e282f5 on 1942reforged.com (2026-11-22, the owner: "Yes, publish"), wi
 
 ## 12. The medic's bag stays in his hands
 
-The owner: "There's something wrong with the medic bag when you hold down the lmb to heal people or yourself. The bag disappears out of frame at the bottom."
+The owner: Holding the left mouse button to heal made the medic bag drop out of the bottom of the frame.
 
 The held pack played its fire clip, `1PFireMedPack`. That clip swings the arms and the bag's grip about 0.3 m down and back, below this camera's frame (the idle pose already sits at the bottom edge). A held trigger kept it there. In `hand-fire.js` the medic pack now plays its report (the `Medkit` loop) and heals without the clip, so the bag stays as it is held. The engineer's pack is unchanged.
 
@@ -191,7 +191,7 @@ The held pack played its fire clip, `1PFireMedPack`. That clip swings the arms a
 
 ## 13. The depot's sound for every give
 
-The owner: "if there is not a medic use sound, please add it, same with repair sound and rearm sound, I remember there being a looping sound effect for all 3."
+The owner: add the medic, repair and rearm sounds, which loop in the original, if missing.
 
 - **Medic and engineer packs:** both already had their own loops (`Medkit`, 1.5 s, and `repair`, 2 s, each the `.ssc`'s `fireLoop`). They follow the trigger. The page fetches `MedPack.mp3` when the pack comes into the hands.
 - **The depot:** its give sound (`Ammorefill`, 1 s) played only for the soldier's own kit ammunition.
@@ -203,7 +203,7 @@ The owner: "if there is not a medic use sound, please add it, same with repair s
 
 ## 14. The sniper scope: smoke, and a sharper picture
 
-**Smoke.** The owner: "the smoke from bombs and whatnot isn't visible, so you can use the scope to see through smoke", and later "it shows ground fog and distance fog, I mean specifically smoke after explosions".
+**Smoke.** The owner: bomb smoke did not show in the scope, so the scope saw through smoke, and later the fog showed, but not the smoke from explosions.
 
 The scope drew the world and the smoke in one pass, then laid the ground fog over both. It read the fog's distance off the depth of whatever stood behind the cloud, since smoke writes no depth. So on a foggy level a cloud took the fog of the wall behind it and faded, while the men in front of that wall stayed sharp. The main view stopped doing this on 2026-11-21 (post-fx.js `GROUND_FOG_FX`). The scope now draws the same way:
 1. the world without the late effects;
@@ -215,7 +215,7 @@ The scope drew the world and the smoke in one pass, then laid the ground fog ove
 
 **Checked on Berlin:** a smoke screen 30 m off with a building behind it, seen through the scope. The old pass showed a thin grey wash with the building through it; the new one shows the cloud dense and white, as the main view has it.
 
-**Resolution.** The owner: "can you also increase the sniper scope resolution?"
+**Resolution.** The owner: a higher sniper scope resolution
 - The scope's view was 768 x 768 on any screen.
 - Only the middle third of the lens's radius shows through the eyepiece, so that was about half a texel to a screen pixel.
 - It is now sized from the lens on the screen, a texel to a pixel across the lens and its margin, and re-sized when the lens moves a fifth away.
@@ -225,7 +225,7 @@ The scope drew the world and the smoke in one pass, then laid the ground fog ove
 
 ## 15. No lingering cloud from a dying plane
 
-The owner: "don't let planes emit that big long lasting smoke bomb effect when they die, it looks silly with flying smoke balls staying for so long".
+The owner: dying planes should not leave the large, long-lasting smoke cloud; the lingering floating puffs looked wrong.
 
 A hull's death leaves battle-smoke's `hull` cloud: 22 puffs of 3 to 13 m that live 25 to 35 s. In the air those were balls hanging in the sky. `vehicle-wrecks.js` now tells `hullBurst` when the hull is a plane (its instance's or its last flight's kind is `air`), and the page skips the cloud then. The sparks, the plane's own death effect and the ground wreck's plume stay.
 
@@ -233,7 +233,7 @@ A hull's death leaves battle-smoke's `hull` cloud: 22 puffs of 3 to 13 m that li
 
 ## 16. A shell's smoke in flight like the bazooka's
 
-The owner: "re examine the smoke effect of canon shells from tanks and artillery. We remade the bazooka smoke a while ago, that looks pretty good", and "I mean the smoke going behind a shell traveling in the air".
+The owner: review the smoke of tank and artillery shells, given that the reworked bazooka smoke looked good, and meaning the trail behind a shell in flight.
 
 - **Before:** every vanilla tank and the Priest and Wespe fly their shells with `e_PanzShootTrail`, 23 round puffs a second (`e_muzs2_I`, 0.6 m, half a second to a second): a string of beads.
 - **Shells now:** they draw the bazooka's streaked ribbon (`smoke-ribbon.js` `SHELL_TRAIL`) instead of the bundle. A shell has no motor, so the ribbon is thinner (0.14 m spreading to 1.6 m), lighter (0.4) and shorter-lived (2.2 s), laid every 1.5 m.
@@ -246,7 +246,7 @@ The shot keeps which set it draws in (`ribbonSet`; `gunfire.js` `shellTrails`).
 
 ## 17. A kill pays 2
 
-The owner: "I think a kill should always be 2 points, an assist is fine being 1, but both giving 1 point is imbalanced."
+The owner: a kill should always be 2 points and an assist 1, since 1 for both was unbalanced.
 
 `round-state.js` `KILL_POINTS = 2`: the round pays it for a kill in every mode and level. `scoreTable` still reads the level's file as it is (vanilla's `ScoreManagerSettings.con` says 1).
 
@@ -256,12 +256,12 @@ Version 80806f8c on 1942reforged.com (2026-11-22, the owner: "Yes, publish"), wi
 
 ## 18. The packs' sound only on someone, and the patient's bar (2026-11-23)
 
-**The sound.** The owner: "the medic kit and wrench repair when healing people and repairing should hear that sound, not when you just press the button in the air".
+**The sound.** The owner: the heal and repair sounds should play only when healing or repairing someone, not when the button is pressed in the air.
 - The packs' loops (`Medkit`, `repair`) started with every round the trigger fired.
 - Now `useMedPack` and `useRepairPack` (`hand-fire.js`) return what the round did. The loop plays only on a round that healed or repaired something (the holder's own self-heal counts), and is released on one that reached nobody.
 - The wrench still swings in the air.
 
-**The bar.** The owner: "check the original code or logic if there was some hud showing the person we healed health bar or vehicle we repaired showed vehicle health go up when we repaired it. Add it".
+**The bar.** The owner: check whether the original showed the healed player's or repaired vehicle's health rising, and add it.
 - Retail has none. Its HUD layout binds no variable for it, only the holder's own heal, repair and reload icons. The game's only reading of a friend's health is the name tag's percentage, which the page already draws.
 - `ui/support-target.js` adds the modern HUD's own: a small panel under the crosshair, below the seat prompt's pill, which an engineer at a hull has up. It holds the pack's icon (the owner's health cross, a wrench), the man's name or the hull's (`PanzerIV` reads "Panzer IV"), and a bar with its percentage, filling as the pack works.
 - It shows only while rounds land on someone, holds 1.5 s after the last, and turns its percentage to the accent colour at full.
@@ -281,8 +281,7 @@ Version 853041fc on 1942reforged.com (2026-11-23, the owner: "Yes, publish"), wi
 ## Island levels: the sea past the edge is open sea in the water and shadows too (2026-11-24)
 
 The owner, on Coral Sea after the terrain copies were taken off island levels:
-"The wave shaders and shadows (baked?) seem to still be there, there should
-just be open seas outside of the main terrain for the island levels." The
+The wave shaders and (possibly baked) shadows remained; island levels should have only open sea beyond the main terrain. The
 islands' shallows and sand, and a dark shadow patch, still showed out at sea
 in the map's repeating pattern.
 

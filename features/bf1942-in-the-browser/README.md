@@ -919,7 +919,7 @@ there, but the menu is not.
 
 ## All 20 retail maps in viewer-4x (2026-11-09)
 
-The owner: "Add all the maps in the original game now". `viewer-4x` had Berlin
+The owner: add all the maps of the original game. `viewer-4x` had Berlin
 and El Alamein. It now has the 20 levels this install ships. Kasserine Pass and
 Liberation of Caen have no archive in `Game Files`, so they are absent.
 
@@ -958,7 +958,7 @@ bot data, so Instant Battle starts them with no bots.
 
 ## Instant Battle defaults (2026-11-10, viewer-4x)
 
-The owner: "I also want the standard player count to be 64 on 0.5 difficulty".
+The owner: 64 players and 0.5 difficulty by default.
 `play/skirmish.js` now opens the screen at 64 bots and intelligence 0.50 (was
 4 and 0.75). A link straight to `map.html` keeps its own `?botCount=` and
 `?botSkill=` rules.

@@ -1,6 +1,6 @@
 # reforged-desktop-app
 
-**Kind:** pipeline. **Status:** built 2026-12-08; the first release waits on the owner's tag.
+**Kind:** pipeline. **Status:** Windows v1.0.0 released 2026-12-08 (beta); a Mac build is made locally for testing.
 
 ## The question
 
@@ -27,6 +27,23 @@ Windows program?
   GitHub buttons on the welcome page, in Credits and on the fan notice. Credits
   names fauux01 as the creator. There is no contact email on purpose: the owner
   stays anonymous, and the rights dialog sends rights holders to GitHub issues.
+
+## The Mac build (local testing)
+
+```bash
+cd tools/reforged-desktop && npm ci && npm run dist:mac
+```
+
+This writes `dist/1942Reforged.dmg` (Apple Silicon). It is ad-hoc signed
+(`mac.identity: "-"`, hardened runtime off) because an Apple Silicon Mac will
+not start an app whose signature is broken. A copy built on this Mac opens
+normally. A downloaded copy would be blocked by Gatekeeper until it is
+notarised, so the Mac build is not published.
+
+## The download button
+
+The welcome page labels it "Download for Windows (beta)". Its tooltip says the
+app is new and not fully tested, and explains the SmartScreen warning.
 
 ## Releasing
 

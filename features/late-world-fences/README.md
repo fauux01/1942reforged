@@ -4,8 +4,7 @@ Status: built in viewer-4x on 2026-12-05 and checked on Market Garden at
 localhost:5274. Nothing is committed or deployed.
 
 The owner, with a screenshot from the balcony by the Arnhem bridge on Market
-Garden: "look at this weird graphical bug, it's quite old I think ... It's the
-ground fog that goes through the fence". The lower part of the iron railing
+Garden: a long-standing fault: the ground fog showing through the fence. The lower part of the iron railing
 was washed out by the mist band on the horizon, as if the fence stood a
 hundred metres away.
 

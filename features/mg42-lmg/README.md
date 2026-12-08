@@ -9,11 +9,7 @@ view's flash, the heavier gunner, the per-match StG 44 default) published the
 same day (Worker version 4c5b91b3), checked the same way. The bots on the MG 42
 went up after them (Worker version c62da3f9), checked the same way. Local mod, not retail: BF1942 has no carried MG 42.
 
-The owner, 2026-11-26: "try to add this modified mg42 as an inventory slot
-instead, I added a tripod thing to it so now we can use it non-stationary.
-See if you can get the hand model/bones to grab the correct places, I've seen
-another game solve it with holding the left hand on one of the tripod arms,
-but use your own logic. Gotta make sense in both 3rd person and first person."
+The owner, 2026-11-26: carry this modified MG 42, with an added bipod, in an inventory slot instead of fixed; place the hands sensibly (another game rests the left hand on a bipod leg, but use your own judgement), working in both first and third person.
 
 ## What it is
 
@@ -129,10 +125,7 @@ player's own body (`foot-body.js`) and on bots within 50 m (`bot-visuals.js`):
 
 ## The drum change (2026-11-26, the owner's second model)
 
-The owner: "use this updated model, it got a detachable mag, you can use this
-to try to map the mag animation, it is pulled out from the side, right to
-left, as it sits on the left side of the gun. Try to get the hands to make it
-natural".
+The owner: use the updated model with a detachable magazine for the reload animation: it comes out from the left side, right to left; make the hands look natural.
 
 **Built.** `graft_mg42.py` brings the model's `Magazine` node across as
 `MG42LMGDrum` (extras `mg42Drum`), a child of the gun at its seat, in all four
@@ -151,8 +144,7 @@ referee's `reloadLeft` for a bot; the share of the change done, `reloadShare`):
 | 0.56 - 0.76 | up to the side of the gun, pushed home | with it |
 | 0.80 - 0.90 | on its seat | back to the leg |
 
-Second pass (the owner: "make the animation faster, but pause longer when the
-left hand is away from the view", "make it go out of frame downwards", "a
+Second pass (the owner: a faster animation with a longer pause while the left hand is out of view, the hand should leave the frame downwards, "a
 smooth motion throughout"): the moves in view are quicker, the wait off
 screen is longer, the hand goes down and back past the frame's edge, and the
 keys are joined by a monotone cubic per channel (Fritsch-Carlson) instead of
@@ -169,10 +161,9 @@ is picked each frame as the one nearer the clip's own hand, held unless the
 other is clearly nearer: the hand coming up under a gun tipped towards it
 (first person) and the one reaching across a level gun (third person) land
 opposite ways, and a fixed choice showed the palm to the eye in one of them
-(the owner: "you gotta rotate the hand 180 deg"). The hand's turn about its
+(the owner: the hand needed turning 180 degrees). The hand's turn about its
 own bone is capped at 0.5 rad from the clip's (`maxTwist`): past that the
-skinned wrist thins (the owner: "the wrist when reloading is very slim
-because of the twist").
+skinned wrist thins (the owner: the wrist thinned badly from the twist during the reload).
 
 The place on the leg the hand returns to is held through the reload, and
 outside one it eases after the clip's hand; a clip that jumps the hand in one
@@ -191,8 +182,7 @@ frame, which sat about 1 cm lower and made the gun hop as the reload began
 and ended). `mg42-hold.js` turns the upper body (`Bip01 Spine3`, above both
 arms) about the gun's receiver instead (`MG42_HOLD.tilt`), eased in and out
 with the hand: rolled 0.3 rad with the drum side down, towards the left
-hand coming up from below (the owner: "tilt the weapon downwards towards
-the left hand, instead of now tilting away from left hand"; the first pass
+hand coming up from below (the owner: tilt the gun down towards the left hand, not away from it; the first pass
 rolled it up, which twisted the wrist), turned 0.05 rad, the muzzle raised
 0.06 rad, and moved 6 cm towards the drum side and 6 cm up so the gun and
 drum stay in the frame. The raise is the only clip that still lets the left
@@ -238,11 +228,7 @@ drum's path is in the gun's frame, so it rides with the gun.
 
 ## The gunner's load (2026-11-26)
 
-The owner: "is it firing at the correct rounds per minute? the drum mag, the
-the capacity realistic? Also let it overheat like the stationary mg42, also
-only have in total 3 mags, and remove the grenades, also make him slower than
-normal soldiers, less sprinting, longer time to regain stamina ... we gotta
-nerf this guy".
+The owner: check the rate of fire and drum capacity against reality; add overheating as on the stationary MG 42; three magazines in all, no grenades; a slower soldier with less sprint and slower stamina recovery, to balance the weapon.
 
 - **Rate.** `roundOfFire 15`, the stationary gun's: a round every second
   tick of the engine's 30 Hz fire timer (`fire-timer.js` `fireTicks`), 900
@@ -276,15 +262,11 @@ nerf this guy".
 
 ## Third pass: the heat card, the palm, the gun's own motion (2026-11-26)
 
-The owner: "see how the overheating is visible bar? would be cool to try that
-on this new gun too. he's still reloading with his hand backwards ... the gun
-is completely stationary in between reload animations, he should be moving
-his gun more when he's reaching for a new magazine"; then "don't need that
+The owner: show the overheating bar on this gun too; the hand still reloaded backwards, and the gun was completely still between reload moves, when it should move as he reaches for a magazine; then "don't need that
 extra bullet icon ... keep it simple".
 
 - **The heat bar.** First a card of its own above the magazine box; then,
-  the owner: "is there a way to combine these two boxes? don't need to say
-  LMB or Machine gun". Now a bar and word under the rounds and spare drums in
+  the owner: merge the two boxes, without the LMB or Machine gun labels. Now a bar and word under the rounds and spare drums in
   the ammunition box itself (`modern-hud.js` `ammo.heat`, `ui/hud-modern.js`
   `.hm-heat`): "Ready", "Heat", then "Overheat" at 0.85 or while locked out,
   the seat gun's colours. The page bag's `handHeat` reads the hand weapon's
@@ -311,11 +293,7 @@ extra bullet icon ... keep it simple".
 
 ## Fourth pass: a wild horse (2026-11-26)
 
-The owner: "the hands don't move with the mg42 when it fires, the hands are
-completely static, kinda just jumping in his hand ... add more wiggle effect
-on the camera when shooting, and more vignetting. this should feel insane to
-hold. less shaking when you are prone of course. but standing up and crouch
-should be very unstable, even when ADS. this is a wild horse dude".
+The owner: the hands stayed static while the gun fired; add more camera shake and vignetting so it is very hard to hold, less so prone, and unstable standing and crouched even when aiming.
 
 - **The hands.** The crossfade over a clip's jump (third pass) fired on
   every frame of the fire clip, whose hand moves every frame, so the left
@@ -349,11 +327,7 @@ should be very unstable, even when ADS. this is a wild horse dude".
 
 ## The assault's second kit (2026-11-27)
 
-The owner: "I've made custom icons for this class and weapon, one is for
-class selection, one is for inventory selection within that class. Maybe we
-can do like a switch thing icon function in the assault class? Like a little
-button that switch the assault class from the standard one to the special
-MG42 one? ... I know BF2 had two options per class."
+The owner: custom icons for the class and the weapon (class selection and inventory), and a switch button in the assault class between the standard kit and the MG 42 kit, as BF2 offered two options per class
 
 - **Two kits, not one swapped.** `German_Assault` is the shipped kit again
   (StG 44, grenades). `kit-swaps.js` `variants` writes the MG 42 kit beside
@@ -361,8 +335,7 @@ MG42 one? ... I know BF2 had two options per class."
   lists it on the base's row (`variants`).
 - **The pick** (`kit-variants.js`): by class row (`assault`), for the
   match only: every match starts on the base kit, the StG 44 (the owner,
-  2026-11-27: "stg44 is the standard selection when you first start the
-  match"; `resetVariants` from `spawning.js` `forgetFlagChoice` on each new
+  2026-11-27: the StG 44 kit is the default at the start of a match; `resetVariants` from `spawning.js` `forgetFlagChoice` on each new
   level, and a page load). The first build kept it in `localStorage`
   (`bf1942.kitVariant`), which is now cleared. `kit-loadout.js`
   `kitLoadout` returns the picked variant wherever the page asks what a row
@@ -389,10 +362,7 @@ MG42 one? ... I know BF2 had two options per class."
 
 ### Two fixes after the publish (2026-11-27)
 
-The owner, on the live site: "I can't switch assault classes without first
-clicking another unrelated class then back. Also the inventory is wrong when
-I pick when i've spawned, it's the stg44, I think even one time I saw the
-russian assault inventory when equiping the mg42".
+The owner, on the live site: switching assault kits needed another class picked first; the inventory after spawning was the StG 44's, and once the Soviet assault inventory appeared with the MG 42.
 
 - **The weapon bar** (`soldier-hud.js` `kitHealthArt`, `kitWeaponIcons`)
   read the deploy screen's current pick (`deployTeamId`, `deployKit`), cached
@@ -415,8 +385,7 @@ russian assault inventory when equiping the mg42".
 
 ### The helmet and the chase view's flash (2026-11-27)
 
-The owner: "he's missing a helmet and the muzzle flare in 3rd person is
-offset".
+The owner: the helmet was missing and the third-person muzzle flash was offset.
 
 - **The helmet.** A body's worn parts (helmet, pack) and its dropped bag come
   from `kits.json`, keyed by the game's kit names; `German_Assault__mg42` is
@@ -438,9 +407,7 @@ offset".
 
 ### A heavier gunner, and the switch redraws (2026-11-27)
 
-The owner: "this localhost link still have that original assault version
-pick, I don't see the change until I click another class, and make the mg42
-assault slower and less stamina".
+The owner: the localhost build still showed the old assault pick until another class was chosen; make the MG 42 assault slower, with less stamina.
 
 - **The switch.** The class screen redraws only when its signature of the
   screen changes (`ui/deploy-modern.js` `tick`), which did not hold the
@@ -458,10 +425,7 @@ assault slower and less stamina".
 
 ## The bots on the MG 42 (2026-11-27)
 
-The owner: "how does the bots act with this new class now? I think there
-should always be more stg44 bots compared to mg42. and be sure the bots also
-have the same limitations as you as the player: slow movement, lie down for
-aim, standing up and crouching is chaotic."
+The owner: bots should use the StG 44 kit more often than the MG 42, under the same limits as the player: slow, prone to aim, erratic standing and crouched
 
 - **Fewer MG 42s, always** (`kit-variants.js` `botVariantKit`,
   `kit-loadout.js` `botKitFor`): a bot gets the MG 42 kit at 40 %, but only
@@ -491,10 +455,7 @@ aim, standing up and crouching is chaotic."
 
 ## Limbs off as the stationary MG 42 takes them (2026-11-27)
 
-The owner: "make the handheld Mg-42 ... have the same characteristics as
-static mg-42 when it comes to shooting off body limbs ... I think the
-stationary mg42 have a higher rate of shooting off limbs than the hand held
-one".
+The owner: the handheld MG 42 should sever limbs as the stationary one does, which seemed to do so more often.
 
 - **Why it was different.** The impression was right. `gore.js` sorts a
   killing round into a class (`severFor`):
@@ -519,9 +480,7 @@ one".
 
 ## The gun tipped up firing in third person (2026-11-27)
 
-The owner: "weird bug in 3rd person with the mg-42 when shooting, i'm aiming
-forwards, but when I fire the back turns up like this and fires in the air
-lol, but the bullets travel forwards".
+The owner: in third person, firing the MG 42 tipped the gun's rear up so it pointed at the sky, though the rounds flew forward.
 
 - **The cause.** The carried MG 42 borrows the Bren's grip clips (`gaits.json`
   `weaponGrip.MG42LMG = BrenLMG`). Retail's Bren fire clips,

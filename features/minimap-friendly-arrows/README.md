@@ -131,9 +131,7 @@ replaced it.
 
 ## Spotted enemies as their vehicle; the landing craft's icon (2026-11-11)
 
-The owner: "the enemy icon should appear not as a simple arrow, but rather as
-the actual object we're spotting, like a tank icon. Also there seem to be
-missing the unique landing craft icon on the map."
+The owner: spotted enemies should show as their object's icon, such as a tank, rather than a plain arrow; the landing craft's own map icon was also missing.
 - `spotting.js` `units()` hands each spotted man's hull (`root`: the human's
   occupancy root, a bot's `vehicle.node`).
 - `map-surfaces.js` `drawSpotted` draws the hull's own minimap icon in his
@@ -159,8 +157,7 @@ it 20 map pixels.
 
 ## Icons at the engine's default size (2026-11-13, viewer-4x)
 
-The owner: "check radar tower icon size on the map, and landing craft icons
-on the map, think they are big". A vehicle's map icon is drawn at its
+The owner: the radar tower and landing craft icons on the map looked too large. A vehicle's map icon is drawn at its
 template's `setMinimapIconSize`, and `PlayerControlObjectTemplate`'s
 constructor writes 16 there (lnxded `movl $0x10, 0x1ec(%ebx)` at
 0x08319658, the field `setMinimapIconSize` 0x0831baa0 stores). The page drew

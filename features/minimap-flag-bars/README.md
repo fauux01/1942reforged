@@ -1,6 +1,6 @@
 # The flag bars under the minimap
 
-The owner, 2026-11-18, on El Alamein: "there's marked 7 flags under the minimap on el alamein, but on the map you can only see 5 flags? I think you're counting extra spawn points at the two main bases of the map? please fix this across the whole game".
+The owner, 2026-11-18, on El Alamein: El Alamein's minimap showed seven flags but the map has five, likely counting the extra spawn points at the main bases; fix it across the game.
 
 ## Cause
 

@@ -1,9 +1,7 @@
 # Smoke plumes (local mod)
 
 Buildings burning over the city, their black smoke standing high over the
-rooftops: the owner asked for "larger plumes of smoke from larger fires in
-various buildings in the map, buildings you can't enter... pretty high...
-vary in strength/diameter... processing friendly... Black smoke." Code:
+rooftops: the owner asked for larger, tall plumes of black smoke from bigger fires in buildings that cannot be entered, varied in strength and width, and cheap to draw. Code:
 `viewer/smoke-plumes.js`, wired in `viewer/map.html` (`smokePlumes`).
 
 ## Where

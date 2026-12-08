@@ -4,10 +4,7 @@ Status: built in `tools/bf1942-models/viewer-4x` only, on by default; `?ttf=0`
 draws the old bitmaps. Not retail (INVENTION): the game draws these faces as
 bitmaps.
 
-The owner, 2026-11-13: "add the actual font file instead of this sprite stuff?
-Keep the smallest font tho, I like the pixelated sharp look, but the larger
-fonts are too ugly." And of `BF1942.font`: "not quite Trebuchet MS, but I want
-to just use Trebuchet MS for that level too". And again, of the briefing's
+The owner, 2026-11-13: use the real font files instead of the sprite fonts, keeping the smallest bitmap font for its sharp pixel look, as the larger ones looked poor. And of `BF1942.font`: not quite Trebuchet MS, but use Trebuchet MS for it too. And again, of the briefing's
 white labels, whose M stands straight where Trebuchet's splays: "Not a big
 deal ... So use Trebuchet MS".
 

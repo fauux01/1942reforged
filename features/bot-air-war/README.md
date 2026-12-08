@@ -1,13 +1,6 @@
 # Bots in the air war, and the Bf 110 on El Alamein (local mod)
 
-The owner, 2026-11-17: "in el alemain, the ally bots rarely use the
-aircrafts, this should change, and is it possible to make the aircraft bot
-behaviour a bit more complex? right now they usually just take off and goes
-high and goes in circles, there's rarely dropping bombs, never strafe ground
-targets, etc. Bombers usually take off with just one pilot, no machine
-gunners, and the bombers usually don't bother much with bomb targets. Also
-can you add the bf-110 from the rome expansion pack to replace one of the
-bf-109 planes on el alamein?"
+The owner, 2026-11-17: a request for Allied bots on El Alamein to use aircraft more, and for richer bot flying: at the time they climbed and circled, rarely bombed, never strafed, and bombers took off with only a pilot and ignored bomb targets. Also, to replace one Bf 109 on El Alamein with Road to Rome's Bf 110.
 
 Everything here is INVENTION over the engine's own bots (the flight law, the
 attack loop `BBPFire3d`, the mount scoring `BBChange` stay the engine's).
@@ -115,7 +108,7 @@ run), the Spitfires' and Bf 109s' strafing kills against the before.
 
 ## LAN (2026-11-17)
 
-The owner: "I want the lan version to also be this version". The LAN page
+The owner: the LAN build should run this version too. The LAN page
 (port 5280) already served the same `viewer-4x` tree as the main build
 (5274); what differed was the room server's own world, which loads the level
 itself and never ran `level-swaps.js`, so a LAN game had the Bf 109 on that

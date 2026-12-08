@@ -283,9 +283,7 @@ textures and the new `scoreboard-layout.json` go up together with the code.
 
 ## A new hold-TAB scoreboard, designed in Figma (2026-11-15, not in the game yet)
 
-The owner, with a screenshot of the retail-style board: "rebuild a new hold
-down tab to see stats in game. we don't need a lock button tbh. don't think we
-need stalingrad written either? I like it simple."
+The owner, with a screenshot of the retail-style board: rebuild the hold-Tab scoreboard, simpler: no lock button and no map name.
 
 In [the owner's Figma file](https://www.figma.com/design/tTEyPrv2qixsT1qKLSj1Ct/Untitled?node-id=0-1),
 in the style of the new menus and end screen:
@@ -321,7 +319,7 @@ retail's `#` column.
 
 ## The new board in the game (2026-11-15, viewer-4x)
 
-The owner: "nice build it in the game".
+The owner: a go-ahead to build it in game.
 
 | Piece | File |
 |---|---|
@@ -352,10 +350,7 @@ row marked YOU. The classic board stayed hidden.
 
 ### Fitting the screen (2026-11-15)
 
-The owner, with 64 bots: "hide the underlying HUD when we look at the score
-board? also we gotta cut it so it doesn't overflow the screen at the bottom
-... limit the amount of players shown adjusted by the screen height, then have
-the whole container centered on the screen both axis".
+The owner, with 64 bots: hide the HUD behind the scoreboard, keep it from overflowing the bottom of the screen by limiting the rows to the screen height, and centre the whole board both ways.
 
 - **Fits the window's height.** The board's stage takes the whole window at
   the UI's scale (`fitStage` `fill`). Each side lists as many rows as fit:
@@ -376,9 +371,7 @@ the whole container centered on the screen both axis".
 
 ## Headshots (2026-11-15, viewer-4x)
 
-The owner: "should we add headshots to the counter? ... it's a point of
-bragging for online players who get more headshots, especially sniper
-classes". Agreed: count them and show them, and pay nothing for them. The
+The owner: add headshots to the board, as players, snipers especially, like to compare them. Agreed: count them and show them, and pay nothing for them. The
 score stays retail's (2 a kill), so the medals and the top scorer are not
 tilted toward snipers.
 

@@ -1,9 +1,6 @@
 # Tank sight and real shell flight (2026-11-24, published as 81ba8884)
 
-The owner, 2026-11-24: "let's try the revised tank gameplay ... test on the
-Sherman tank on el Alamein, realistic velocity shells, tank sight with correct
-magnification, maybe get some of the same sniper scope code? ... Increase the
-bazooka speed too then right with realistic ballistics". All of it is behind
+The owner, 2026-11-24: try the revised tank gameplay on El Alamein's Sherman: realistic shell velocities, a tank sight with the right magnification, perhaps reusing the sniper scope code, and a faster bazooka with realistic ballistics. All of it is behind
 `?tankguns=1`; without the flag the game is as it was.
 
 ## Shells and rockets (`ballistics.js` `TANK_GUNS`, `tankRoundLaw`)
@@ -51,16 +48,13 @@ the gunner's telescope; Z again takes it away.
   13.0 degrees. The mouse turns at the zoom (`mouse-input.js` `lookScale`).
 - **The reticle** is `ui/assets/sights/sherman-m70f.svg`: the owner's drawing
   (`/Users/espen/Claude/sherman-sight.svg`, kept as drawn) with its range
-  rows moved to the AP M61's drop, as the owner asked ("adjust the markings
-  rather than the game"). The top cross is the bore line, so the camera looks
+  rows moved to the AP M61's drop, as the owner asked (adjust the markings rather than the game). The top cross is the bore line, so the camera looks
   3.8 degrees below it and the cross lands on what the gun points at. Rows,
   in the SVG's 1080-unit frame: 400 m 271.1, 800 m (8) 296.0, 1200 m 322.6,
   1600 m (16) 351.0, 2000 m 381.4, 2400 m (24) 413.9, 2800 m 448.7, 3200 m
   (32) 486.0, 4200 m (42) 591.5. Each tick and number keeps its x; the 42s
   moved out beside their ticks.
-- **The cross at the centre (2026-12-07).** The owner: "most shots you'll do
-  is straight at the cross at the top right? I'd rather want that in the
-  middle instead of feeling like I'm aiming super far down". `make_tank_sight.py`
+- **The cross at the centre (2026-12-07).** The owner: most shots go at the top-right cross; it should be in the middle instead of feeling like aiming far low. `make_tank_sight.py`
   now draws the bore cross at the glass's centre (`CROSS` 540) and every row
   under it 292.3 units lower, for all 16 reticles (8 guns, AP and HE), and
   `TANK_SIGHT.svg.crossY` is 540, so `crossDeg` is 0 and the camera looks down
@@ -75,8 +69,7 @@ the gunner's telescope; Z again takes it away.
 
 ## AP and HE, and every vanilla tank gun (2026-11-24)
 
-The owner: "a high explosive shell might take out a tank at one hit right?
-depending on the angled armour and which side it hits the enemy tank?"
+The owner: whether a high-explosive shell can kill a tank in one hit, depending on armour angle and the side struck.
 
 `ballistics.js` `TANK_GUNS.rounds` now carries each gun's ammunition with its
 speed, drag and penetration (mm square on, at the muzzle):
@@ -147,9 +140,7 @@ Figures (mm / degrees from upright), hull then turret, front, side, rear, top:
 | Wespe | 20, 15, 15, open (belly 5) | shield 10/20, 10, 10, open |
 | Priest | 51/56, 12.7, 12.7, open (belly 13) | shield 12.7 round, open |
 
-The light armour (2026-12-04). The owner, of a Hanomag on Berlin: "WAY more
-health than tanks! I'm slamming like 4 rockets from the bazooka into this
-thing". Out of the table, a rocket on a half-track was priced by retail's:
+The light armour (2026-12-04). The owner, of a Hanomag on Berlin: it had far more health than a tank, taking about four bazooka rockets. Out of the table, a rocket on a half-track was priced by retail's:
 10 x the 226/46 modifier 5 = 50 on a square side, less by the angle term,
 plus a little splash, so 2 to 4 rockets; one through a Panzer IV's 30 mm side
 took 90 % or more. The half-tracks and the open-topped guns are in the table
@@ -178,8 +169,7 @@ into a Sherman's hull side at 49 degrees was stopped by 58 mm and took 7.6 HP
 
 ## Launcher sights (`launcher-sight.js`, 2026-11-24)
 
-The owner: "how would you aim the bazooka and Panzerschreck ... because you
-have to aim so high with these". A rocket leaves along the view
+The owner: how to aim the bazooka and Panzerschreck, given how high they must be aimed. A rocket leaves along the view
 (`hand-aim.js`), so the screen's middle is where it goes at no range and each
 range mark stands below it by the angle the rocket falls by that range
 (`dropAt`, the flight's own law):
@@ -208,9 +198,7 @@ under the HUD), so they hold at any field of view.
     bar between its two windows (x -0.047, y 0.068) is the mark.
   - First version (replaced the same day): a drawn sheet-steel frame in a
     peep ring for the bazooka and a post in a shield window for the
-    Panzerschreck, at 2x. The owner: "I can see the iron sight to the right,
-    and the scope sight in the middle, did these bazookas really have scopes
-    lke this?" They did not: both had open iron sights, no glass, no
+    Panzerschreck, at 2x. The owner: both an iron sight to the right and a scope in the middle, and whether these weapons really had such scopes. They did not: both had open iron sights, no glass, no
     magnification, so the model's own sight is now the one aimed through.
 - **From the hip:** a small ladder of the same marks under the crosshair.
 
@@ -221,9 +209,7 @@ above. The sights are drawn for a round that leaves level.
 
 ## The new bazooka (`weapon-graft.js`, 2026-11-24)
 
-The owner: "can you add this allied bazooka instead? replacing the old one,
-this one has a proper sight with 3 set ranges, I'll adjust the ADS for
-this". The owner's Blender model, built on the game's `Bazooka.glb`, is
+The owner: replace the Allied bazooka with this one, which has a proper sight with three range settings, ADS to be tuned by hand. The owner's Blender model, built on the game's `Bazooka.glb`, is
 `viewer-4x/models/weapons/m1-bazooka.glb` (kept as delivered). It replaces
 the old one everywhere it is drawn (first-person rigs, held weapons, poses,
 a dropped kit) through a GLTFLoader plugin every page loader carries
@@ -254,11 +240,7 @@ here (the test pane was hidden).
 
 ## Range steps, and no help from the hip (2026-11-24)
 
-The owner, with three sight lines set with the tuner: "3 steps to adjust the
-distance you're aiming ... first is 15m ... 100m ... 200m ... arrow keys up
-and down maybe when in aim mode?" And of the hip ladder: "this makes the
-bazooka super easy to aim, can you remove it? also remove the yellow
-crosshair like we do in the sniper."
+The owner, with three sight lines set with the tuner: three range steps, 15, 100 and 200 m, perhaps on the arrow keys while aiming. And of the hip ladder: the hip ladder made the bazooka too easy to aim; remove it and the yellow crosshair, as with the sniper
 
 - **Steps** (`ads.js` `LAUNCHER_ADS.steps`): the bazooka's three rows, the
   owner's, each a whole ADS tune row (`tuneOf` takes the step's), so the
@@ -276,8 +258,7 @@ crosshair like we do in the sniper."
 
 ## Turret traverse (`turret-rig.js` `TURRET_TRAVERSE`, 2026-11-24)
 
-The owner: "we gotta have max rotation speed on tank turrets, I have a high
-sensitivity mouse, so the sherman can turn the turret very fast now". Retail's
+The owner: a maximum turret traverse speed, since a high-sensitivity mouse turned the Sherman's turret very fast. Retail's
 servo commands `input x maxSpeed` with only the wire's +-16 for a ceiling: a
 fast hand turned the Sherman's tower (`maxSpeed 35`) 412 degrees in a second.
 Under the flag each tank's turret is held to its real powered traverse
@@ -290,8 +271,7 @@ one second for the Sherman, Tiger and M10; 6 for the Sherman's elevation.
 
 ## Published (2026-11-24, version 81ba8884)
 
-The owner: "Publish everything man ... that means tank shells and everything
-can be published to the live site too". `TANK_GUNS.on` is now on unless
+The owner: publish everything, tank shells included, to the live site. `TANK_GUNS.on` is now on unless
 `?tankguns=0` (the flag every part above keys off: the shells and rockets,
 the armour, the sights, the turret traverse, the bazooka's sight and steps).
 With it:
@@ -299,21 +279,18 @@ With it:
 - **Every tank's turret** (`TURRET_TRAVERSE`): the rest of the turreted
   armour added (Sherman Calliope 24, M3 Grant 18, M11/39 14, Greyhound 15,
   Wirbelwind 30 and 20 up, Wespe 4), and the ease the owner asked about
-  ("Do turret turning back then have acceleration in their movements?"):
+  (whether turrets of the era accelerated when traversing):
   each capped axis winds up to its speed in 0.3 s and runs down in 0.3 s.
   Checked on the live Sherman rig at full input: 8, 16, 24 deg/s at 0.1,
   0.2, 0.3 s, then 16, 8 as it stops; elevation 2, 4, 6.
-- **Every tank gun gets AP and HE and the sight** (the owner: "just add the
-  two gun sights for the sherman shells for all of them for now, I'll make
-  custom later"): HE rows for the Panzer IV, Tiger, T-34, T-34-85, Chi-Ha,
+- **Every tank gun gets AP and HE and the sight** (the owner: give every tank the Sherman's two shell sights for now, with custom ones later): HE rows for the Panzer IV, Tiger, T-34, T-34-85, Chi-Ha,
   M10 and Pak 40, and `make_tank_sight.py` writes each gun its own pair from
   the owner's Sherman drawing, the rows moved to that gun's shells
   (`ui/assets/sights/<gun>-ap.svg`, `-he.svg`; a row past the circle, the
   Chi-Ha's long ranges, is left out). `tank-sight.js` picks the gun's own.
   Checked in a Panzer IV: Z, then X, `panzeriv-ap.svg` and `panzeriv-he.svg`
   loaded and drawn.
-- **The Panzerschreck as retail** (the owner: "German bazooka isn't ready
-  either, so don't do ADS, just do the original zoom"): its retail zoom and
+- **The Panzerschreck as retail** (the owner: the German bazooka was not ready either, so keep the original zoom instead of ADS): its retail zoom and
   cross, nothing drawn (`launcher-sight.js` `kinds`, `kit-swaps.js`
   `LAUNCHER`). Its rocket keeps the real flight and armour. Its sight points
   are kept in `ads.js` for later.
@@ -326,8 +303,7 @@ match the built ones.
 
 ## Turret caps on every tank of a kind (2026-11-24, published as b97a3e66)
 
-The owner: "strange, tiger tank is way faster to turn than the Panzer IV,
-M11/39 ... the turret". Two misses in `turret-rig.js` `traverseCap`:
+The owner: the Tiger's turret turned much faster than the Panzer IV's and M11/39's. Two misses in `turret-rig.js` `traverseCap`:
 
 - **Only the first tank of each kind on a level was capped.** GLTFLoader
   suffixes a repeated name, so a level's second Tiger's turret is
@@ -345,10 +321,7 @@ M11/39 ... the turret". Two misses in `turret-rig.js` `traverseCap`:
 
 ## Key hints (2026-11-25, published as 8daa3415)
 
-The owner: "there should be some ui telling you that you can change the
-range on the allied bazooka with the arrow keys ... each time you equip the
-bazooka for a couple of seconds", "also the tank gun sight and switching
-shell types". For 4 s (`hintSeconds`), above the weapon bar, key caps drawn
+The owner: a brief on-screen hint, each time the bazooka is equipped, that the arrow keys change its range, and for the tank gun sight and shell switching. For 4 s (`hintSeconds`), above the weapon bar, key caps drawn
 in CSS:
 
 - the bazooka coming to hand (`launcher-sight.js`): `RMB` AIM | up, down
@@ -361,8 +334,7 @@ for both.
 
 ## Bots engage at 600 m with the eight realistic guns (2026-11-27)
 
-The owner: "update the tank script for them to shoot longer now that we have
-realistic tank ballistics".
+The owner: let the tank AI fire at longer ranges now that the ballistics are realistic.
 
 - **What it was.** Retail's AI data gives every tank main gun `maxRange 250`.
   A bot's fire plan engages within 90% of that, so about 225 m.

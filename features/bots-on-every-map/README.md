@@ -1,7 +1,6 @@
 # Bots on every map (2026-11-23, not published)
 
-The owner, 2026-11-23: "Add bots for all maps in the single player mode. i'll
-sleep now so just make all of them, do your best, even the hard ones."
+The owner, 2026-11-23: a request to add bots to every singleplayer map overnight, the hard ones included, as far as possible.
 
 After Liberation of Caen (features/patch-1-6-content, "Bots on Caen") four
 levels in the menu still said NO BOTS, all for the same reason: no
@@ -90,10 +89,7 @@ game at a tenth of real time (1 s of game a 10 s), so timings from it mislead.
 
 ## Coral Sea's planes come back in 10 s (2026-11-23, not published)
 
-The owner: "increase the spawn rates of the airplanes on coral sea, when one
-has taken off and is away from the spawn point, spawn another one, say after
-10 seconds of it leaving the spawn point. both sides, both planes on the
-carrier."
+The owner: on Coral Sea, both sides' carrier planes should respawn about 10 seconds after the last one leaves its spawn point.
 
 The carriers' deck spawners (Hiryu: Zero, Aichi Val; Hornet: Corsair, SBD)
 hold one aircraft each, replaced only once it is wrecked or abandoned. On the
@@ -112,8 +108,7 @@ time, the pad's delay ran 10 -> 0, and a second Corsair stood on the pad at
 
 ## Coral Sea's bots spawn on the flight deck (2026-11-23, not published)
 
-The owner: "make sure enough bots spawn at the carrier deck, I think that's
-the middle spawn point". Each carrier is one spawn flag with three groups:
+The owner: enough bots should spawn on the carrier deck, likely the middle spawn point. Each carrier is one spawn flag with three groups:
 the bridge (seats the helm), the boat davits (seats a Daihatsu or LCVP) and
 the flight deck by the planes (seats a plane); every point seats its player
 (`setAIEnterOnSpawn`), and a bot draws at random from the points whose seat

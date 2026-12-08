@@ -1,7 +1,6 @@
 # The Natter's launch ramp as a rail (viewer-4x, 2026-11-12)
 
-The owner: "in secret weapons: the rocket planes on rails bounce and explode
-when you enter them, so the rail system must be implemented too".
+The owner: Secret Weapons' rail-launched rocket planes bounced and exploded on entry, so the rail system was needed.
 
 ## What was wrong
 

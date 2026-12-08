@@ -6,10 +6,7 @@
 BF1942 gives the Soviets the MP18.
 
 The owner, 2026-11-29: a PPSh-41 model (`PPSh41_refined_v6.glb`) to replace
-the MP18 the Soviet kits carry; then, on the first build: "probably use like
-thompson or stg 44 arms instead? idk, also the magazine reload is downwards,
-while the mp18 is sideways which would be wrong, your call mate, whatever is
-easiest".
+the MP18 the Soviet kits carry; then, on the first build: perhaps use the Thompson's or StG 44's arms, since the drum loads from below while the MP18 loads from the side; whichever is simplest.
 
 ## What it is
 
@@ -199,8 +196,7 @@ count this machine's level trees).
 
 ## Published (2026-11-30)
 
-The owner: "publish everything, inlcuding the test map, it's fine it's hidden
-from the main menu, but is accessible as a direct url". `deploy_list.py
+The owner: publish everything, including the test map, which is hidden from the menu but reachable by URL. `deploy_list.py
 --site out/deploy-4x/site`, then `npm run build && npm run deploy` from
 `tools/bf1942-models/deploy`: 27 files sent (15,011 already there), Worker
 version `6a3e69e9-7b40-4a0d-bb9a-aba8880abe58`, on 1942reforged.com and
@@ -219,9 +215,7 @@ publish.
 
 **2026-11-30:** the Kit Inspector (`kits.html`) now runs `ppsh-hold.js` too, so the Soviet medic there holds the PPSh-41 under its jacket as in the game (before, the MP18 clip's hand showed).
 
-**2026-11-30, third person on the Thompson's hold** (the owner: "the soviet
-medic still have weird hand placements, didn't we make it close to the
-thompson hand placement ... in the first person view?"). The Russian's pose
+**2026-11-30, third person on the Thompson's hold** (the owner: the Soviet medic's hands were still off; it was meant to be close to the Thompson's first-person hold). The Russian's pose
 (`RussianSoldier__PPSh41.pose.glb`, every body that holds it) keeps his body
 and the MP18's file, but takes `BritishSoldier__Thompson`'s three hold clips
 (`stand`, `crouch`, `lie`, the same Biped tracks) and its grip in the right

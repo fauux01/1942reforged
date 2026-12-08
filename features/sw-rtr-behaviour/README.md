@@ -227,9 +227,7 @@ stood still, and he asked which key flies it.
 
 ## The jets' exhaust (viewer-4x, 2026-11-12)
 
-The owner: "make every jet in secret weapons have like jet flames and smoke
-behind them like I remember the original game, I'm sure it's there somewhere
-right?"
+The owner: give every Secret Weapons jet the flames and smoke trail remembered from the original game
 
 - **Where retail has it:** the exhaust is not on the models. Each jet authors
   it as an armour effect at its full hit points, so it runs from spawn, and
@@ -330,11 +328,7 @@ not in how it is drawn:
 
 ### Engine off, jet smoke, and the rifle grenade's reach (2026-11-12)
 
-The owner: "check if a jet plane is off, it shouldnt show the flame like this.
-Check all jets for this bug. Also I think we can add a smoke for jets even if
-it wasn't in the original game, it's ok. Maybe take the smoke effect you get
-from bazookas? Also the grenade launcher on the rifle ... can you make this
-grenade go double the distance? It's too weak atm"
+The owner: a jet with its engine off should show no flame (check every jet); smoke for jets is fine even if retail lacks it, perhaps borrowed from the bazooka; and double the rifle grenade's range, which was too short
 
 - **The engine gate (house rule):**
   - Retail burns the beam on every jet from spawn, empty or not.

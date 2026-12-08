@@ -1,6 +1,6 @@
 # Bot performance plan (next 5-hour session)
 
-The owner, 2026-11-19: "plan your full bot optimization. Think about if you wanna try make everything in wasm instead? ... the goal in the next 5 hour session is getting substantially more frame rates."
+The owner, 2026-11-19: a request to plan a full bot optimisation, considering a WebAssembly rewrite, with a clear frame-rate gain as the goal of the next five-hour session.
 
 ## Where we stand (measured 2026-11-19, the owner's M1 Max, Brave, 60 Hz screen, live site)
 
@@ -221,7 +221,7 @@ Every one of these keeps the arithmetic exactly: the "certainly out" tests have 
 
 ## Round 6 (2026-11-19): the two frames between ticks
 
-The owner after round 5, on the live site: "it raises and drops constantly and is basically never 60 fps on my machine, and testers with real gaming computers struggle to get to 60 fps too, most are maxing at 30 fps".
+The owner after round 5, on the live site: the frame rate rose and fell constantly and almost never held 60; testers on gaming PCs also struggled to pass 30.
 
 **Why it flips.** On a 60 Hz screen the pacer (`frame-pacing.js`) holds 60 or 30, nothing between, by the 75th percentile of the frames' cost. Every 5 s a held 30 tries 60 for 1.2 s and falls back when it does not fit: the rise and drop the owner sees. Below that, it is the cost of the frames themselves.
 
@@ -253,7 +253,7 @@ The pair fitted two 60 fps frames between them, but the AI frame alone did not, 
 
 ## Round 7 (2026-11-19): measuring on the player's machine
 
-The owner after round 6: little or no gain, "start is very laggy, then a short period of 40-50 fps, then 30 fps after 1 min", and the same 30 at 2574x1976 and at 6400x3600 fullscreen. Their two readouts: at 2574x1976, CPU 18.2 ms and GPU 17.7 ms; at 6400x3600, CPU 22.9 ms and GPU 33.2 ms. Both over the 16.7 ms a 60 fps frame has, at either size; the pacer shows 30 for anything between 17 and 33 ms, which is why fullscreen looked no worse.
+The owner after round 6: little or no gain, a laggy start, a short spell at 40 to 50 fps, then 30 after a minute, and the same 30 at 2574x1976 and at 6400x3600 fullscreen. Their two readouts: at 2574x1976, CPU 18.2 ms and GPU 17.7 ms; at 6400x3600, CPU 22.9 ms and GPU 33.2 ms. Both over the 16.7 ms a 60 fps frame has, at either size; the pacer shows 30 for anything between 17 and 33 ms, which is why fullscreen looked no worse.
 
 **What the test pane cannot settle.** Its throttling moved frame times 10x between runs again (230 ms frames), and on this Mac the WebGL timer query does not time one pass on its own (per-pass queries in one frame came back as a running total). Only the player's own browser can say what each part costs. Hence the benchmark below.
 
@@ -396,7 +396,7 @@ The owner chose, of three ways on (fewer draws, the world's step in a worker, th
 
 **The pacer holds 60 on the median** (frame-pacing.js `HOLD_QUANTILE`, `holdPreferred`; map.html `?pacehold=0` for the old rule): at the preferred beat (60 fps) or slower, the beat is held, or taken, while the median frame (CPU, the screen's arrivals) fits it with `MARGIN_MS` to spare; the 75th percentile still decides everywhere else. A frame over the beat slips a refresh (8.3 ms at 120 Hz). Simulated (a 120 Hz screen, frames with a median of 15 ms and a slow quarter of 17-19): the old rule 40 fps, every frame at 25 ms; the new 48.7 fps, half the gaps 16.7 ms and half 25. Light frames (11-14 ms) stay at 60 and too-heavy ones (median 18.5) at 40 under both. On the page it loads and paces as before (the briefing at 120). Not judged by eye: whether an uneven 49 reads better than a steady 40 is the owner's call (`?pacehold=0` against the default).
 
-**Published 2026-11-20** at the owner's word ("can we publish the newest version?"): 1942reforged.com, Worker version c3554ded, 158 files changed. Everything since round 6 went with it: the AI split over two frames, the shadow-pass fixes, the shock waves' pooled materials, the diagnostics and benchmark, the AI worker on by default, the corpse merge and rest, the gore stumps' shadows and the pacer's hold at 60. Checked live: the worker modules served, the worker ready in 3.1 s on Anzio with 64 bots and answering every tick.
+**Published 2026-11-20** at the owner's word (a request to publish the newest version): 1942reforged.com, Worker version c3554ded, 158 files changed. Everything since round 6 went with it: the AI split over two frames, the shadow-pass fixes, the shock waves' pooled materials, the diagnostics and benchmark, the AI worker on by default, the corpse merge and rest, the gore stumps' shadows and the pacer's hold at 60. Checked live: the worker modules served, the worker ready in 3.1 s on Anzio with 64 bots and answering every tick.
 
 **Fixed and published the same night (version f32f723c): a slab across the sky.** The owner's Berlin screenshots showed a huge flat shape over the street, flickering, with its shadow. Cause: the corpse merge. bot-merge.js binds a rigid part (helmet, pack, weapon) to its bone with the inverse of the bone's matrix at the build, and caches the shape for every man of the same parts. A corpse's merge is built again after the death (the weapon hidden), and gore shrinks a severed limb's bone to a thousandth (gore.js, ragdoll.js `_shrink`): a decapitated man's helmet was bound with an inverse 1,000 times the man, and the next man in that kit to reuse the shape drew his helmet a thousandfold. Caught in the pane: 30 s into Berlin, two merged meshes with a `Bip01_Head` inverse at scale 1,000. Fix (bot-merge.js `wholeScale`): a new shape is refused while a rigid part's bone is off the man's own scale by more than 10 %; such a body stays on its parts, and a shape cached from a whole body is still reused (a cut bone then collapses its part, as it should). Checked: 80 s of Berlin, 43-47 corpses, about 50 gore stumps (necks among them), no inverse over scale 3, the living still merged (59 builds, none refused).
 
@@ -455,11 +455,11 @@ Checked in the pane: a body seen from 3 m drawn batched and on its parts, over i
 
 ### Lifetimes
 
-The owner: "we can reduce the time a body/parts are rendered". A body now lies at least 45 s (`CORPSE_MIN_SECONDS`, was 60), a severed part 40 s (`GORE.pieceSeconds`, was 60). The pools stay 120 s: one call for all of them.
+The owner: bodies and parts could be shown for less time. A body now lies at least 45 s (`CORPSE_MIN_SECONDS`, was 60), a severed part 40 s (`GORE.pieceSeconds`, was 60). The pools stay 120 s: one call for all of them.
 
 ### The men's shadows: a torso floating above the ground
 
-The owner: "the bots shadow only show the torso when they are alive". Between 15 and 50 m a man on his parts, and any man in a seat, cast only his largest skinned mesh (round 7, `BOT_SHADOW_DETAIL`): the body is two primitives, `RussBody`/`RussBody_1` (`GerBody`/`GerBody_1`), one per material, and the largest is the jacket. Now that mode casts every primitive of that mesh and the head's largest. Read off the shadow pass: a seated man cast `GerBody` alone, now `GerBody`, `GerBody_1` and `Ger1Face_1`. A merged man (most men past 15 m) cast whole already.
+The owner: a live bot's shadow showed only its torso. Between 15 and 50 m a man on his parts, and any man in a seat, cast only his largest skinned mesh (round 7, `BOT_SHADOW_DETAIL`): the body is two primitives, `RussBody`/`RussBody_1` (`GerBody`/`GerBody_1`), one per material, and the largest is the jacket. Now that mode casts every primitive of that mesh and the head's largest. Read off the shadow pass: a seated man cast `GerBody` alone, now `GerBody`, `GerBody_1` and `Ger1Face_1`. A merged man (most men past 15 m) cast whole already.
 
 ### Round 10, the owner's benchmark (Berlin, M1 Max, a 60 Hz screen this time)
 
@@ -530,7 +530,7 @@ Noise 0.0 (-2.8..0.9). Rest batch 1.3 (0.7..3.6), mean 1.2; soldier merge 1.0, m
 
 ## Round 15 (2026-11-20): what measured nothing taken out; the trees out of the walk; the bots' frame in parts
 
-- **Taken out** (the owner: "you will remove the ones that are not measurable or not worth it"): the driven hull merge (vehicle-detail.js, round 9: nothing in three of the owner's runs, and every frame rewrote the turning parts' vertices); the two shadow candidates (every third frame: 0.5 ms for moving shadows updated 13 times a second at the paced 40; soldier shadows 30 m: nothing), with `BOT_SHADOW` a constant again. Particle culling left the A/B run but stays on (effects.js `EFFECT_CULL`): a flag, never a cost, and the GPU no longer draws particles behind the camera, which the A/B's JavaScript cannot see.
+- **Taken out** (the owner: remove the ones that cannot be measured or are not worth it): the driven hull merge (vehicle-detail.js, round 9: nothing in three of the owner's runs, and every frame rewrote the turning parts' vertices); the two shadow candidates (every third frame: 0.5 ms for moving shadows updated 13 times a second at the paced 40; soldier shadows 30 m: nothing), with `BOT_SHADOW` a constant again. Particle culling left the A/B run but stays on (effects.js `EFFECT_CULL`): a flag, never a cost, and the GPU no longer draws particles behind the camera, which the A/B's JavaScript cannot see.
 - **The trees of what is baked whole hidden** (rest-batch.js `showTree`, `?resttrees=0` off, the A/B's `batched trees hidden`): a body's group, a part's, a kit's, once every part it gave was baked, so no pass walks its bones and nodes. Shown again when it leaves the batch, when the batch is not drawn, and always where something of it could not be baked. Bodies out of view were already hidden by their cull, so the walk shrank less than hoped (5,911 nodes shown with 27 bodies batched, 6,149 before); the pane's A/B: 0.0, mean 0.3. The owner's run decides whether it stays.
 - **Awake ragdolls stepped out of view** (bot-visuals.js `stepCorpses`): a ragdoll's clock ran only while it was stepped, and a body out of view after 4 s was not: it stayed awake where it was, held its ragdoll slot (a death near the player then fell on its clip) and was never batched (6 of the owner's 42). An awake ragdoll is now stepped until it sleeps (6 s at the most). In the pane: 27 of 28 batched, none awake.
 - **The bots' frame in parts** (`?diag`, the report's `visualsParts`): the bodies lying (`corpses`), then each man's placing, his merge and shadow switch, his gait and state, his animation step (the mixer, the hips' twist) and what follows it (his matrices, aim bend, flinch, canopy). In the pane (visuals 1.6 ms): step 0.61, corpses 0.25, post 0.13, place 0.11, mergeShadow 0.08, gait 0.05; the rest is the dead and seated men's paths, not timed apart.

@@ -1,9 +1,7 @@
 # Underwater view
 
-The owner, 2026-12-05: "would it be possible to make a underwater shader
-somehow? when I swim in 1st person view I can see underwater like this". Then:
-"should be low visibility, like foggy with shorter view distance because many
-of the times the underwater ground is kinda ugly".
+The owner, 2026-12-05: whether an underwater shader was possible, given what swimming in first person showed. Then:
+low visibility, foggy with a short view distance, since the sea floor is often unattractive.
 
 Retail draws nothing for a camera below the water plane. This view is a local
 invention.

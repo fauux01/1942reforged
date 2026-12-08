@@ -43,7 +43,7 @@ level's name, a speed that gusts). Two draws, moved in the vertex shader.
 
 A round that strikes the world or a hull throws white-hot sparks that cool
 to orange and fall: armour and metal every time (14..26 sparks, the owner:
-"especially tanks and metal objects", with a small flash of light), stone
+tanks and metal objects most of all, with a small flash of light), stone
 45 %, the ground 15 %, wood 10 %, water never; stone and ground a puff of
 dust too.
 
@@ -171,7 +171,7 @@ street outside orange, tracer counts per weapon (5 MG rounds: 1 tracer,
 
 ## No flash off a blade (2026-11-13)
 
-The owner: "using the knife emits light". The knife's stab is a FireArms like
+The owner: the knife gave off light. The knife's stab is a FireArms like
 any gun. Its round is a `bullet` (`KnifeProjectile`, 50 m/s, 0.07 s), so
 `flashKindOf` lit it as a rifle shot. A round whose template names a knife,
 a bayonet, a stab or a melee now gives no flash. That covers the vanilla
@@ -187,11 +187,8 @@ Checked on El Alamein as the British assault:
 
 ## Ash and embers in the sun tuner (2026-11-16)
 
-The owner: "integrate this effect together with the &suntune=1 ... I wanna add
-this effect to a couple of different other maps", and embers ("tinders") that
-"glow in different colors and disappear at various times randomly as the
-flame dies midair, and sometimes it goes through the terrain ... keep it
-simple", both with "drop rates, wind, gust etc just like snow and rain".
+The owner: add this effect to the sun tuner so it can be used on other maps, and embers ("tinders") that
+glow in varied colours and die out at random times in mid-air, sometimes passing through the terrain, kept simple, both with "drop rates, wind, gust etc just like snow and rain".
 
 - **The tuner's ASH AND EMBERS section** (`ambient-particles.js`
   `mountAirPanel`, under WEATHER). It has Ash and Embers buttons and these

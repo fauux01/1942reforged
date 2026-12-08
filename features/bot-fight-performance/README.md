@@ -290,8 +290,7 @@ catalogue and the menu art, which this pass does not touch.
 
 ## 64 bots in viewer-4x: the lag spikes (2026-11-10)
 
-The owner: "constant lag spikes, even tho the game says it's running on 30-50
-fps". Measured on Berlin with 64 bots at skill 0.5, muted, in the page's own
+The owner: constant lag spikes, though the counter read 30 to 50 fps. Measured on Berlin with 64 bots at skill 0.5, muted, in the page's own
 loop through `__renderOnce` (CPU per frame; the GPU and audio not counted), with
 the JS self-profiler (`serve_viewer.py` sends `Document-Policy: js-profiling`).
 
@@ -336,8 +335,7 @@ the JS self-profiler (`serve_viewer.py` sends `Document-Policy: js-profiling`).
   - Simulated on a 120 Hz screen with 20-30 ms frames: unpaced, the gaps
     alternate 25/33 ms (and the 30 Hz ticks 0/1/2 a frame); paced, every gap is
     33.3 ms. `?shots` runs unpaced unless it asks.
-  - **Second pass, the same day.** The owner: "it says 90 fps ... still low
-    frame rate".
+  - **Second pass, the same day.** The owner: the counter read 90 fps but the game still felt slow.
     - The FPS readout (`console-commands.js`) ran its own animation callback,
       so it counted the screen's refreshes, and pacing skips most of them.
       It now shows the frames drawn (`drawnFps`), with a second line:
@@ -454,8 +452,7 @@ alternate frames.
 
 ## 60 fps: fewer draws (2026-11-10, viewer-4x, second pass)
 
-The owner: "I can max get 40 fps, usually 30 fps still. Do what you need to
-reach 60 fps please with 64 bots."
+The owner: 40 fps at most, usually 30; the target is 60 fps with 64 bots.
 
 **What the draw costs.**
 - Rendering Berlin's view with the camera turned to the sky still costs
@@ -531,7 +528,7 @@ The owner's readout on their own screen is the measurement for Wake.
 
 ## 60 fps: the GPU was the wall on a retina screen (2026-11-10, third pass)
 
-The owner, after the draw-call pass: "they sit at 30 fps on average".
+The owner, after the draw-call pass: about 30 fps on average.
 
 - Muted or not, frames cost about 12 ms of CPU in this pane's measurements.
 - Driving the page's own loop (`window.__mainLoop` under `?shots`) at a
@@ -692,8 +689,7 @@ draw's cost is per call, not per pixel, and the window size changes nothing.
 
 ## Parked hulls merged, the frames balanced (2026-11-11, viewer-4x)
 
-The owner: "it's still around 30 fps, please make it 60 fps... don't ruin
-the game".
+The owner: still about 30 fps; the target is 60, without hurting the game.
 
 **Measured in the real loop.** `__mainLoop` was driven against a simulated
 120 Hz display (`__run120` in the session's harness): each callback gets the
@@ -755,8 +751,7 @@ go. Levers, by size:
 
 ## Stuck at 30: the pacer, the double pass and the garbage (2026-11-11, viewer-4x)
 
-The owner, minutes into a round: "it's still stuck at 30 fps... maybe
-there's something deeper going on?" There was: three things, none of them
+The owner, minutes into a round: still at 30 fps, suggesting a deeper cause. There was: three things, none of them
 the bots' count.
 
 1. **The pacer never tried 60** (`frame-pacing.js`). A held beat tried one
@@ -926,7 +921,7 @@ complex rung (`select_lod_alternative` by role).
   one view across Wake, vehicle draws fell from 272 to 135 and the frame from
   714 to 577 calls. The owner saw no frame rate gained: the frame is held by
   the world tick and the AI, not those draws. The carrier's far rung
-  "looks so funky... you can see it too obviously". Hence the 2.5 and the
+  looked odd and too obvious. Hence the 2.5 and the
   size limit, which leave far fewer swaps in a view.
 - The landing craft's map icon had no size and drew at its 64 px, four
   times over: `hud-feed.js` `LOCAL_MINIMAP` gives it 20 map pixels.

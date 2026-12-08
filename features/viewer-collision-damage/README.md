@@ -242,8 +242,7 @@ Ledger: PHY-16 and COL-4, annotated.
 
 ## 2026-11-13: a wreck on the sea goes under (viewer-4x)
 
-The owner: "when planes crash into the water they should sink and make a big
-splash, right now it crashes into the water like it was ground."
+The owner: planes crashing into water should sink with a big splash, not hit it like ground.
 
 The flown plane already reached the sea (2026-10-10 above), and its death in
 the water already played the water tier: every vanilla plane authors

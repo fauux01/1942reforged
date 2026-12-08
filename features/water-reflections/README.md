@@ -4,9 +4,7 @@
 by the Hornet, and from its deck). Published 2026-11-30 (see the end). Local mod, not retail:
 BF1942's water reflects the level's sky cube only.
 
-The owner, 2026-11-30: "wonder if you can try to improve the water shader?
-test on Coral Sea, I kinda wanna try to see if it's possible to get actual
-reflections?"
+The owner, 2026-11-30: improve the water shader, testing on Coral Sea, and try real reflections
 
 ## How
 
@@ -56,9 +54,7 @@ No shader errors. Cost on this Mac (2560x1440 frame, 1280x720 reflection):
 
 **Published 2026-11-30** (Worker version b88c2246): 16 changed files read back from 1942reforged.com byte for byte.
 
-**The VIDEO setting (2026-11-30).** The owner: "do &waterreflectscale=0.3 as
-standard ... or add a new graphics settings where you can choose reflection
-quality incl. off option". OPTIONS > VIDEO > WATER REFLECTIONS: Off, Low (a
+**The VIDEO setting (2026-11-30).** The owner: make &waterreflectscale=0.3 the default, or add a reflection quality setting including off. OPTIONS > VIDEO > WATER REFLECTIONS: Off, Low (a
 0.3-size view, the default) and High (0.5), kept with the other video
 settings (`video-settings.js` `waterReflections`, applied live by
 `video-apply.js` through `setWaterReflections`). `?waterreflect=0` and

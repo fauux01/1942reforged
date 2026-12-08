@@ -206,11 +206,9 @@ Not checked:
 
 ## The loading screen's field manual (2026-11-16)
 
-The owner: "can you add these tool tips to the random field notes when loading
-any map?", with a list in ten parts (flags and tickets, infantry, scouts and
+The owner: add these tips to the random field notes on every map's loading screen, with a list in ten parts (flags and tickets, infantry, scouts and
 artillery, medics, engineers, armour, aircraft, ships, map-specific, veteran
-lore). Then: "make a new one load each 5 seconds while loading, don't need no
-animation, just new tips appear", and "force the map specific tips to be in
+lore). Then: show a new tip every 5 seconds while loading, without animation, and "force the map specific tips to be in
 the rotation early ... and map specific tips can't be displayed on other maps,
 only the ones they belong to".
 
@@ -247,8 +245,7 @@ only the ones they belong to".
 
 ## In-game HUD, designed in Figma (2026-11-16)
 
-The owner: "build a new HUD for in game ... Look for the 'HUD in game' Frame
-... It should follow the design language of the rest of the project". Figma
+The owner: build a new in-game HUD from the Figma frame 'HUD in game', in the project's design language. Figma
 file `tTEyPrv2qixsT1qKLSj1Ct`. This is the design only; the game is not
 changed yet.
 
@@ -289,10 +286,7 @@ changed yet.
 
 ### The HUD, simpler (the owner's sketch, revised)
 
-The owner: "something a bit simpler, I don't like HUD clutter that much, but I
-do like that cool ammo visualisation they got in the OG game ... We still
-gotta figure out sprinting too. Please work from my new suggestion ... it's
-not completely logical yet". Their sketch is the second "HUD in game" frame
+The owner: a simpler HUD with less clutter, keeping the original game's ammo graphic, with sprinting still to be designed, working from the revised suggestion, which was not yet fully worked out. Their sketch is the second "HUD in game" frame
 (118:413), left as it is. The fixed copy is "HUD in game / revised" (128:428),
 with "HUD notes (revised)" beside it.
 
@@ -325,10 +319,7 @@ with "HUD notes (revised)" beside it.
 
 ## Trebuchet MS everywhere in game, and the hurt vignette (2026-11-16)
 
-The owner: "Please change all the UI font to Trebuchet MS like the rest of
-the game, and if you are using any other font in game you gotta change it back
-to Trebuchet MS too", and "a red vignette when you get hurt, it can flash, and
-when you are 10% health it can pulsate until you get healed".
+The owner: change every UI font to Trebuchet MS, as in the rest of the game, and a red vignette that flashes when hurt and pulses below 10 % health until healed.
 
 **Fonts in the game page (`viewer-4x`):** one stack, `"Trebuchet MS",
 "Lucida Grande", "Lucida Sans Unicode", sans-serif`.
@@ -375,9 +366,7 @@ HUD, on top of retail's own 0.2 s wash and arc (soldier-hud.js), which stay.
 
 ### v2 polish: the headshot icon and the rest (2026-11-16)
 
-The owner: "I do want headshot icon, can you make a vector shape of strokes?
-Just a simple crosshair, not detailed as it will be the same size as the kill
-feed text size, apply the rest of your tweaks too".
+The owner: a headshot icon as a simple stroked crosshair, sized to the kill feed text, plus the other tweaks.
 
 - **`HUD / Icon / Headshot`:** a 14 px ring with four ticks, strokes only,
   `#d4df97` at 1.5 px, imported from SVG and editable. It replaces the
@@ -475,11 +464,7 @@ UI, and `?modernhud=0` keeps the retail HUD with the rest of the new UI.
 
 ## The command wheel, designed in Figma (2026-11-16)
 
-The owner: "let's rework the commands, radio and shout commands, what about a
-central circular command line ... holding down Q to get this in the center of
-the screen? kinda annoying to have to hold down fn+f1 to talk on a mac ... it
-fills the whole screen and are sectioned like a pizza slice ... You hold down
-Q and push your mouse to the correct quadrant then release the q button", and
+The owner: rework the radio and shout commands into a central radial menu: hold Q, push the mouse into a sector of a full-screen, pizza-sliced wheel and release Q, since holding fn+F1 on a Mac is awkward, and
 "there might be too many commands to fit on one circle layer, do we need two
 layers?". Design only; the game is unchanged.
 
@@ -669,8 +654,7 @@ Checked on Stalingrad (muted), 1600x900:
 
 ### H hides the modern HUD too (2026-11-16)
 
-The owner: "hide the new HUD/UI when clicking H like the old system ... think
-we just forgot it". H's cinematic view (`map.html` `setCinematic`) hides a
+The owner: H should hide the new HUD as it did the old one; likely an oversight. H's cinematic view (`map.html` `setCinematic`) hides a
 list of elements under `body.bf-cinematic`, and the list predated the modern
 HUD.
 
@@ -680,13 +664,12 @@ HUD.
 - Checked (Stalingrad, muted): H turns `.hm-screen` hidden and leaves a clean
   view; a second H brings it back.
 
-**A longer push to open a category (2026-11-22).** The owner: "selecting categories is too sensitive, it should be activated maybe with twice as long mouse movement as it is now". `COMMAND_WHEEL.push` went from 120 to 240 mouse px, and the pointer's `reach` from 160 to 280 so it can get there. A slice still lights at 26 px (`dead`), and the push meter fills over the new distance. Checked: pushing up in 20 px steps, the meter rose evenly and the Spotted category opened at 240.
-Published as version 7d945556 on 1942reforged.com (2026-11-22, the owner: "Just publish this after you've adjusted it"); `command-wheel.js` read back from the live site byte for byte.
+**A longer push to open a category (2026-11-22).** The owner: opening a category was too sensitive; it should need about twice the mouse movement. `COMMAND_WHEEL.push` went from 120 to 240 mouse px, and the pointer's `reach` from 160 to 280 so it can get there. A slice still lights at 26 px (`dead`), and the push meter fills over the new distance. Checked: pushing up in 20 px steps, the meter rose evenly and the Spotted category opened at 240.
+Published as version 7d945556 on 1942reforged.com (2026-11-22, the owner: publish this after the adjustment); `command-wheel.js` read back from the live site byte for byte.
 
 ## The vehicle HUD, designed in Figma (2026-11-17)
 
-The owner: "can you rework the vehicle HUD in Figma? keep the original weapon
-icons and stuff, yk? like bombs and bullet icons in a fighter aircraft".
+The owner: rework the vehicle HUD in Figma, keeping the original weapon icons, such as a fighter's bomb and bullet icons.
 
 ### What the in-game vehicle HUD carries (`vehicle-hud.js`)
 
@@ -791,8 +774,7 @@ The owner: "Build it in game", the Figma frames above.
 
 ## The campaign briefings (2026-11-17)
 
-The owner: "finish adding briefing maps from the OG campaign briefing and
-text, unique for each map that have available brief". Berlin's map was
+The owner: add the original campaign briefing maps and text to every map that has one. Berlin's map was
 converted by hand on 2026-11-15; `tools/bf1942-models/extract_campaign_briefings.py`
 now does every exported level of the three vanilla packs.
 
@@ -851,8 +833,7 @@ count shows that many rounds, 0 the empty clip.
 
 ## Two fixes (2026-11-17)
 
-**The loading screen's seam.** The owner: "a weird gradient bug right above
-the loading screen and the <hr> line, it should be one smooth gradient".
+**The loading screen's seam.** The owner: a gradient seam above the loading screen and its rule line, which should be one smooth gradient.
 `.lm-edge` (`ui/theme.css`), the left-side darkening behind the title,
 covered the top 70% and stopped in a straight line just above the divider,
 so on light art the left half stepped from darker to lighter there (not a
@@ -875,9 +856,8 @@ machine guns (Sherman, Panzer IV, the Browning) read Heat as before.
 
 ## The old HUD's flash, and the F1..F8 radio retired (2026-11-18)
 
-The owner: "when you exit class selection in-game the old in-game HUD is
-visible before it goes to the new layout, with minimaps and such", and, with
-the hold-Q command wheel in, "disable the old F1 F2 F3 etc system and hud".
+The owner: leaving class selection in game briefly showed the old HUD with its minimaps before the new layout, and, with
+the hold-Q command wheel in, disable the old F1, F2, F3 radio system and its HUD.
 
 **The flash** (`modern-hud.js`):
 - **Cause:** the new HUD came up only once the soldier was alive, dead or

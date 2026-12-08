@@ -1,8 +1,6 @@
 # Terrain detail grain without the grid
 
-The owner, 2026-12-05: "the way detailed texture on any map is laid out, it's
-very old fashioned with small repeating patterns in a grid. is there a way to
-break up this repeating pattern that looks a bit ugly?"
+The owner, 2026-12-05: the detail textures repeat in a small, dated-looking grid; break up the pattern
 
 ## The cause
 

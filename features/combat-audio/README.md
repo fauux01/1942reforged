@@ -1,6 +1,6 @@
 # Combat audio by distance (local mod)
 
-The owner, 2026-11-17: "I'm still not happy with the distant audio system",
+The owner, 2026-11-17: the distant audio still needed work,
 asking for a real-time system that turns the existing close gunfire and
 explosion sounds into believable distant ones (frequency-dependent
 attenuation, transient shaping, direct vs reflected, outdoor reflections,

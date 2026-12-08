@@ -1,7 +1,6 @@
 # The moving sea (viewer-4x)
 
-The owner, 2026-11-09: "we gotta work on the water shader, it's really ugly
-atm, maybe we can add some waves and more moving texture", with Wake as the
+The owner, 2026-11-09: the water shader needed work, with waves and more texture motion, with Wake as the
 test bed. All of it is `tools/bf1942-models/viewer-4x/water-look.js`, wired in
 `level-sky.js` `setupWater`. `?water=retail` puts the old flat water back.
 
@@ -146,8 +145,7 @@ torpedo hangs too low on the plane, runs too fast and passes through boats.
 ## The shore flickering in flight (2026-11-10)
 
 The owner: the shore foam "kinda flickers slightly", and the very light blue
-shallows have "some render glitch when the sea shader interacts with the 3D
-terrain. It's only really visible when you fly".
+shallows have a rendering fault where the sea meets the 3D terrain, mostly visible from the air.
 
 **Measured.** I flew the camera along Wake's east shore at 150 m (x 1640,
 heading west, pitched 0.42 rad down) and counted pixels whose change between
@@ -191,8 +189,7 @@ At 1.5 m a frame (a plane's pace) the counts fell from 6,550 to 5,960.
 
 ## A pale line round the reef (2026-11-11)
 
-The owner, flying over Wake: "the edge of the terrain of the map have this
-weird light trail going around the rim". It is the reef's outer rim. Wake's
+The owner, flying over Wake: a strange light trail ran around the rim of the map's terrain. It is the reef's outer rim. Wake's
 shelf sits 4-6 m down and drops to 45 m within one heightmap step, and along
 the drop the seabed rises to a crest 2-3 m under the surface. The shader took
 any water that shallow for a beach: the colour used the pixel's own depth

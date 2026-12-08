@@ -1,9 +1,7 @@
 # The owner's ADS model edits for the StG44, BAR 1918 and MP18
 
 The owner, 2026-11-18, with `stg44-ads-2.glb`, `bar-1918-ads-2.glb` and
-`mp18-ads-2.glb` (in `~/Claude`): "replace the glb files for these 3 machine
-guns, i did it to get a better designed ADS models, but keep the 4x scaled uv
-maps for all 3, so don't use the texture files for these glb files". Then:
+`mp18-ads-2.glb` (in `~/Claude`): replace the three machine guns' glbs with these better-shaped ADS models, keeping the 4x-scaled UV maps (so not using the textures in these files). Then:
 "keep the ADS settings from the &adstune=1 for these weapons, I haven't
 changed positions".
 
@@ -80,12 +78,11 @@ Set with `&adstune=1` on the new models and written into `ads.js`:
 - `Mp18: { centreRear: true, notch: 0.001, rearX: -0.00035, up: -0.0005,
   right: 0, eye: 0.75, flash: [0.015, -0.01, -0.035] }` (it was
   `notch 0.01025, rearX -0.00235, up -0.01, right -0.002`).
-- **StG44:** no change (the owner: "stg44 need no ADS adjustments").
+- **StG44:** no change (the owner: the StG44 needs no ADS adjustment).
 
 ## The BAR again: bar-1918-ads-3 (2026-11-18)
 
-The owner: "replace the old with this slightly adjusted bar-m1918, this is the
-newest, I'll do the ADS adjustments if it's needed".
+The owner: replace the BAR with this newer, slightly adjusted bar-m1918; they would tune its ADS themselves if needed.
 - **What changed from `-2`:** the same parts and point counts. The two
   ladder-sight pieces sit 0.69 mm lower (their node translation).
 - **Grafted again** into all 23 BAR files (third-person models, rigs,

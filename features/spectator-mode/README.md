@@ -4,11 +4,7 @@
 (on foot, the Stuka's pilot and rear gunner, the Bf 109's pilot). Published 2026-11-30 (see the end). Local mod, not retail: BF1942's own spectating is a dead player's
 free camera.
 
-The owner, 2026-11-30: "add spectator mode beside free cam for singleplayer,
-where I can follow any bot in 3rd person and first person view, to see them
-ADS, aim, run around, yk, same with bots flying, driving, sailing etc. Should
-be able to cycle through all the bots in a match, maybe also select from the
-leaderboard."
+The owner, 2026-11-30: a singleplayer spectator mode beside the free camera, following any bot in third or first person (aiming, running, flying, driving, sailing), cycling through all bots or picking one from the scoreboard
 
 ## How to use it
 
@@ -59,9 +55,7 @@ up in `map.html` (`initSpectator`).
 
 ## The lens (2026-11-30)
 
-The owner: "can you get the fov to be the same as the Player? the guns seems
-very stretched ... world and first person hands and weapons you are holding
-might be different fov". They are: the player sees the world through his
+The owner: match the player's field of view, as the guns looked stretched; the world and the first-person hands and weapons might use different fields of view. They are: the player sees the world through his
 field of view (`soldier.js` `VIEW`, the VIDEO setting, 57.3 degrees by
 default) and his arms and weapon through the weapon's own first-person lens
 (`set1pFov`, about 27 degrees), in a pass of their own. The spectator had

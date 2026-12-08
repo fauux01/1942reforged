@@ -1,6 +1,6 @@
 # The 1942 Reforged mark
 
-The owner, 2026-11-18, with their own logo ("1942" in stone over "REFORGED"): "can you try to replace this with all the battlefield 1942 logos? You think it's a good idea to label it something else, but be open about it being a heavily modified Battlefield 1942 web clone?"
+The owner, 2026-11-18, with their own logo ("1942" in stone over "REFORGED"): replace every Battlefield 1942 logo with this, rename the project while being open that it is a heavily modified Battlefield 1942 web remake, and give an opinion on that
 
 ## What changed (viewer-4x)
 

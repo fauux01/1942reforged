@@ -282,8 +282,7 @@ where there were none.
 
 ## The item-change sound (2026-11-13, viewer-4x)
 
-The owner: "can you add the iconic sound effect when switching slots in your
-inventory? I think it's silent still". It was.
+The owner: add the classic sound when switching inventory slots, which was still silent. It was.
 
 - **The source.** `menu/MenuSound.ssc` (vanilla `menu.rfa`) has a patch
   named `selectItem`. It plays `menuchange.wav`, then four foley samples

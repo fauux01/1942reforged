@@ -5,8 +5,7 @@ it can be.
 
 ## The view no longer turns over at the top and bottom
 
-"When you look directly up and down completely to the max, the camera/mouse
-flips." Retail's on-foot view clamp is 95 deg each way (`AIM_PITCH_LIMIT_DEG`
+Looking fully up or down made the camera flip over. Retail's on-foot view clamp is 95 deg each way (`AIM_PITCH_LIMIT_DEG`
 38 through the camera's 2.5, `PITCH_LIMIT_DEG`, ledger VIEW-14), a little
 past straight up and down, and past the pole the view turns over. The page
 now applies `VIEW_PITCH_LIMIT_DEG`, 89 (`viewer/soldier.js`); retail's 95 is
@@ -101,8 +100,7 @@ weight 0.53 at 85 ms, 0.25 at 170 ms, gone by 250 ms (was about 1.4 s).
 
 ## Walk to run in first person (2026-11-15)
 
-The owner: the first-person blend between running and walking "is too slow to
-switch from one another ... a more natural way to be faster".
+The owner: the first-person blend between running and walking switched too slowly and should blend faster, more naturally.
 
 Walk, run and crouch walk all carry `morphFactor` 0.5 in the arms' clips, the
 same across all 52 first-person rigs, and the blend lasts `1 / morphFactor`,
@@ -117,10 +115,7 @@ the owner did not ask about.
 
 ## The sights knocked out of line (2026-11-30)
 
-The owner: "when there's explosions, or if you're running or if you're
-moving your mouse fast around, the gun has latency in movements, but I also
-want latency in rotation. With that I mean that the two points that align
-when you aim, should be misaligned more when these things happen".
+The owner: the gun already lagged in position during explosions, running and fast mouse movement; it should lag in rotation too, so the two aligned sight points drift apart in those moments.
 
 The trailing offset (`viewmodel-sway.js`) turns the drawn gun about the eye,
 which swings every point of it along its own line of sight: the rear sight

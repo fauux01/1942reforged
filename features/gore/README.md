@@ -120,9 +120,7 @@ man's wound goes to his hull); decals on moving vehicles.
 
 ## The human's corpse vanished, and his death cost a second (2026-11-13, viewer-4x)
 
-The owner: "now when the player dies, the body dissapear and it always have a
-lag spike when you die now, is it because of the player shadow we enabled
-maybe?" Both, and both came with the lighting becoming the page's default.
+The owner: the body now vanished on death and every death caused a lag spike, possibly from the new player shadow. Both, and both came with the lighting becoming the page's default.
 
 - **The vanished corpse.** In first person his figure is drawn only into the
   sun's shadow (`foot-body.js` `shadowOnly`, the own shadow: every mesh on

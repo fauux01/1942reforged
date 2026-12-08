@@ -5,10 +5,7 @@ by `map.html` after the capture rings. `?flaghoist=0` turns it off.
 
 ## What the owner asked
 
-"In later BF games the flag you capture actually gets hoisted down
-automatically when you stand within the capture zone ... you see the enemy flag
-or the neutral flag go down, and your flag goes up. Don't need anything fancy
-with animation, just linearly go down the pole to a suitable point." Unsure of
+Later Battlefield games lower the enemy or neutral flag and raise yours while you stand in the capture zone; no elaborate animation, just a linear move along the pole to a suitable point. Unsure of
 the exact rules, the owner suggested a two-stage process (an enemy flag down to
 neutral first, then yours up) and asked for the best solution.
 

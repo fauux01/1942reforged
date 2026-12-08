@@ -19,8 +19,7 @@ Paths below are under `tools/bf1942-models/viewer-4x/` unless they start with
    does nothing at all today: no spotting and no marker. Two separate paths
    are broken (below). It is a small fix.
 2. **Retail artillery spotting: built, but switched off for a player on
-   foot.** On 2026-11-13 the owner asked that binoculars "spot enemy targets
-   instead of requesting artillery". That change turned off the marker and,
+   foot.** On 2026-11-13 the owner asked that binoculars spot enemy targets rather than request artillery. That change turned off the marker and,
    because of a wiring bug, the spotting too. The gunner's side works: the
    view through a marker, the HUD and the bars. With the switch flipped back
    in the browser, the whole retail flow ran.
@@ -29,10 +28,8 @@ Paths below are under `tools/bf1942-models/viewer-4x/` unless they start with
 
 ## Built 2026-12-07 (evening): long calls, high arcs, the AT25 grounded
 
-The owner: "I keep pressing F and nothing happens when in zoomed in view";
-"make the artillery be able to go higher up with the barrel so we can do high
-trajectory to hit behind mountains"; "the stationary gun is placed slightly
-above the ground".
+The owner: pressing F in the zoomed view did nothing;
+the guns should elevate further, for high-angle fire behind hills; the stationary gun sat slightly above the ground.
 
 - **F at long range.** F worked zoomed and unzoomed. The miss was the ray:
   the collider walks the ground only 64 lattice cells along a ray, which
@@ -77,11 +74,8 @@ above the ground".
 
 ## Built 2026-12-07 (later): the lay, the request ring, real shells
 
-The owner: "I pressed F while looking at a building, then I walked into a
-Priest ... lined up the yellow markers, and shot, but it landed far away";
-"it should mark the exact spot and even show up on the map as a red circle
-... As a request"; "the artillery vehicles should also have realistic shell
-physics. Incl. the stationary canons we see in road to roam"; "Road to Rome
+The owner: a shot laid on the yellow markers from a Priest, after spotting a building with F, landed far from it;
+the spot should be marked exactly and appear on the map as a red circle, as a request; the artillery vehicles and Road to Rome's stationary cannons should have realistic shell physics; "Road to Rome
 cannons should also have artillery support view right?"; "place one at the
 base somewhere of the brits".
 
@@ -157,9 +151,7 @@ up against.
 
 ## Built 2026-12-07: the binoculars' keys, and key hints
 
-The owner: "fix it, there should come up when we use the binoculars the
-different buttons for spotting, calling artillery etc, ... just like when you
-aim the allied bazooka", and then "a key hint for the sniper scope too".
+The owner: the binoculars should show their key hints for spotting and calling artillery, as the Allied bazooka does when aimed, and then a key hint for the sniper scope as well.
 This settles decision 1 below: each action has its own key.
 
 | Key, binoculars in hand on foot | What it does |
@@ -457,8 +449,7 @@ port. For offline play, that is about two days. The room half comes after.
 
 ## Built 2026-12-07 (night): full traverse, the shell cam
 
-- **Stationary guns turn all the way round** (the owner: "make the stationary
-  canon so they can rotate around so it can fire anywhere on the map").
+- **Stationary guns turn all the way round** (the owner: the stationary cannons should traverse all the way round, to fire anywhere on the map).
   INVENTION: `turret-rig.js` `FREE_TRAVERSE` makes the traverse bundles free
   (`Pak40Mount`, `AT25Frame`, `DefgunTurret`; retail 26, 26 and 90 degrees
   either side). On a free gun the traverse ruler rides on the gun
@@ -469,8 +460,7 @@ port. For offline play, that is about two days. The room half comes after.
   Not changed: `seatYawLimits` (a bot weighing the seat before it gets in)
   still reads the retail 26 degrees. The carriage does not turn with the
   frame, so the trails can show through the shield at the back.
-- **The shell cam** (the owner: "instead of a stationary camera tracking the
-  shell, make the camera follow the shell as it travels"). In the artillery
+- **The shell cam** (the owner: the camera should follow the shell in flight instead of tracking it from a fixed point). In the artillery
   view the camera rides 9 m behind and 2.5 m over the gunner's latest shell,
   looking 40 m along its flight (the replay's shell rig, `replay-roundcam.js`
   `RIGS.shell`, opened out), holds on where it lands for 2.5 s, then eases
@@ -480,9 +470,7 @@ port. For offline play, that is about two days. The room half comes after.
 
 ## Built 2026-12-07 (late): the gun's own view replaces the rulers
 
-The owner, on the spotter view with its two rulers: "I'm still very confused
-what all this means ... it should rotate with the gun no? ... make it more
-understandable. Why is there a red mark and a yellow mark to follow?"
+The owner, on the spotter view with its two rulers: the two rulers were hard to read, should turn with the gun, and the red and yellow marks needed explaining
 
 - **What the old screen meant.** It was retail's: the camera sat where the
   scout stood, and two rulers (left/right at the top, up/down at the left)
@@ -512,10 +500,8 @@ understandable. Why is there a red mark and a yellow mark to follow?"
 
 ## Built 2026-12-07 (later still): first person, dials, handwheels, observer
 
-The owner, on the overhead view: "I also wonder if it's too modern ... it's so
-easy to see the enemy when you have a god eye view while in aim mode now",
-then "we can have those markings on where the game estimates you should place
-the barrel to hit the target of the scout? in first person view". The
+The owner, on the overhead view: the overhead view felt too modern, making the enemy too easy to see while aiming,
+then asked whether the estimated barrel lay for the scout's target could be marked in first person instead. The
 overhead camera, its crosshair and rings, and `artillery-lay.js` `impactOf`
 are gone again; the 1,500 m range-guard fix stays.
 
@@ -545,8 +531,7 @@ are gone again; the 1,500 m range-guard fix stays.
 
 ## Built 2026-12-07 (night): the stationary guns' ready rack
 
-The owner: "we need realistic reload speed on these, it can do too rapid
-firing now ... have like 10 shells ... then a longer reload to get 10 new".
+The owner: the guns fired too fast; they wanted a realistic rate, about 10 shells and then a longer reload.
 `weapon-tuning.js` `WEAPON_TUNING.rack` rewrites the guns' FireArms as the glb
 is read (player, bots and HUD alike): a magazine of 10, a 30 s `reloadTime`
 to bring up the next 10 (fire-state.js swaps it in when the last is empty),
@@ -565,7 +550,7 @@ deleted before it lands; the 1500 m `group.maxRange` guard is per shot now
 "LOST - NO OBSERVATION".
 
 At full speed a 65 degree shell lands kilometres off a BF1942 map (the owner:
-"overshoots the map by many km"). So the guns fire charges, as real howitzers
+the shell overshot the map by kilometres). So the guns fire charges, as real howitzers
 did: 70, 100, 130, 160 m/s, then the gun's full speed (map-spotter.js
 `CHARGES`; `minSpeed: 60` in ballistics.js). With a mark, the lay takes the
 lowest charge whose low arc lands and clears the ground, then the high arcs;
@@ -581,10 +566,7 @@ and the mark's seconds), CHARGE (`n of 5`, its m/s, AUTO) and a STATUS only
 when out of range, behind a hill or laid; bearing and elevation stay on the
 scales, the scout's name is gone.
 
-The shell cam, reworked the same night (the owner: "hide the UI when tracking
-the cannon shell ... closer to the shell ... smoke/air trail ... vibration and
-blur edges, some vignetting"; "a shell model only this cam sees, that is
-solid"): 3.5 m behind and 0.7 m over the shell (`SHELL_CAM`), a shiver of
+The shell cam, reworked the same night (the owner: hide the UI while tracking, sit closer to the shell, add a smoke trail, vibration, edge blur and some vignetting; a solid shell model that only this camera sees): 3.5 m behind and 0.7 m over the shell (`SHELL_CAM`), a shiver of
 layered sines that grows with its speed, the page's HUD and sights off while it
 rides (map.html `setCinematic(2, { quiet })`, the player's own H level put back
 after), an edge veil that darkens and blurs (`rideFx`, a `backdrop-filter`

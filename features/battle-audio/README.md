@@ -185,7 +185,7 @@ like these.
 
 ## Play test 4: in the thick of it, it cut out and back all the time
 
-The owner: always under a lot of fire, "cuts out and back all the time", and
+The owner: always under a lot of fire, the sound cut out and back in repeatedly, and
 a video in another tab played on through it. It was the audio thread running
 out of time: every 128-sample block (2.7 ms) has to be worked out before its
 deadline, and each one that is not is a gap.
@@ -232,11 +232,7 @@ Also from this round:
 
 ## Play test 5: it came back after 5..10 minutes, then often
 
-The owner, after a long session with 64 bots: "it did take 5-10 minutes for
-the audio to first start cutting, then it starting cutting a lot after the
-first time". With the first two changes below in, "after a while it start
-glitching out still, but now it makes a weird glitch noise instead of total
-silence... a sharp ugly sound".
+The owner, after a long session with 64 bots: the audio started cutting after 5 to 10 minutes, then much more often after the first time. With the first two changes below in, it still glitched after a while, now with a sharp, harsh noise instead of silence.
 
 **The cause: the audio thread was more than half full.** Its real-time
 thread (priority 97R in `ps -M` on macOS) read off the renderer's own
@@ -316,8 +312,7 @@ a few hundred milliseconds, and retail plays it at once.
 ## Name tags, and the cinematic mode (H)
 
 H was the name tags' key; it is now the cinematic mode's (`viewer/map.html`
-`setCinematic`, the owner: "hide whole HUD, all of it. make it cinematic...
-keep the crosshair only"). On: the HUD painter (`viewer/hud.js`
+`setCinematic`, the owner: hide the whole HUD for a cinematic view, keeping only the crosshair). On: the HUD painter (`viewer/hud.js`
 `onlyGroups`) paints its `crosshair` group alone (the cross's hit marks and
 a scope's picture; the cross itself is the DOM `#crosshair`) and none of its
 overlays (the capture rings), and the page's own layers over the view are
@@ -474,7 +469,7 @@ anyone here.
 
 ### Distant fire, third pass: booms, not metal
 
-The owner: "someone hitting metal against metal ... a pickaxe against stone", too
+The owner: it sounded like metal striking metal, a pickaxe on stone, too
 weak; make it boom. Partial prominence (the strongest narrow partial over its
 third-octave neighbours, 500 Hz to 9 kHz) over every candidate recording:
 
@@ -509,7 +504,7 @@ energy under 200 Hz, 20 dB down after about 0.37 s. `maxVoices` went to 44.
 
 ### Far gunfire without the room (viewer-4x, 2026-11-09)
 
-The owner: "it sounds like you're inside a big building". Two causes, both fixed in
+The owner: it sounded as if inside a large building. Two causes, both fixed in
 `distant-fire.js`: the layer's own diffuse tail (2.2 s, sent up to 1.0), now 0.55 s
 at up to 0.1, and the whole mix's street reverb and wall echoes
 (`audio-environment.js`), which far voices now skip (they join after the mix's dry
@@ -519,7 +514,7 @@ up to 0.6 s of its own natural decay.
 
 ### Far gunfire, third round (viewer-4x, 2026-11-09)
 
-The owner: "the audio sounds stranger than ever". Each far shot is now one isolated
+The owner: the audio sounded worse than before. Each far shot is now one isolated
 shot from the owner's recording of real distant gunfire (`mgdistref.mp3`, a cut of
 0.2 s or longer, up to 0.85 s, fading over its last 30%). The synthesised low thump
 is dropped once that recording has loaded, and the bass and body boosts are gone, so
@@ -534,8 +529,7 @@ drawn from that recording, with the share rising to all of them at 900 m.
 
 ## Play test 6: harsh bursts now and then (2026-11-23, not published)
 
-The owner: "a very harsh audio bug sometimes, like the machine have some
-digital glitchy farts, super loud", checked against other tabs' audio. Not
+The owner: occasional very loud, harsh digital glitches, checked against other tabs' audio. Not
 reproduced here (the test pane is muted and hidden). Two changes against the
 two ways a burst at full level can happen:
 

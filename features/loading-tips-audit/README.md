@@ -164,9 +164,7 @@ Nothing removes a placed mine or pack except its own explosion.
 
 ## 4. The parachute's opening: the crown was skinned to the wrong bone
 
-The owner: "When the parachute first opens, ours looks very strange next to
-the real game: a big cone, stretched at the top. Does the opening animation
-just need to play much faster?"
+The owner: on opening, the parachute looked wrong next to the real game's: a large cone stretched at the top. Should the opening animation simply play much faster?
 
 **The timing is retail's.** `animations/MiscAnimationsTweaking.con` writes
 `set3pAnimationSpeed OpenParachute 0.40`, over the state file's 1.0. So the
@@ -628,7 +626,7 @@ def lexicon(path):
 
 ## 8. Built: the packs' budget (2026-11-27)
 
-The owner: "start from the first and work your way down the list". Item 1 of
+The owner: work through the list from the top. Item 1 of
 section 5, in the 4x tree (`tools/bf1942-models/viewer-4x`). Not published.
 
 - **`pack-budget.js`** (new): the rules of section 2. `packWords` (a
@@ -987,9 +985,7 @@ owner.
 
 ### Fixed: bots never came back on the page (2026-11-27)
 
-The owner, after playing Stalingrad: "After maybe 1-2 min of gameplay everyone
-kinda just stand around and doesn't move, some few shooting, but very little
-movement".
+The owner, after playing Stalingrad: after a minute or two most bots stood still, a few shooting, with very little movement.
 
 - **The cause.** The waves above ran on a clock of their own,
   `referee.matchClock`, which only `referee.tick` advanced. The page never
@@ -1033,8 +1029,7 @@ Built since (2026-11-27): the read and the flyable rocket are in
 
 ## 18. Corrected: the notes that were wrong for retail (2026-11-27)
 
-The owner: "Yes, fix them". These are section 5's "notes that are wrong for
-retail". Text only; nothing in the game changed. Published the same day
+The owner: "Yes, fix them". These are section 5's notes that are wrong for retail. Text only; nothing in the game changed. Published the same day
 (version `08ba6e85`); the four changed files match the live site by sha256.
 
 **`viewer-4x/ui/field-notes.js`, eight notes:**

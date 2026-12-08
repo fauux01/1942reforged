@@ -292,9 +292,7 @@ and sees half.
 
 ## The climb's body and its weapon (2026-11-15, viewer-4x)
 
-The owner: "check if the original game files have climbing ladder animations
-for soldiers? it's currently lacking". And: "the gun is showing in first person
-and third person, while on the ladder ... and you can't shoot".
+The owner: check whether the game files hold ladder-climbing animations, which were missing. And: the gun showed in first and third person on the ladder, and could not be fired.
 
 **The clips exist.** Vanilla's `animations.rfa` holds `3P_NoWeapon/3PClimbLadder*`:
 
@@ -352,11 +350,7 @@ held:
 
 ### W up, S down, and a body that keeps to the ladder (2026-11-15, viewer-4x)
 
-The owner, after trying it: "the soldier shouldn't be able to turn around while
-climbing ... in first person view he can turn his head around, but the body in
-3rd person view should [not follow the camera]". And: "I want W to always go
-up, and S to always go down. Right now if you climb up or down is based on if
-you look up or down."
+The owner, after trying it: the soldier should not turn while climbing; the head may look around in first person, but the third-person body should not follow the camera. And: W should always climb and S always descend, instead of depending on the look direction
 
 - **The key picks the way.** `climbTick`'s direction is the throttle's sign.
   This is a local mod against retail, which takes the sign of his pitch
@@ -372,9 +366,7 @@ you look up or down."
 
 ### Where the climber is drawn (2026-11-15, viewer-4x)
 
-The owner, from a screenshot: "adjust the placement on the ladder so it looks
-more like he's not grabbing air? he's also too far into the ladder, where the
-hands go through the ladder almost into the wall".
+The owner, from a screenshot: adjust the grip so the hands are on the rungs, and move him back, as the hands passed through the ladder almost into the wall.
 
 Two causes:
 - The clips reach further forward than the engine's 0.48 m standoff
@@ -395,8 +387,7 @@ DRAWN. The climb, collision and camera stay where the engine holds him.
 
 Not looked at in a page. The owner tunes the numbers by eye.
 
-The owner, after that: "it seems like he lands on the ladder differently each
-time based on where I stand". That is retail: the grab stores his across place
+The owner, after that: he mounted the ladder differently depending on where he stood. That is retail: the grab stores his across place
 (`+0x3cc`, `clampAcross`, 0.4 m in from the rails) and keeps it for the whole
 climb.
 

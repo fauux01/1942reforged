@@ -4,8 +4,7 @@ Status: built 2026-11-15 in the 4x tree (`tools/bf1942-models/viewer-4x`), not
 committed. Local mod, not retail: the original scope is the HUD's blackout
 picture over a camera that zooms in a few frames.
 
-The owner, 2026-11-15: "Let's work a bit with the sniper mechanic, I think we
-can modernise this a bit more", with five ideas: a fixed focus, scope
+The owner, 2026-11-15: modernise the sniper mechanic a little more, with five ideas: a fixed focus, scope
 movement with its parts lagging by different amounts (and a third, black
 eye-shadow circle, from a gradient with sharpish edges), a shake on firing,
 blur and distortion at the edges, and a slower scope-in, the face coming to
@@ -58,10 +57,7 @@ the scope-in's timing, the reticle smear, a window much narrower than 16:9.
 
 ## The focus blur off, and the zoom toward the scope (2026-11-15)
 
-The owner: "disable the depth of field blur when focusing in, it takes too
-much cpu power to be worth it. Also the zoom in to scope mode needs
-adjusting, can you make it zoom in toward the scope of the sniper, right now
-it zooms in to the middle of the screen."
+The owner: disable the depth-of-field blur on scoping, as it costs too much CPU for its value, and zoom towards the scope rather than the centre of the screen.
 
 **Focus off.** `SCOPE_FEEL.focus.on` is false: no `near`/`far` reach the
 post chain, so `post-fx.js` `scopeFocus` skips its quarter-resolution depth
@@ -76,13 +72,10 @@ version magnified the world and the rifle about the scope's point on screen,
 using three's `setViewOffset`. That call also sets the camera's `aspect` to
 `fullWidth / fullHeight`, and the 2 x 2 window it was given made it 1. The
 world and the arms drew squashed to 1:1 and stayed so, because the arms'
-camera copies the world's aspect every frame. The owner: "the fps arms and
-weapons looks stretched now". It is gone, and no view offset is left in the
+camera copies the world's aspect every frame. The owner: the first-person arms and weapons now looked stretched. It is gone, and no view offset is left in the
 page. A reload restores the aspect in a running page.
 
-**The scope-in now** (the owner: "do the same animation as no4 rifle without
-scope ... then fade to black, then fade out to black revealing the sniper
-scope"). `SCOPE_FEEL.inTime` is 0.45 s:
+**The scope-in now** (the owner: the same raise as the unscoped No. 4, then a fade to black that opens on the scope view). `SCOPE_FEEL.inTime` is 0.45 s:
 
 | Share of the scope-in | What happens |
 |---|---|
@@ -106,7 +99,7 @@ Coming out runs the same way back in `outTime`.
 ## No lens stretch (2026-11-15)
 
 The owner, on the scope-in: "perfect". But the stretching at the screen's top,
-bottom and sides "doesn't look good, just remove it".
+bottom and sides did not look good and should go.
 
 `SCOPE_FEEL.lens.distort` is 0. The barrel stretch sampled the frame from
 further out toward the window's edge, so near the screen's edges it read past
@@ -116,8 +109,7 @@ stay.
 
 ## Dying scoped (2026-11-16)
 
-The owner: "when I die while in sniper scoped mode, the kill cam still show the
-sniper scope overlay".
+The owner: dying while scoped left the scope overlay on the kill cam.
 
 - **Cause.** `hand-fire.js` steps the scope (`hw.scopeIn`) and the world's
   field of view only while the soldier lives. At death both froze: the scope
@@ -132,8 +124,7 @@ sniper scope overlay".
 
 ## Picture-in-picture scope (2026-11-16)
 
-The owner asked for "a realistic picture-in-picture (PiP) sniper scope for the
-No4 sniper ... make it so we can remove it if it's too process heavy or ugly",
+The owner asked for a realistic picture-in-picture scope for the No. 4 sniper, removable if too costly or unattractive,
 and supplied `No4Sniper-ads.glb` with an `ADS_Anchor` Empty and a lens.
 
 **What the GLB gives** (`viewer-4x/models/pip/No4Sniper-ads.glb`, read by
@@ -223,10 +214,7 @@ The PiP pass is 1.1-1.2 ms of CPU. The old scope is cheaper than the hip
 (5.7 degrees culls most of the level); PiP costs about 1-2 ms more than the
 hip.
 
-**Optical, not painted on the glass** (the owner, testing it: "it's important
-it feels like a scope, optical, a bit like the old system ... when you shoot,
-the projected zoomed in camera is too connected to the sniper motion, it's
-optical so it's more flowy"). The first cut mapped the picture from the lens's
+**Optical, not painted on the glass** (the owner, testing it: it must feel optical like the old system; the zoomed image followed the rifle's motion too closely and should flow more). The first cut mapped the picture from the lens's
 own middle, so a kick or a sway dragged the whole picture with the rifle. Now
 (`pip-scope.js` `OPTIC`):
 - **The picture** is focused at infinity: the lens samples it by the
@@ -256,11 +244,7 @@ own middle, so a kick or a sway dragged the whole picture with the rifle. Now
 
 ### The old scope's three layers in the lens (2026-11-16)
 
-The owner: "remember the original there are 3 elements: sniper rectile,
-sniper internal scope png mask circle thingy and lastly a gradient circle map
-with black borders ... the most sensitive gradient moves a lot, enough to
-block the whole view of the rectile and view. also the original mechanic the
-rectile goes out of focus if you move too much".
+The owner: the original has three layers: the reticle, the scope's circular mask and a gradient ring with black edges; the most sensitive gradient moves enough to cover the reticle and view, and the reticle blurs if you move too much.
 
 - **The same springs, not new ones.** `scope-feel.js` runs its own motion
   step (`stepMotion`, split out of `frame`) while the PiP scope is up. That
@@ -295,11 +279,7 @@ rectile goes out of focus if you move too much".
 
 ### Calmer shadow, faster look, closer eye (2026-11-16)
 
-The owner: "maybe that gradient most sensitive is just a bit too sensitive
-when moving the mouse, maybe half the sensitivity? and can you increase the
-mouse sensitivity when scoped in? And can you zoom in a bit more of the first
-person view, not the actual optics. I just wanna get a bit closer to the
-scope."
+The owner: halve the sensitivity of the most sensitive gradient, raise the mouse sensitivity while scoped, and zoom the first-person view slightly closer to the scope, without changing the optics
 
 - **Shadow:** with PiP, the eye shadow takes half its turn gain
   (`SCOPE_FEEL.pipTurn.shadow` 0.5, so 5 becomes 2.5). The walk, a shot's
@@ -344,10 +324,7 @@ still 12-sided.
 
 ### The lens as glass (2026-11-16)
 
-The owner: "can you make the ScopeLens material glossy or metallic and use the
-ingame reflection map that is in the og files to make reflections? or
-whatever you think is best to make the ScopeLens material feel more like
-optics/glass".
+The owner: make the ScopeLens material glossy or metallic with reflections from the game's reflection map, or whatever best makes it read as glass.
 
 - **The reflection map is the level's own cube.** The engine binds that cube
   (`levelEnvCube`, level-sky.js) for every `envmap true` surface: canopies,
@@ -363,9 +340,7 @@ optics/glass".
   - The sun's glint off the outer element, and a smaller, dimmer one off a
     concave inner element.
   - Behind the glass, the tube's dark inside.
-- **World-space reflection** (the owner: "that tiny skybox on that material
-  is completely static, even when moving around in the level, turning,
-  rotating ... it's like painted on the scope"). The engine's camera-space
+- **World-space reflection** (the owner: the small skybox reflection stayed fixed as the player moved and turned, as if painted on). The engine's camera-space
   vector works on a canopy, which moves against the camera, but the rifle
   rides with the camera, so that vector never changed. The reflection now
   goes to the world's frame (the transpose of the near pass's view rotation)
@@ -382,10 +357,7 @@ optics/glass".
   - Scoped, the view is clean.
   - No console errors.
 
-**Two surfaces, soft and coated** (the owner: "should the image be flipped
-and movements inverted in this reflection? ... too sharp of an image on this
-optics or ... showing too much of the skybox ... optics surface reflection are
-a bit more complex and abstract no?"). The first glass was a crisp, fisheye
+**Two surfaces, soft and coated** (the owner: whether the reflection should be flipped with inverted motion, and that it was too sharp and showed too much sky, since real lens reflections are more complex and abstract). The first glass was a crisp, fisheye
 copy of the whole sky at about 10 %. Now (`pip-scope.js` `glassReflect`):
 - **Front element:** gently convex (the normal bends 0.22, down from 0.45):
   an upright, shrunk image, 2 % head-on as a coated lens is, rising by
@@ -462,10 +434,7 @@ Checked (muted, 1600x900):
 
 ## Holding the breath (2026-11-23, not published)
 
-The owner: "hold breath on sniper mechanic, super still when you lie down.
-There must be a limit to how long you can hold your breath, when you hold it
-too long, hit the limit the player will breathe heavy, shaking the scope more
-than normal."
+The owner: hold breath for snipers, very steady when prone, with a time limit after which the player breathes heavily and the scope shakes more than usual.
 
 `viewer-4x/scope-breath.js` (`BREATH`). Scoped in (`isSniperScope`, scope-in
 past 0.6, first person), the aim itself drifts with his breathing, a slow
@@ -490,8 +459,7 @@ to 0. Not played by hand; no breathing sound yet.
 ### The held breath's sounds (2026-11-23)
 
 The owner's recordings (`~/Claude/sniper-sounds`, copied to
-`viewer-4x/maps/_shared/sounds/sniper/`): "make the heartbeat loop when holding
-down the breathe". `scope-breath-audio.js` `createBreathSounds`, run from the
+`viewer-4x/maps/_shared/sounds/sniper/`): loop the heartbeat while the breath is held. `scope-breath-audio.js` `createBreathSounds`, run from the
 breath's tick (`map.html` `BREATH_HOOK.look`): as the hold starts,
 `hold-breath.mp3` once and `heart-beat-loop.mp3` looped (fading in over
 0.25 s); as it ends (Shift let go, or the air runs out into the gasp), the
@@ -504,8 +472,7 @@ its audio context suspended, so nothing was heard in the test.
 
 ## Key hint (2026-12-07)
 
-The owner: "can you add a key hint for the sniper scope too? I think it's
-holding down shift to hold breath". `viewer-4x/scope-hint.js` shows "RMB
+The owner: a key hint for the sniper scope too, likely Shift to hold breath. `viewer-4x/scope-hint.js` shows "RMB
 SCOPE | <walk key> HOLD BREATH" over the weapon bar for 5 s as a scoped rifle
 (`isSniperScope`) comes to hand, and again the first time it is scoped in.
 The breath key is the player's own WALK binding (`controls.rowLabels`), so a

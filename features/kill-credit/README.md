@@ -1,10 +1,6 @@
 # Kill credit for deaths nobody dealt (2026-11-23, not published)
 
-The owner: "when I shoot a plane until it's on fire and has lost engine
-control I don't get the kill, it just say 'Bot name' is no more ... same
-concept as if you damage an enemy, and they fall down a ladder or a ledge
-they'd normally survive ... you should get a kill if it's been within 10-20
-seconds right?"
+The owner: a plane shot until burning and out of control should credit the kill instead of the bot simply dying; likewise for an enemy who falls from a ladder or ledge after being damaged; credit within 10 to 20 seconds.
 
 Local mod, not retail. The engine scores a hull that burns down, crashes or
 sinks with nobody behind the lethal damage as `is no more` for each crewman

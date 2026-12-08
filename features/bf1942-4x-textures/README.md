@@ -148,7 +148,7 @@ transparency kept. `tools/install_packs4x.py <export> <viewer-4x> <backup>
 
 ## Half-transparent texels (2026-11-12)
 
-The owner: "the trees seem to be very bright at night scenes".
+The owner: the trees looked very bright in night scenes.
 
 - **Not the lighting.** Leaf sprites are drawn unlit at twice their texture's
   colour, as retail draws them (`tree-foliage.js` `patchSpriteMaterial`,
@@ -182,7 +182,7 @@ The owner: "the trees seem to be very bright at night scenes".
 
 ### Colour enlarged apart from alpha (2026-12-04)
 
-The owner: a half-track hit by rockets "have some weird smoke effect bug".
+The owner: a half-track hit by rockets showed a smoke-effect bug.
 Its damage smoke (`e_HanomagDamage`, the `e_muzs1_I` sprite, drawn
 src ONE / dest InvSrcAlpha) was full of red, green and yellow specks.
 
@@ -208,8 +208,7 @@ src ONE / dest InvSrcAlpha) was full of red, green and yellow specks.
 
 ## The level previews (2026-11-13)
 
-The owner: "in the map menu: only Berlin has the 4x texture on the preview
-image of the map, didn't I make all of them 4x?" They were made and never
+The owner: only Berlin's preview in the map menu showed the 4x textures, though all had been upscaled. They were made and never
 installed: `~/Claude/BF1942-textures/hud/map-thumbnails/*.png` (the 19 other
 vanilla levels, 512 px) and the packs'
 `~/Claude/BF1942-expansion-textures/{road-to-rome,secret-weapons}/hud/menu-thumbnails/*-4x-low_res-scale-4_00x.png`

@@ -130,9 +130,7 @@ HeightMap+0x2c, +/-1.5% jitter) is taken as 1.0; retail far trees measured
 
 ## Near canopies thin and grey-blue (2026-12-03)
 
-The owner: "far off trees looks great and volumetric, while at some point
-when you get close to a tree, they update ... they look very transparent and
-thin (leaves not the log) compared to the one further away".
+The owner: distant trees looked full and volumetric, but close up the leaves turned thin and very transparent.
 
 - **Cause:** the leaf sprites are blended with the texture's own soft alpha
   (the retail state above). Each mip of a leaf texture averages the leaves
@@ -153,8 +151,7 @@ thin (leaves not the log) compared to the one further away".
 
 ## Crisp leaves up close (2026-12-05)
 
-The owner, under a Bocage tree: "I'm still not happy about the way close up
-trees are rendered, or the leaves ... doesn't it look weird?"
+The owner, under a Bocage tree: close-up trees and their leaves still looked wrong
 
 ### The cause
 

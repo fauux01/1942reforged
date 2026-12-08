@@ -442,10 +442,7 @@ at 1.67x, clear of the fronts and the card), 812x375 (one-line rows at
 
 ## 8. A new end screen, designed in Figma (2026-11-15, not in the game yet)
 
-The owner: "built a new UI for end screen in the game. both victory and defeat.
-It's a top scorer thing too. build it in figma, not in game yet. The medals
-should be in the game folder ready to be used, find out the code of the
-original game what the rules are for medals and whatnot." And: "would be cool
+The owner: design a new end-of-round screen in Figma (victory and defeat, with top scorers), not yet in game; prepare the medals from the game files and find the original game's medal rules in its code. And: "would be cool
 to have the option after a game ends to either save replay, restart match and
 back to main menu (singleplayer menu)".
 
@@ -493,7 +490,7 @@ code has changed for this.
 
 ## 9. The new end screen in the game (2026-11-15, viewer-4x)
 
-The owner: "great, now replace it in-game. looks amazing".
+The owner: approval of the design, and a go-ahead to replace it in game.
 
 | Piece | File |
 |---|---|
@@ -626,4 +623,4 @@ and ping, and the top scorer card carries one between deaths and ping. The
 stat cells went from 84 to 72 px to make room. The in-game screen
 (`ui/end-modern.js`) does not have it yet.
 
-The Sharpshooter card's icon (2026-11-21, the owner: "change the headshot icon to just the same icon in game"): the kill feed's headshot mark (ui/hud-modern.js `HEADSHOT_SHAPE`, a sight's ring and four ticks) in the accent colour, 44 px, in place of `icons/hud/icon_headshot.png`. Published as version 636f49fa; read back byte for byte.
+The Sharpshooter card's icon (2026-11-21, the owner: use the in-game headshot icon here): the kill feed's headshot mark (ui/hud-modern.js `HEADSHOT_SHAPE`, a sight's ring and four ticks) in the accent colour, 44 px, in place of `icons/hud/icon_headshot.png`. Published as version 636f49fa; read back byte for byte.

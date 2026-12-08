@@ -55,8 +55,7 @@ into replays.
 
 ## Play test 3: bodies folded through themselves (2026-11-13)
 
-The owner: "when you shoot yourself you completely collapse on yourself, so
-it's kinda ignoring bone rotation restrictions and max bends". The sticks
+The owner: a self-inflicted death collapsed the body into itself, ignoring joint limits. The sticks
 held only lengths: a man who dropped where he stood (SUICIDE, measured on El
 Alamein) folded both thighs up through his chest (hip flexion 154 and 177
 degrees) and bent a knee backwards. `ragdoll.js` now keeps joint limits

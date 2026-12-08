@@ -1,6 +1,6 @@
 # The deploy list for the main edition
 
-The owner, 2026-11-18, planning a temporary 1942reforged domain on Cloudflare: "yes, build the list, 4x is the main edition, that should include lan and future multiplayer work".
+The owner, 2026-11-18, planning a temporary 1942reforged domain on Cloudflare: build the list; 4x is the main edition and includes LAN and future multiplayer.
 
 `tools/bf1942-models/deploy_list.py` writes `out/deploy-4x/manifest.json` (git-ignored): what of `viewer-4x` goes online, and why everything else stays home.
 
@@ -67,7 +67,7 @@ The manifest's `server` section is the room server as `server/three-hook.mjs` re
 
 ## Publishing to 1942reforged.com (2026-11-18)
 
-The owner bought 1942reforged.com on Cloudflare Registrar and chose to host the whole site on Cloudflare. Multiplayer is off on it: "can we just disable multiplayer for now? hosting it through my Mac sound like a security risk no?". A room server on the owner's own Mac, reachable from the internet, was the alternative, and was turned down.
+The owner bought 1942reforged.com on Cloudflare Registrar and chose to host the whole site on Cloudflare. Multiplayer is off on it: disable multiplayer for now, since hosting it from a home Mac would be a security risk. A room server on the owner's own Mac, reachable from the internet, was the alternative, and was turned down.
 
 - **`tools/bf1942-models/deploy/`** holds:
   - the Worker (`worker.js`) and its config (`wrangler.jsonc`, the Worker `reforged-1942`);
@@ -106,7 +106,7 @@ The owner bought 1942reforged.com on Cloudflare Registrar and chose to host the 
 
 ### The first match online (2026-11-19)
 
-The owner's first battle on 1942reforged.com (Berlin, 64 bots): "it took around 5-10 seconds into the match where the weapons spawned into my hands, also the bots took 5-10 sec to spawn into the scene ... The scene should be fully loaded in the loading screen no?". The LAN guest had seen the same weapon delay, since a guest also loads every file over the network; from a local disk all of it arrives before the briefing.
+The owner's first battle on 1942reforged.com (Berlin, 64 bots): weapons appeared in hand and bots in the scene 5 to 10 seconds into the match; the scene should be fully loaded during the loading screen. The LAN guest had seen the same weapon delay, since a guest also loads every file over the network; from a local disk all of it arrives before the briefing.
 
 - **What loaded late.** Measured on the live site: 304 requests and 32.7 MB came after the briefing. They were the first-person weapons (`models/viewmodels/*.fp.glb`; one 3 MB rig took 12.8 s), the soldiers' poses and gaits, the kit gear (`*.kit.glb`), sounds and their textures.
 - **Fix 1: the briefing waits for the bots.** Each bot already started loading its weapons' data and its body at creation (`map.html` `onBotCreated`). Those loads are now kept (`botLoads`, `botsLoaded()`), together with the body's kit (`bot-visuals.js` `wear` keeps `vis.dressed`). `level-load.js` holds the loading picture on them at the soldiers step, capped at 60 s (`MATCH_READY_CAP_MS`).
@@ -116,7 +116,7 @@ The owner's first battle on 1942reforged.com (Berlin, 64 bots): "it took around 
 - **Measured locally** (Berlin, 64 bots), sampled within 150 ms of the briefing: 64 of 64 bot bodies built and the assault kit's 4 rigs loaded. Before fix 4, 15 of 64.
 - **A bug in the multiplayer switch.** The `site-config.js` guard on `map.html` had landed in the first, classic inline script, where `SITE` is not defined. It threw there (`ReferenceError`) and stopped that script's send-a-bare-visit-to-the-menu redirect. It now sits in the module, after the module's own `params`.
 
-**Not found yet:** the owner saw a Russian assault soldier who "has a metallic texture on parts of him". The checks so far:
+**Not found yet:** the owner saw a Russian assault soldier who showed a metallic texture on parts of the body. The checks so far:
 - Every Russian soldier material had its texture, none failed to load, and all are unlit (`MeshBasicMaterial`).
 - Only the DP machine gun carries the engine's envmap flag.
 - The far bots' merged texture sheets had no blank tiles.

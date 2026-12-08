@@ -3,10 +3,7 @@
 Status: built in viewer-4x on 2026-12-05 and checked on Market Garden at
 localhost:5274. Nothing is committed or deployed.
 
-The owner, after playing retail Market Garden: "there is a spawn point in the
-air that starts you in a parachute! need to be implemented. Also the parachute
-in the OG game def feel different, like it doesn't travel that far forwards as
-our does."
+The owner, after playing retail Market Garden: retail has an air spawn that starts you under a parachute, which needs implementing, and the retail parachute drifts forward much less than ours
 
 ## 1. The spawn was exported all along
 

@@ -6,9 +6,7 @@ not read.
 
 ## Why
 
-The owner found `icon_mine.png` in the game files: "wasn't there originally
-a feature where this icon would appear when close to an enemy mine? ...
-should be on the anti personel mine of the scout class too?"
+The owner found `icon_mine.png` in the game files: recalling that this icon showed near an enemy mine, and asking whether it should also cover the scout class's anti-personnel mine.
 
 Retail's HUD has the slot. `hud-layout.json` carries `ShowMineIcon`, which
 draws `icon_mine` beside the heal and repair icons: at (720, 302) in the

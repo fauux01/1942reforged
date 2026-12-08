@@ -227,9 +227,7 @@ constants (`FOOT_CHASE_RADIUS`, `FOOT_CHASE_SHOULDER`, the wall pull-in,
 
 ## The body blends between states (2026-11-13, viewer-4x)
 
-The owner: "when I'm pressing C while in normal soldier player view, the
-different idle, walking, running, shooting animations change states
-instantly, looks very yanky. can they be smoothed?"
+The owner: pressing C in the normal soldier view switched instantly between idle, walk, run and fire, which looked abrupt; smooth the transitions.
 
 Retail blends every state change (ledger ANIM-4, ANIM-20): on entry a state's
 weight is 0 and grows `dt x setMorphFactor` a frame (5 by default; the aim
@@ -272,8 +270,7 @@ the turn-on-the-spot clips are not built.
 
 The owner rigged the T-pose German soldier in Mixamo (`~/Claude/BF1942-rigging`)
 and brought three in-place strafes: "Strafe", "Strafe backwards" and "Crouch
-Walk Strafe Right" ("see if you can combine these animations with the
-existing animations ... combine the top and bottom half of the soldier").
+Walk Strafe Right" (combine these with the existing animations, upper and lower body separately).
 
 - **Converted** with headless Blender (`retarget/convert.py`: FBX import,
   glb export), 33 bones, 30 fps.
@@ -303,9 +300,7 @@ existing animations ... combine the top and bottom half of the soldier").
   view: D strafes right, A left, crouched both ways, W+D diagonally walks
   forward, and in a standalone viewer the legs cross-step under the MP40's
   walk and crouch-walk torsos.
-- **The torso faces the front** (the owner: "he's kinda always pointing his
-  gun away from the crosshair ... strafe crouch right is almost spot on ...
-  even that animation need to be rotated slightly"). Mixamo's strafes run
+- **The torso faces the front** (the owner: the gun pointed away from the crosshair; crouched strafe right was nearly right but also needed a slight turn). Mixamo's strafes run
   with the hips turned toward the step, on average 65 degrees for "Strafe"
   and 45 to 47 for the other two, and the torso twisted back; `Spine Root`
   had been hung off `Bip01` at the walk's offset, so the game's torso and
@@ -315,8 +310,7 @@ existing animations ... combine the top and bottom half of the soldier").
   Mixamo's turn and step under it. Checked from behind in a standalone viewer:
   walk, strafe right and crouch strafe right show the back square to the
   camera.
-- **Tuned** (the owner: "Strafing right is a bit too fast ... strafe crouch
-  left his legs/hips are a bit too much rotated"). `retarget.py`'s job list
+- **Tuned** (the owner: strafing right was a little fast, and crouched strafe left over-rotated the legs and hips). `retarget.py`'s job list
   carries two knobs per clip: the legs' rate against the measured ground
   speed (the right strafe's at 0.7: its `metersPerSecond` reads 2.65, the
   page's rate is his sideways speed over it), and the share of the hips'
@@ -330,8 +324,7 @@ existing animations ... combine the top and bottom half of the soldier").
 
 ## Jumps on his own body (2026-11-13, viewer-4x)
 
-The owner: "is there a dedicated jumping animation? If not I can make that in
-mixamo too", then "Yes, wire them in". The game has three
+The owner: whether a dedicated jump animation exists, offering to make one in Mixamo if not, then "Yes, wire them in". The game has three
 (`AnimationStatesJump.con`), already in the extracted gaits and played by the
 bots (`soldier-actions.js`): `Lb_StandJump` / `Ub_StandJump` (rate 1.1,
 morph 4), `Lb_RunJump` / `Ub_RunJump` (about 1.2, morph 100) and
@@ -351,8 +344,7 @@ tucks a knee with the gun held up.
 
 ## The dive and the other stance changes (2026-11-13, viewer-4x)
 
-The owner: "I've seen sometimes with bots they do a running jump to prone
-animation, does that exist ... should be wired to the player too". It is the
+The owner: bots sometimes do a running dive to prone; check whether it exists and give it to the player too. It is the
 game's dive: standing to prone enters `Lb_RunStandToLie` / `Ub_RunStandToLie`
 unless he is backing off, when it is `Lb_StandToLie` into `Lb_CrouchToLie`
 (ledger PHY-8; `soldier-actions.js` `STANCE_ENTRY`, which the bots play). The
@@ -373,9 +365,7 @@ his arms.
 
 ## The aim in the chase view (2026-11-13)
 
-The owner: "can you add the aim animation on soldiers? ... when a soldier
-shoots he always put his gun up to his face, like he's aiming down the
-sight, talking about third person here."
+The owner: add the aim pose in third person, with the gun raised to the face when firing
 
 - **What the raise is.** A bot that fires swaps its whole torso to the gun's
   `Ub_Fire` (`soldier-actions.js` `fire`). Out of a walk or a run, whose
@@ -405,11 +395,7 @@ sight, talking about third person here."
 
 ## Diagonals, and the strafe on the bots (2026-11-15, viewer-4x)
 
-The owner: "when you hold down AW and WD or SA and SD ... it looks like the
-character is sliding as the going forward animation is playing. Is there a way
-to combine the two animations ...? Maybe the diagonal animation just tilt the
-legs? ... And we also need this new update + the strafing animation to work on
-bots".
+The owner: with W+A, W+D, S+A or S+D held the character slid while the forward animation played; combine the two, perhaps by angling the legs for the diagonal, and bring this and the strafe animation to bots.
 
 **Diagonals: the hips turn.** `viewer-4x/leg-twist.js` handles every angle
 between straight ahead and the strafe (which takes over at a sideways speed

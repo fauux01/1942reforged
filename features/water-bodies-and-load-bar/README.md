@@ -1,8 +1,8 @@
 # Bodies sink in water, and the loading bar's number
 
 The owner, 2026-11-18:
-- "the green loading progress usually don't align with the number %."
-- "when falling to your death on water, or dying in water, looks like you're dying on ground. Should sink ... probably easier to just sink slowly?"
+- The green loading bar did not match the percentage.
+- deaths from falling into or dying in water looked like deaths on land; the body should sink, probably slowly.
 
 ## The loading bar (viewer-4x `progress.js`, `load-tracker.js`)
 

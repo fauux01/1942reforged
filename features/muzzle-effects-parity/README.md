@@ -349,9 +349,7 @@ picture the game draws.
 
 ## Casings from planes and from the player in the chase view (2026-11-13, viewer-4x)
 
-The owner: "see if there is empty bullet shells ejecting from weapons of bots
-and the player in 3rd person ... Would be cool to see empty shells from machine
-guns on planes too actually from both wings."
+The owner: check whether spent casings eject from bots' and the player's weapons in third person, and ideally from both wings of fighters' machine guns
 
 - **Bots already throw them.** A bot's round fires from a hidden clone of its
   weapon on the drawn body's hand (`bot-rounds.js` `groupFor`, `view
@@ -393,11 +391,7 @@ guns on planes too actually from both wings."
 
 ### The plane casings fall behind, from the wing (2026-11-13)
 
-The owner: "make the casings fall backwards more when the plane is in motion?
-they fall straight down now ... the casings, at least on the spitfire start
-falling directly out of the side of the barrel, realistically most if not all
-fighter planes of that era had their casing ejections around the middle of the
-wings."
+The owner: with the plane moving the casings should fall back rather than straight down, and on the Spitfire they should leave from about mid-wing, as on most fighters of the era, not beside the barrel
 
 - **Drag.** `Fx_ShellAir` declares none, so with the plane's whole speed
   (`addEmitterSpeed 1`) a casing kept pace and dropped straight down under the
@@ -418,9 +412,7 @@ wings."
 
 ## Sparks and light on the gun, in the chase view and on bots (2026-11-13)
 
-The owner: "be sure all guns have only one muzzle flash/spark ... in 3rd
-person sometimes I feel the sparks are a different placement vs 1st person
-view. so make sure the sparks are actually tied to the gun".
+The owner: every gun should have a single muzzle flash and spark, tied to the gun, since in third person the sparks sometimes sat elsewhere than in first person.
 
 - **What was wrong.** In the chase view the human's round still leaves the
   hidden first-person rig.

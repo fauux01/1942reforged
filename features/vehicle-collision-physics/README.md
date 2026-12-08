@@ -476,8 +476,7 @@ Added 2026-10-12 (FHSW 0.81's vehicles, driven for the first time):
 
 ## Local mod: hulls pay for hitting statics (2026-12-07, viewer-4x)
 
-The owner: a jeep driven flat out into a wall took "hardly any damage,
-sometimes never", and a plane's wing clipping something cost little. Cause:
+The owner: a jeep driven flat out into a wall took little or no damage, and a plane's wing clipping something cost little. Cause:
 `body-world.js` `onStatic` billed aircraft only, and by the closing speed
 into the face, which a side-on wing clip barely has. Land hulls got nothing
 from a static; retail's own table (material 104 against a hull, 0.05 to 0.1)

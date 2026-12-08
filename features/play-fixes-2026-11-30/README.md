@@ -1,8 +1,7 @@
 # Play fixes, 2026-11-30
 
 The owner, after the PPSh-41 and test yard publish: the sandbag hit still
-glows ("the super light sandbag hit effect, looks like a glow ... It might be
-more clear for you if you shoot it multiple times"); the centre kill line
+glows (the sandbag hit effect was far too bright, like a glow, clearer after several shots); the centre kill line
 "Carl Morrow [Colt] Player" is the old UI ("this font isn't part of the new
 UI"); the tank on the test yard has its wheels through its tracks; then the
 same on every tank on the live site.
@@ -65,9 +64,7 @@ heightmap changed; no other level and no track code.
 
 ## 4. Road wheels through the tracks, every tank (2026-11-30, second round)
 
-The owner, on the live site (Berlin, a parked Panzer IV): "the tank tracks
-are definitely still messed up ... the wheels are spinning, but they go
-through the tracks like in the test track".
+The owner, on the live site (Berlin, a parked Panzer IV): the tracks were still wrong: the wheels spun but passed through the tracks, as on the test track.
 
 **What it was.** `belt-flex.js` (2026-11-29) bends a belt's bottom run by
 each road wheel's change from its rest. But the rest itself is wrong: a

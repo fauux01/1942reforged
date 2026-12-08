@@ -856,8 +856,7 @@ the room server and `sim/` do not read the flag.
 
 ## 13. The weapon in free fall (viewer-4x, 2026-11-12)
 
-The owner: "I remember when you fall the gun disappears as you're in free
-fall". Section 7 said "the viewer never took the weapon away". The bots
+The owner: remembering that the gun disappears in free fall. Section 7 said "the viewer never took the weapon away". The bots
 already hid it (`bot-visuals.js` `HELD_HIDES_WEAPON`); the local player kept
 it in free fall and through the opening, in both first and third person.
 
@@ -886,8 +885,7 @@ and 44 m/s fall cap (section 11; PARA-9 is open). The opening's look lock
 
 ## 14. The canopy flies the box drag (viewer-4x, 2026-12-05)
 
-The owner, after playing retail: the parachute "doesn't travel that far
-forwards as our does". In viewer-4x the open canopy now steps the soldier's
+The owner, after playing retail: the parachute drifts forward much less than ours. In viewer-4x the open canopy now steps the soldier's
 node with the box drag (PHY-34, PHY-22) at `drag 24`, against the areas fitted
 from retail canopies. It settles at 9.57 m/s down and 8.55 forward, a
 0.893 : 1 glide. The lab's retail canopies settle at 8.98 / 8.02, the same

@@ -1,10 +1,6 @@
 # Blast effects (local mod, viewer-4x)
 
-The owner, 2026-12-04: "can you see if you can remake the explosion effect?
-it's quite anti climactic. Different strengths: grenade, vehicles, tanks, bombs
-from planes, shells from tanks, shells from warships etc. maybe some flames
-after around the area of the explosion? smoke that goes upward from the vehicle
-that explodes etc."
+The owner, 2026-12-04: a request to remake the explosions, which felt anticlimactic, with strengths by source (grenade, vehicle, tank, aircraft bomb, tank and naval shells), fires left around the blast and smoke rising from exploded vehicles.
 
 Code: `viewer-4x/blast-fx.js` (the drawing), `viewer-4x/blast-tiers.js` (the
 tier table, the classifier, the switch; no imports),
@@ -63,8 +59,7 @@ field and coast guns), and none for a stationary machine gun.
 
 Mounted guns (2026-12-04). They were `vehicleTank`, so a dead MG-42 nest
 blew up like a tank, left three ground fires and burned for a minute: the
-owner, "tons of flames ... not realistic", "probably all the static machine
-guns". Retail's objects.con: `Stationary_mg42` and `Stationary_browning`
+owner, far too many flames to be realistic, likely from the static machine guns. Retail's objects.con: `Stationary_mg42` and `Stationary_browning`
 carry no explosion, no armour effect and no wreck; the Flak 38 and the
 allied AA gun throw their scrap and `e_ExplGas` and are gone at once
 (`timetoliveafterdeath 0`). So a stationary MG (kind `gun`, or a name
@@ -133,10 +128,7 @@ of near white. shock-waves.js's ring runs for the tiers that set `shock`.
 
 ## Near, middle, far (second pass, 2026-12-04)
 
-The owner, the same day, after the first pass: "we both know the flame effect
-is not good enough yet. The volumetric solutions would be only for closer to
-the camera right? We might wanna mix? use some 2D sprite emitters like you've
-made a bit further away? and furthest away have just 2D sprite animations?"
+The owner, the same day, after the first pass: the flames were not yet good enough, and suggested mixing methods by distance: volumetric close to the camera, 2D sprite emitters further out, and plain 2D sprite animation furthest away.
 They sent two rendered explosion flipbooks (`Explosion01-flipbooks.zip`,
 `Explosion02-flipbooks.zip`, CC0 by their account) and three projects to
 look at.
@@ -219,8 +211,7 @@ finer octave and a hard rim, and the ramp's cool end is a pure red. Now two
 octaves at a lower frequency, a soft rim, the embers fading under the smoke
 (`smoothstep(0.12, 0.45, heat)`), and smoke as light as the sheet's.
 
-**Fog** (the owner, 2026-12-04: "if it's far away it gotta be affected by
-both ground fog and distance fog"). The cards, the volume and the flames had
+**Fog** (the owner, 2026-12-04: distant fires should take both ground fog and distance fog). The cards, the volume and the flames had
 a distance fog of their own (the scene fog's near and far) and no ground fog
 or height fog. They now run the game's own fog chunk (post-fx.js
 `installHeightFog`: distance, height and, for late effects, the ground fog
@@ -237,7 +228,7 @@ level's own smoke plumes, not gone.
 
 ## Near flames (third pass, 2026-12-04)
 
-The owner: "we both know the flame effect is not good enough yet". A burning
+The owner: the flames were not yet good enough. A burning
 wreck's or ground fire's tongues are cards; from a few metres they read as
 flat. The nearest four fires within 70 m (`BLAST_FX.flames`) were drawn as
 volumes instead (blast-flame.js; since the sixth pass, every fire, below): an upright box, raymarched in 28 steps
@@ -251,8 +242,7 @@ and light are the same either way.
 
 How it got its shape, all on Berlin, 2026-12-04, from the owner's notes:
 
-- One tapering column, then a field of thin tongues: "a small flame effect
-  scaled up" on a big vehicle fire. The size of everything inside it (eddies,
+- One tapering column, then a field of thin tongues: a small flame scaled up on a big vehicle fire. The size of everything inside it (eddies,
   billows) is now fixed in metres, so a bigger fire has more of them, not
   bigger ones; the far sprite tongues follow the same rule (their number
   grows with the fire's size, their height with its square root).
@@ -322,8 +312,7 @@ two flames and walking into a flame and a ball added none (the two programs
 that did appear were a soldier kit's, streaming).
 
 Every fire a volume (2026-12-04). The tongues past the nearest four were a
-still picture growing and shrinking (the owner: "don't use those first
-flames ... The new flame is starting to look good"). Now the nearest 16
+still picture growing and shrinking (the owner: drop the first flames; the new one was starting to look good). Now the nearest 16
 fires within 450 m, as far as a fire is drawn at all, are volumes, and no
 tongues are drawn (a seventeenth fire has its smoke, embers and light but
 no flame). A far fire is a few pixels of volume. Checked on Berlin: six
@@ -349,11 +338,9 @@ and Bf 109 checked carry no `timeToLiveAfterDeath`, so 10 s). The fire is not cu
 off with it at once: `clearWreck` calls the fire's `stop()`, and its spilt
 fuel burns down on the ground where the wreck lay, for up to 6 s more
 (`BURN_AFTER`). It was 18 s, and at the height of the hull's origin (0.6 to
-1.4 m above the street on Berlin's tanks): the owner saw "a bunch of flying
-flames" after a wreck went. `orphan` now drops the fire to the ground under
+1.4 m above the street on Berlin's tanks): the owner saw flames floating in the air after a wreck went. `orphan` now drops the fire to the ground under
 it (the level's ground height, if it is within 3 m below; otherwise 0.7 m
-below the origin). The owner then saw it "instantly dissapear when the
-vehicle wreck despawns": it dropped in one frame and shrank as it went. Now
+below the origin). The owner then saw it vanish as soon as the wreck despawned: it dropped in one frame and shrank as it went. Now
 it eases down to the ground over about a second and keeps its size, its
 strength fading from what it was to nothing over the 6 s (`dropTo`,
 `kFade` in `stepSources`). Checked on Berlin with a PanzerIV wrecked by
@@ -362,8 +349,7 @@ on the street and burned down there.
 
 ## Fire hurts (2026-12-04)
 
-Not retail: BF1942's fires are effects only. The owner asked for it: "make
-flames hurt bots and players? Half of what barbed wires take damage maybe?"
+Not retail: BF1942's fires are effects only. The owner asked for it: flames should hurt bots and players, perhaps half of what barbed wire does.
 Wire bills 5 HP on the touch and 5 more each second a man stays in it
 (OBS-6); a fire bills 2.5 the same way (map.html `FIRE_DAMAGE`,
 `fireContacts`, after the wire's billing each frame, on the world's ticks so

@@ -926,7 +926,7 @@ that drive through men unharmed; kits on the ground that turn.
   blend their last two tick poses by the frame's alpha, which
   `localLook.present` set only after they were drawn, so they drew at the
   last frame's: at 60 fps on 30 Hz ticks a running man stepped back half a
-  tick on every other frame (the owner: "on a different frame rate"). The
+  tick on every other frame (the owner: at a different frame rate). The
   alpha is now set from the world step before. Measured after: a running bot
   advances an even 10 cm a frame. A bot in sight also steps his animation
   every frame however far (bot-visuals.js; beyond 150 m it was every second

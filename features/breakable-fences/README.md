@@ -4,11 +4,7 @@ Status: built in viewer-4x on 2026-12-07 and checked on Market Garden at
 localhost:5274, muted. Nothing is committed or deployed.
 
 The owner, with `eu_fence_m1-restructable.glb` (the fence cut into groups in
-Blender): "make it destructible to heavy fire, explosions and vehicle running
-through it. So some physics are activated once something big enough hits it.
-6 wooden planks and some collision stuff, the collision gets disabled and
-despawned when this fence is ruined. Replace this with all the instances of
-this fence in the game".
+Blender): a request to make the fence destructible by heavy fire, explosions and vehicles: once something big enough hits it, its six planks become physics objects and its collision is removed; this model replaces every instance of the fence..
 
 ## Where the fence stands
 
@@ -57,11 +53,7 @@ this fence in the game".
 
 ## Props shoved by hulls (2026-12-07)
 
-The owner, with shots of barrels, a wooden crate and a telegraph pole: "can
-you make objects like this be effected by physics too? Pole can be only
-toppled by a tank and heavy vehicles, jeeps can't topple them, barrels can be
-toppled by all vehicles, same with crates. Probably some other objects we
-should make movable by vehicles".
+The owner, with shots of barrels, a wooden crate and a telegraph pole: a request for physics on such objects: poles toppled only by tanks and heavy vehicles, not jeeps; barrels and crates by any vehicle; possibly other objects too.
 
 The same module, `FENCE_BREAK.kinds`. A prop without a cut file is thrown
 whole: the baked prop, its LOD wrapper and its collision go, and a copy of its
@@ -82,9 +74,7 @@ building's or a supply or repair station's `Interior` bundle (about 140 of
 them) stay. A pole buried in the ground falls as the part above it, and its
 foot swings up with it.
 
-Telegraph poles are planted, not thrown (the owner, after the first try: "the
-poles are feeling too lightweight, they fly and spin from the middle really
-weird, they should tip over more than just fly away"). A pole hinges on the
+Telegraph poles are planted, not thrown (the owner, after the first try: the poles felt too light, flying and spinning about their middle instead of tipping over). A pole hinges on the
 ground at its foot and goes over toward the hull's way: the hull only starts
 the lean (0.25 to 0.9 rad/s by its speed), gravity does the rest as for a rod
 about its end, and it stops where its top meets the ground, with a small

@@ -1,6 +1,6 @@
 # Match bonus points
 
-The owner, 2026-11-22: "Assist points? if a kill gives you 2 points, what about 1 point for an assist kill?" and "Add achievements for extra points? 200-500-1000 m kill distance, Dogfight ace etc, Drive far in one match, Run a long time, Spotting assist points? ... Kill amount multiplier for one life? ... these are not saved for next rounds, so it's for each match. There should be a text at the top middle saying what you got points for and how many points you got."
+The owner, 2026-11-22: an assist point, 1 for an assist against 2 for a kill and per-match bonus achievements, such as kills at 200, 500 and 1000 m, dogfight ace, long drives and runs, spotting assists and a kill-streak multiplier for one life, not carried over between rounds, with a message at the top centre naming each bonus and its points.
 
 The set below was proposed and taken as it stood ("Yes, build it").
 
@@ -36,7 +36,7 @@ Retail pays a kill, a death, a capture and the flag events, and nothing else. Th
 
 A hull's crew die one by one, so a hull counts once in 10 s for the ace and the tank buster. "Armoured" is spotting's armour name list (`spotting.js` `ARMOUR`). Distances are measured from where both men were the frame before.
 
-**Heal and repair, 2026-11-22.** The owner asked whether healing a comrade or repairing someone's vehicle should be an assist ("Yes, add them"), then: "to not make too much points from repair and heal: only give them one point for a full heal or a full repair?". So the medic's and engineer's point is one per man or hull brought back to full, nothing per kill afterwards, and nothing for topping off a man a point short (a quarter of the bar is the least). It replaced the first version's point per whole bar healed across any number of men ("FIELD MEDIC", "FIELD ENGINEER").
+**Heal and repair, 2026-11-22.** The owner asked whether healing a comrade or repairing someone's vehicle should be an assist ("Yes, add them"), then: to keep repair and healing from paying too much: one point for a full heal or a full repair. So the medic's and engineer's point is one per man or hull brought back to full, nothing per kill afterwards, and nothing for topping off a man a point short (a quarter of the bar is the least). It replaced the first version's point per whole bar healed across any number of men ("FIELD MEDIC", "FIELD ENGINEER").
 
 ## The line at the top middle
 
@@ -46,7 +46,7 @@ A hull's crew die one by one, so a hull counts once in 10 s for the ace and the 
 - A loss (a team kill) is drawn in red.
 - Only your own points are shown.
 
-The round's own awards are named as well: KILL, TEAM KILL, FLAG CAPTURED, FLAG TAKEN, FLAG RETURNED, OBJECTIVE. A kill pays 2 in every mode and level (`round-state.js` `KILL_POINTS`, the owner, 2026-11-22: "a kill should always be 2 points, an assist is fine being 1"); the level's score table said 1 in vanilla.
+The round's own awards are named as well: KILL, TEAM KILL, FLAG CAPTURED, FLAG TAKEN, FLAG RETURNED, OBJECTIVE. A kill pays 2 in every mode and level (`round-state.js` `KILL_POINTS`, the owner, 2026-11-22: a kill is always 2 points and an assist 1); the level's score table said 1 in vanilla.
 
 `?bonus=0` turns the bonuses off, and `?pointstext=0` the line.
 

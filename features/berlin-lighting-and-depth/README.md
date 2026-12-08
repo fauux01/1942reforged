@@ -6,17 +6,14 @@ Berlin in the page. Not published, not committed. Local mod, not retail: BF1942'
 material format has no normal, bump or height map anywhere, and its specular
 term is the only part of this that the engine itself drew.
 
-The owner, 2026-12-01: "any suggestions on how to improve the lighting system
-and graphics based on the assets we already have? ... the detail texture there
-is rubble, which would look amazing if it got some depth to it". Berlin was
+The owner, 2026-12-01: asked for suggestions to improve lighting and graphics from the existing assets, noting that Berlin's rubble detail texture would benefit from depth. Berlin was
 the test map, and the ranking below is the one the suggestions were given in.
 
 ## Review, 2026-12-03
 
 The relief (sections 2 and 3) and the lens dirt (section 5) were built by
-DeepSeek while Claude was unavailable, and the owner was unhappy with both:
-the lens dirt was "super buggy, never actually saw the effect in action on
-localhost". What the code
+DeepSeek while Claude was unavailable, and the owner found problems with both:
+the lens dirt was unreliable and never visibly worked on localhost. What the code
 review and the page found, and what changed. Every number is Berlin in the
 preview pane, same page load for any on/off pair (two loads differ by about
 3/255 a pixel on their own from smoke and haze).
@@ -241,10 +238,7 @@ pile stops looking like a smooth mound with a pattern on it.
 
 A corona and a broad veiling wash were built into `level-flare.js` and an
 occlusion test with them (one cast from the eye toward the sun through the
-collider a round uses). The owner's verdict, 2026-12-01: "the lens flare is
-not a good idea, because originally I had to align the sun that cast shadows
-to align with the baked shadows in the terrain texture, and that never aligned
-with the skybox sun, so maybe just drop lens flare".
+collider a round uses). The owner's verdict, 2026-12-01: drop the lens flare, since the shadow-casting sun had been aligned to the terrain's baked shadows, which never matched the skybox sun.
 
 He is right, and the reason is structural rather than a matter of taste: the
 page draws a sun into the sky box, and the light that casts the shadows (and
@@ -258,8 +252,7 @@ still draws them, on the sky box's sun, exactly as before.
 
 ## 5. Dirt on the lens after a close blast (rewritten twice, 2026-12-03)
 
-**What it was.** The owner asked for the Battlefield 3 effect, "out of focus
-dirt on screen when there's a nearby explosion". The 2026-12-01 build was
+**What it was.** The owner asked for the Battlefield 3 effect, out-of-focus dirt on the screen near an explosion. The 2026-12-01 build was
 never seen in play, and the page showed why:
 - its art was dark brown blobs and a beige veil, Berlin's own haze colours:
   held at 0.67 layer opacity on a street, nothing on screen changed;

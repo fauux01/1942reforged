@@ -1,12 +1,6 @@
 # Breakable sandbags
 
-The owner, 2026-12-07: "make the sand bags destructable! ... these are static
-UNTIL they get driven into, a jeep can damage these too, these are heavy, when
-crashed into they don't fly like crazy. A tank shell will go straight through
-these, a grenade can topple parts maybe? bazooka can topple parts of the walls
-too? Too much heavy machine gun fire from higher calibre weapons can knock some
-down too? ... If parts of the wall gets knocked over, the parts that are still
-up should still have collision". Then: bags hit hard enough break open in a
+The owner, 2026-12-07: a request for destructible sandbags: static until driven into (a jeep can damage them), heavy rather than flying apart; tank shells pass through, grenades, bazookas and sustained heavy-calibre fire knock parts down, and the standing parts keep their collision. Then: bags hit hard enough break open in a
 puff of sand ("can't feel like a balloon tho"), and "the heavy stationary guns
 mounted on these also gotta despawn/ get wrecked if the wall is destroyed".
 "Always think optimisation too."
@@ -37,11 +31,10 @@ Busiest level: Tobruk and El Alamein, about 110 walls each.
 
 - An intact wall far off is the baked one, untouched: 278 triangles, a
   40-triangle hull. No gravity, nothing loaded per wall.
-- Near range (the owner, 2026-12-07: "it's a bit distracting that it switches
-  models at collision super close"):
+- Near range (the owner, 2026-12-07: the model swap at very close range was distracting):
   - Within 50 m of the camera (to the wall's box) every whole wall is drawn
     as the owner's model, one `InstancedMesh` per template (35 m at first;
-    the owner moved it out to 50: "feels fine with the fps"). Beyond 55 m it is
+    the owner moved it out to 50: the frame rate stayed fine). Beyond 55 m it is
     the baked wall again; in between it stays as it was, so a wall does not
     flicker on the line. The near set is asked 4 times a second.
   - `?sandbagnear=<m>` sets the range (0: the baked wall until a bag falls).

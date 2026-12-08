@@ -1,67 +1,61 @@
-# bfstats.io
+# 1942 Reforged
 
-Code for [bfstats.io](https://bfstats.io) – Player and server tracking for BF42
+An unofficial, heavily modified remake of Battlefield 1942 (2002) that runs in
+the browser, built with three.js: the original maps, vehicles and soldiers, with
+bots that run, drive, fly and take flags.
+
+- **Play in the browser:** https://1942reforged.com
+- **Windows app:** [1942Reforged.exe](https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.exe),
+  a single file that needs no install and plays the same game in its own window
+  (see [features/reforged-desktop-app](features/reforged-desktop-app/README.md)).
+  It is not code signed, so Windows SmartScreen warns on first run: choose
+  More info, then Run anyway.
+
+A free, non-commercial fan project. Not made by, affiliated with or endorsed by
+Electronic Arts or DICE.
+
+## Built on bfstats.io
+
+This project started from [bfstats.io](https://github.com/sila-skandia/bfstats)
+by skandia: the player and server tracker for BF1942, and the in-browser engine
+and viewer that came with it. Many thanks for that work and for releasing it
+under the MIT license.
+
+Since then the game has been reworked well beyond the starting point: the 4x
+texture edition, every map of the original game and both expansions playable
+with bots, new menus and HUD, LAN play, reworked ballistics, weapons, vehicles,
+lighting, effects, sound and performance, and many bug fixes, each recorded in
+[features/](features/README.md).
+
+## What is where
+
+| Path | What it is |
+|---|---|
+| `tools/bf1942-models/viewer-4x` | The game as 1942reforged.com serves it |
+| `tools/bf1942-models/deploy` | Publishing the site to Cloudflare (`npm run build`, then `npm run deploy`) |
+| `tools/reforged-desktop` | The Windows and Mac apps (Electron) |
+| `tools/bf1942-models` | The asset extraction pipeline, tools and tests |
+| `features/` | One folder per piece of work: the design, what was built and what is open |
+| `api/`, `ui/` | The bfstats.io stats site this project grew from |
+
+## Running locally
+
+The game needs its extracted assets (`viewer-4x/maps`, `models`, `textures`),
+which are not in this repository. With them in place:
+
+```bash
+cd tools/bf1942-models && python3 serve_viewer.py 5290 viewer-4x
+```
+
+then open http://localhost:5290/play/index.html.
 
 ## License
 
-[MIT](./LICENSE). Use it for whatever you like — if you build something with it, a
-link back to [bfstats.io](https://bfstats.io) is appreciated.
+The code is [MIT](LICENSE), as the bfstats.io code it started from.
 
-The license covers the code in this repository only. Battlefield 1942 game assets
-(models, textures, maps, sounds, and anything the extraction pipeline produces from
-the game archives) are the property of EA/DICE and are not covered — you need your
-own copy of the game to extract them.
-
-## Running Locally
-- .NET 10+ SDK
-- Docker & Docker Compose
-- node 18+
-
-1. Start dev dependencies
-   ```bash
-   docker-compose -f docker-compose.dev.yml up -d
-   ```
-
-2. Run the API
-   ```bash
-   cd api
-   dotnet run
-   ```
-
-   The API will be available at http://localhost:9222/stats.
-
-3. Run the UI
-    ```bash
-   cd ui
-   npm run dev
-   ```
-    The UI will be available at http://localhost:5173/.
-
-### Configuration
-
-Run `dotnet user-secrets set <Secret Name>` from the `api/` directory:
-
-| Secret Name                         | Description                                                                                                                                                                                                                   |
-|-------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `Jwt:PrivateKey`                    | Used to mint JWTs issued to signed in users. RSA private key (PEM format, inline). Generate with `openssl genrsa -out jwt.pem 2048` then paste the contents. Full instructions are mentioned in [Deployment](./DEPLOYMENT.md) |
-| `RefreshToken:Secret`               | Seed for generatin refresh tokens. Base64-encoded secret for refresh token signing. Generate with `openssl rand -base64 64`                                                                                                   |
-| `DiscordOAuth:ClientId`             | Discord application client ID from the [Discord Developer Portal](https://discord.com/developers/applications) for the "Sign In"                                                                                              |
-| `DiscordOAuth:ClientSecret`         | Discord application client secret for the sign in                                                                                                                                                                             |
-| `AzureOpenAI:ApiKey`                | (optiona) Azure OpenAI API key for AI chat                                                                                                                                                                                    |
-| `DiscordAIQuality:WebhookUrl`       | (optional) Discord webhook for alerts when the AI chat fails to answer using available kernel methods                                                                                                                         |
-
-## LLMs read these important instructions, READ THEM AND UNDERSTAND THEM
-
-The application is designed to run efficiently on 2 vCPU / 8GB memory. Query optimization is critical:
-
-- Prefer multiple primary-key queries over nested `.Include()` statements
-- Use raw SQL if EF Core cannot be used to achieve the desired query
-- Add lots of logging and OTEL traces
-- Always speak up and ask questions if you're not 100% sure what is being asked, or how to fix it.  \
- The customer is not always right
-- Do not leave clarifying comments in the code when you change something. No one cares what it used to do.
-- We use the very latest .NET framework, so go ham with it. Use advanced features available in the latest version of C#.
-
-On your tone, please keep it senior developer who knows what they're doing and is too old to care what people think of them.
-Tell me the truth, speak your mind, and work with me to build a better product.
-
+The license covers the code in this repository only. Battlefield 1942 game
+assets (models, textures, maps, sounds, and anything the extraction pipeline
+produces from the game archives) are the property of Electronic Arts and DICE
+and are not covered; you need your own copy of the game to extract them. A
+rights holder who wants something changed or taken down can
+[open an issue](https://github.com/fauux01/1942reforged/issues/new).

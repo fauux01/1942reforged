@@ -2,22 +2,14 @@
 
 **Status:** built 2026-12-03 in the 4x tree and checked on Bocage in the
 local page (muted). **Published to 1942reforged.com the same day** at the
-owner's word ("publish all new things to the website"), with
+owner's word (publish everything new to the website), with
 `LEVELS.bocage.live: true`. **Flowers and rocks** added 2026-12-04 (see
 "Flowers and rocks"), **published the same day** at the owner's word ("Yes,
 publish"; `scatterLive: true`, version 7634f26a).
 Not committed. Local mod, not retail: BF1942
-draws no grass. Only Bocage grows it for now; the owner: "in the future
-we'll populate the rest too".
+draws no grass. Only Bocage grows it for now; the owner: the other maps would follow later.
 
-The owner, 2026-12-03: "Let's use Bocage map. I want to test out grass on this
-map ... I was thinking we draw a grayscale map overlayed like the old
-shadowmap that was in the OG game, high enough resolution where you can draw
-white where you want there to be grass ... randomise the texture or 3D grass
-... Something about draw calls. Someone also had a gradient map to transition
-from 3D grass to 2D plane grass. We can randomise the size, rotation and color
-variations? ... Remember to always plan for optimisation. Does grass need to
-draw shadows etc, animated grass? you probably gotta do some compromises."
+The owner, 2026-12-03: a grass test on Bocage, painted through a high-resolution grayscale mask laid over the map like the original game's shadow map (white where grass grows), with randomised textures or 3D blades, size, rotation and colour variation, a fade from 3D grass to flat cards with distance, and performance planned from the start, including shadows and animation trade-offs
 
 ## The short version
 
@@ -86,7 +78,7 @@ Wired in at:
 
 - **Format:** 8-bit RGB PNG, `worldSize` pixels a side (2048 on Bocage: 1 m
   a pixel). The three channels are separate settings (2026-12-03, the owner:
-  "is there a way to have all grass info on one texture map?"). The shader
+  whether all grass information could live in one texture). The shader
   reads one pixel and takes each channel on its own. Between pixels each
   channel blends smoothly on its own, so a soft gradient in one channel is a
   gradual change in that setting and nothing else.
@@ -109,9 +101,7 @@ Wired in at:
   takes it as painted (three's `flipY`), so paint it the way the in-game map
   looks.
 - **The starter map's green and blue** (`make_grass_maps.py`
-  `paint_height_dry`, 2026-12-03; the owner: "Probably natural on this map to
-  have taller grass between field types right? or along roads or at the edge
-  of the map where there's rolling hills"). Each one is a sum of soft masks, so
+  `paint_height_dry`, 2026-12-03; the owner: taller grass between fields, along roads and at the map's rolling edges would look natural). Each one is a sum of soft masks, so
   every change is gradual. Weights are in `HEIGHT` and `DRY`:
   - **taller** along every field edge, where one kind of ground meets another
     (the hedgerow lines; about 7 m wide, up to 1.8 x). Also on road verges (5 m
@@ -173,9 +163,7 @@ small (70 vertices).
 | Low | none | 1.0 m, to 40 m (fading from 28 m) | none | 6,724 | 26,896 |
 | High | 0.34 m, to 16 m (handing over from 11 m) | 0.85 m, 11 to 65 m (handing over 11-16 m and 47-65 m) | 1.4 m, 1.3 x the size, 47 to 150 m, thinning to 35 % by 150 m, fading out from 120 m | 9,409 + 24,025 + 47,089 | 943,086 |
 
-**The distant cards** (High, added 2026-12-03; the owner: "i also kinda wish
-the 2D grass extended further out, but maybe less in amount as we go further
-away"). A third grid, so one more draw call: the same cards, farther apart and
+**The distant cards** (High, added 2026-12-03; the owner: the 2D grass should reach further out, thinning with distance). A third grid, so one more draw call: the same cards, farther apart and
 larger, fewer the farther out (`QUALITY[2].distant.thin`). Bocage's fog runs
 50-350 m, so the cards stay visible until they end at 150 m. Most of the grid's
 47,089 cells are behind the eye or past the range and collapse in the vertex
@@ -192,9 +180,7 @@ out in a visible line; with them its texture runs up the slope to the crest.
   keeps it where the noise is over it. Walking toward a field, the 3D blades
   come up through the cards already at their full height.
   - The first version shrank the tufts away across the band, and the cards
-    too from the other side. The owner, 2026-12-03: "it looks like it's
-    growing super fast when I'm walking in one direction", and "the 2D grass
-    scales down when you walk too".
+    too from the other side. The owner, 2026-12-03: it seemed to grow quickly when walking in one direction, and the 2D grass shrank while walking.
   - Measured over the same patch of ground with the switch made hard, cards
     and tufts average the same colour: (98, 102, 36) against (99, 104, 32)
     out of 255. So the band hides no step in brightness.
@@ -326,9 +312,7 @@ Same pose and settings, one run each.
 
 ## Flowers and rocks (2026-12-04)
 
-The owner: "what can be in the third channel to spice things up? small rocks?
-shrubs?", then "do flowers and rocks, can you make some low impact flowers and
-rocks? I have blender".
+The owner: ideas for the third channel, such as small rocks or shrubs, then flowers and rocks, kept cheap, with Blender available.
 
 - **A second map beside the grass's,** `maps/<level>/terrain/scatter.png`, the
   same size and way up: **red rocks, green kept for shrubs (none yet), blue
@@ -400,8 +384,7 @@ rocks? I have blender".
 
 ## Iwo Jima, and grass on slopes (2026-12-04)
 
-The owner: "test the vegetation maps on Iwo Jima ... we should probably not
-paint grass on too steep hills right?" Right: past about 35 degrees soil does
+The owner: test the vegetation maps on Iwo Jima, and skip grass on steep slopes. Right: past about 35 degrees soil does
 not hold (scree and bare rock), and in the engine a far card's flat bottom
 floats on the downhill side. Local only (`live: false`, `scatterLive: false`).
 
@@ -433,8 +416,7 @@ floats on the downhill side. Local only (`live: false`, `scatterLive: false`).
   `test_grass` checks that no steep pixel has grass and that steep ground has
   more rocks.
 
-**Roads, the airstrip, the bases (2026-12-04, the owner: "you might have
-forgotten to remove the masks from roads, bases, flight strips").** The
+**Roads, the airstrip, the bases (2026-12-04, the owner: the masks for roads, bases and airstrips may have been missed).** The
 material map's 93 % "wet sand" turned out to be the sea floor; on the island
 it marks the made ground after all: "dry dirt" is every road, the airstrip
 and the base yards, "rock" the slopes, "gravel" the plateau, "dry sand" the
@@ -452,8 +434,7 @@ Rebuild: `python3 tools/bf1942-models/grass/make_grass_maps.py --level iwo_jima`
 `grass/iwo_jima-grass-guide.png`; it no longer rewrites the shared `cards.png` and
 `stone.jpg` unless the level is Bocage or `--cards`).
 
-**Published (2026-12-04)** at the owner's word ("beatutiful work dude,
-publish it") with their tuned look: `colour [0.147, 0.165, 0.004]`, `ground`
+**Published (2026-12-04)** at the owner's word (praise for the result, and a go-ahead to publish) with their tuned look: `colour [0.147, 0.165, 0.004]`, `ground`
 0.55, `gain` 1, `height` 1.25, `variation` 0.8, `width` 1.5, `amount` 2, `dry`
 1; `live` and `scatterLive` true, `test_grass` expects {bocage, iwo_jima}.
 Deploy version ed52e654. Six files differed from the live site before it (all
@@ -464,7 +445,7 @@ grids with the owner's look, no failed programs, and the tuner does not open.
 
 ## The tuner (`?grasstune`, 2026-12-04)
 
-The owner asked for "a grass tuner url where I can adjust some parameters",
+The owner asked for a grass tuner URL with adjustable parameters,
 per map, with painting left to Photoshop. `map.html?map=<level>&grasstune`
 opens `grass-tuner.js`, a panel over the game:
 
@@ -501,8 +482,7 @@ Iwo Jima takes the owner's copied line plus `variation: 0.45, width: 1.5`.
 
 ## Painting references (2026-12-05)
 
-The owner asked for every map's ground "exported to files we can use as
-references when painting", to plan grass, debris, rocks and (on Berlin)
+The owner asked for every map's ground exported to files to use as painting references, to plan grass, debris, rocks and (on Berlin)
 rubble for every level. `tools/bf1942-models/grass/make_paint_refs.py`
 writes them for all 36 levels (21 vanilla, 6 Road to Rome, 9 Secret Weapons)
 to `tools/bf1942-models/out/paint-refs/<level>/` (`xpack1/`, `xpack2/` for
@@ -542,10 +522,7 @@ worth painting inside the play area anyway.
 
 ## Every level painted (starter maps, 2026-12-05)
 
-The owner: "start painting maps, start from the first and go downwards ...
-roads and bases should be empty, but maps like Berlin think rubble along
-buildings, not in the middle of the road. never put anything in water. I can
-do detailing afterwards". `tools/bf1942-models/grass/paint_levels.py` paints
+The owner: paint the maps in order from the first: roads and bases empty, rubble along buildings rather than mid-road on maps like Berlin, nothing in water; detailing would come later. `tools/bf1942-models/grass/paint_levels.py` paints
 a starter `grass.png` and `scatter.png` for each of the other 34 levels (all
 but Bocage and Iwo Jima, which are published and keep theirs), into the
 level's `terrain/` folder and into its painting references, so the work
@@ -594,11 +571,7 @@ on warm ground), and paths through a town on levels whose streets are dark.
 
 ## More detail, and rubble pieces (2026-12-05, later)
 
-The owner: "make more details, continue the work", then "make like 10 or
-something objects for rubble we can use around destroyed buildings like in
-stalingrad, kharkiv and Berlin, rubble need textures, make it random so it's
-not the same object multiple times right beside eachother, rubble as in
-concrete, bricks, etc."
+The owner: more detail, continuing the work, then about ten textured rubble objects (concrete, bricks and the like) for destroyed buildings on Stalingrad, Kharkiv and Berlin, placed randomly so the same piece never sits beside itself.
 
 **Detail on every starter map** (`paint_levels.py`, all 34 repainted; still 0
 pixels of anything in water on every level):
@@ -619,9 +592,7 @@ pixels of anything in water on every level):
 
 **Rubble pieces.** `grass/make_rubble_blender.py` (Blender, `-b -P`) models
 ten pieces, low poly with flat facets (476 triangles in all). Reworked the
-same day at the owner's word ("the rubble should be smaller items, not too
-large chunks ... small enough for it to be natural to walk over and lay down
-around without the camera clipping through them"): every piece is ankle high
+same day at the owner's word (the rubble should be small pieces, small enough to walk over and lie among without the camera clipping): every piece is ankle high
 at most (`MAX_HIGH` 0.15 m) and about half a metre across (`MAX_WIDE`
 0.65 m), the page's size jitter at most 1.1 times on top. The ten: two or
 three mortared bricks, loose bricks flat on the ground, a flat concrete shard
@@ -692,10 +663,7 @@ alike side by side, every named rubble map, none in water).
 
 ## Rubble fixes: lighting, brick faces, normals, more debris (2026-12-05, later)
 
-The owner: "some weird shadow/lighting bug with the rock in Berlin, and many
-of the bricks are wrongly directed texture based on the brick. Should be more
-debris, less rocks in Berlin tho. Please use more time on the debris
-objects, also some of them had flipped normals".
+The owner: a shading fault on a Berlin rock, brick textures facing the wrong way, some flipped normals, and in Berlin more debris and fewer rocks, with more care on the debris objects.
 
 - **The speckled stone.** Berlin's ruins, rubble mounds and city blocks are
   placed meshes over the heightfield. A stone or piece on the heightfield
@@ -743,11 +711,7 @@ lit on the street, no speckle at the old spot.
 
 ## Denser rubble, gravel and cement blocks, weathered (2026-12-05, later)
 
-The owner, with a shot of a Berlin street: "I think we can have way more
-density, and I think you need to make more rubble items, take inspiration
-from the detailed ground texture on Berlin, tons of small stones, that's ok,
-just not big stones. WE need more rubble, small stones/gravel and bricks,
-broken cement blocks etc"; then "make the texture files on the
+The owner, with a shot of a Berlin street: far more density and more kinds of rubble, after Berlin's detailed ground texture: many small stones, gravel, bricks and broken concrete, but no large stones; then "make the texture files on the
 rubble/debris feel more weathered, they are too clean, like the bricks need
 an extra layer of dust, dirt and the hard stuff people take over bricks to
 get a smoother wall".
@@ -782,11 +746,7 @@ get a smoother wall".
 
 ## Drawn ground matches the walked ground; planks (2026-12-05, later)
 
-The owner: "in berlin, probably more maps, the colision map and terrain mesh
-is different sometimes ... meaning the rubble is floating sometimes, same
-with bots and players, look at my shadow, it's floating, can this be fixed?
-also add more broken up planks on these city maps ... Use this texture on
-all the planks you make" (a seamless board texture).
+The owner: on Berlin and likely other maps the collision mesh and the drawn terrain differ, so rubble, bots and players (and their shadows) float; also more broken planks on the city maps, all using the supplied texture (a seamless board texture).
 
 - **Why the ground floated.** The engine splits each 4 m terrain cell into
   two triangles along a diagonal chosen by the cell's parity (TERR-16,
@@ -832,9 +792,7 @@ ground colour the stones, flowers and rubble take.
 
 ## Grass coloured from each level's ground (2026-12-05, later)
 
-The owner: "go through the maps using the grasstuner and try to get the
-grass more closely resembling the ground texture so the grass looks less out
-of place, more inegrated".
+The owner: tune the grass on each map with the tuner to match the ground texture more closely, so it sits in better.
 
 `grass/tune_grass_looks.py` (run it again with `--write` after repainting a
 level or changing the reference) does it from measurements rather than by
@@ -868,7 +826,7 @@ The rest are the measurement's; the tuner adjusts any of them.
 
 ## Published on every level (2026-12-05)
 
-The owner: "upload the grass changes, this is amazing work". Every level in
+The owner: upload the grass changes, with praise for the work. Every level in
 `LEVELS` now has `live: true` and `scatterLive: true`. `test_grass` expects all
 of them. The flower check stays on Bocage and Iwo Jima, because the desert and
 snow maps have no flowers by design. Deploy a916ad20 uploaded 81 files: the grass, scatter and

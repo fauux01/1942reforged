@@ -102,8 +102,7 @@ Captured headless on El Alamein, 30 Hz ticks:
 
 ## Bodies killed above the ground fall (2026-11-11, viewer-4x)
 
-The owner: "when pilots die in their plane, their bodies lie in the air, they
-need to fall down."
+The owner: pilots killed in their planes stayed in mid-air and should fall.
 - A bot killed in a hull that blew up around him reaches `killBot` unseated,
   at the hull's height. The look down for his feet stopped at 80 m, so a
   pilot was laid out where he died, hundreds of metres up.

@@ -1,9 +1,6 @@
 # Canopy frames that looked see-through (DL-8 on the world)
 
-The owner, 2026-11-18, with a Bf 110 and a Bf 109 on El Alamein: "there is
-some shading error here, probably because it's part alpha mask, as you can
-see the window bars which are supposed to be metal look almost transparent
-as well... should be an issue on all airplanes."
+The owner, 2026-11-18, with a Bf 110 and a Bf 109 on El Alamein: a shading error, likely from the partial alpha mask: the metal window bars looked nearly transparent too, probably on every aircraft.
 
 ## What was wrong
 

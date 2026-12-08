@@ -879,8 +879,7 @@ must be the submerged-drag term, but `FloatingBundle::handleUpdate`
 
 ## The wake only in the water (2026-11-11)
 
-The owner: "the torpedo water trail start the moment I drop the torpedo, it
-should appear when it hits water only." The torpedo's `trailBundle` is its
+The owner: the torpedo's wake should start when it reaches the water, not on release. The torpedo's `trailBundle` is its
 wake, `e_WaterTorpedo`, which the engine gates with the bundle's own
 `minDistanceUnderwaterSurface 0`. The launch (`round-launch.js`
 `spawnProjectile`) played it as an in-air trail for every round with a
@@ -893,8 +892,7 @@ particles) once it is running at depth.
 
 ## A plane shot down in the air: its wreck, one explosion (2026-11-11)
 
-The owner: "the full plane model falls down and explodes again; the wrecked
-plane model [should replace] the full plane model and explode only once."
+The owner: the whole plane fell and exploded a second time; the wreck model should replace it and explode once.
 - `vehicle-wrecks.js` `wreckVehicle`: a plane killed in the air now puts on
   its wreck model at the kill (`placeWreck`, which hangs it on the node the
   fall moves), and falls in it.

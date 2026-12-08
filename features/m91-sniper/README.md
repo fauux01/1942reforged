@@ -3,10 +3,7 @@
 Status: built 2026-11-16 in the 4x tree (`tools/bf1942-models/viewer-4x`),
 local only, not committed. Local mod, not retail.
 
-The owner, 2026-11-16: "extract the Nagant M91/30 sniper and try to merge it
-into the soviet sniper class in our game ... take the animations and arms and
-all that into our project ... you can reload one and one bullet for this
-rifle". BF Vietnam is out of the usual extraction scope (CLAUDE.md); the
+The owner, 2026-11-16: extract the Mosin-Nagant M91/30 sniper rifle and fit it to the Soviet sniper class, with its animations and arms, loading one round at a time. BF Vietnam is out of the usual extraction scope (CLAUDE.md); the
 owner named it, for this rifle only.
 
 ## Where it came from
@@ -145,8 +142,7 @@ owner named it, for this rifle only.
 ## The third ADS file, and the flat cuts in the glass (2026-11-16)
 
 The owner sent `M91-ads-3.glb`, with a rounder eyepiece in Blender, and a
-screenshot: "the edges are still weird ... The lens surface is curved, is
-that the issue?". It was not the curve; the lens has 1.7 mm of depth across
+screenshot: the edges were still wrong, possibly because the lens surface is curved. It was not the curve; the lens has 1.7 mm of depth across
 24 mm, and the shader maps it flat by position. There were two causes.
 
 1. **The remodelled eyepiece never reached the game.**
@@ -192,8 +188,7 @@ owner's eyepiece, with no cuts or seams. The No4 is unchanged.
 
 The owner removed the scope in Blender and set `ADS_Anchor` for the iron
 sights (`M91-no-scope-ads-3.glb`, in the tree as `models/ads/M91Iron-ads.glb`):
-"can you try to add this as the engineer class on the soviet side? and make
-&adstune=1 work on it".
+add this as the Soviet engineer's weapon, with &adstune=1 working on it.
 
 - **`tools/bf1942-models/graft_ads_glb.py` (new):** grafts an ADS GLB into one
   of our glbs:
@@ -235,7 +230,7 @@ sights (`M91-no-scope-ads-3.glb`, in the tree as `models/ads/M91Iron-ads.glb`):
 
 ### The chase view
 
-The owner: "the 3rd person view doesn't show the mosin". The third-person body
+The owner: the third-person view did not show the Mosin. The third-person body
 is a `<Soldier>__<Weapon>.pose.glb`, and the M91 had none.
 
 - `extract_pose.py` through the `M91Port` mod chain wrote
@@ -250,7 +245,7 @@ is a `<Soldier>__<Weapon>.pose.glb`, and the M91 had none.
 
 ### Out of the scope for the bolt
 
-The owner: "when reloading please go out of scope mode like the no4 sniper".
+The owner: leave the scope to work the bolt, as the No. 4 sniper does.
 
 - **Why it didn't:** BF1942's No4Sniper un-zooms for its bolt through
   `unZoomBetweenFireTime 3`. BF Vietnam's M91 script has that line commented
@@ -269,8 +264,7 @@ The owner: "when reloading please go out of scope mode like the no4 sniper".
 
 ## The hip cross (2026-11-16)
 
-The owner: "M91Iron should have one of these [the hip cross], sniper mosin
-shouldn't".
+The owner: M91Iron gets the hip cross and the sniper Mosin does not.
 
 - **Why neither had one:** BF1942 writes `setCrossHairType` and Battlefield
   Vietnam writes `crossHairType`. `bf42/con.py` read only BF1942's spelling,
@@ -285,8 +279,7 @@ shouldn't".
 - **Checked (Stalingrad, Soviet side, muted):** at the hip, `M91Iron` reads
   `CHTIcon` and draws the small white cross, and `M91` reads `CHTNone` and
   draws none.
-- **One cross for every hand weapon (the owner: "the crosshairs should be the
-  same yellow system on all weapons with hud crosshairs"):**
+- **One cross for every hand weapon (the owner: every weapon with a HUD crosshair should use the same yellow cross):**
   - `vehicle-hud.js` `crosshairAim` draws a hand weapon's `CHTIcon` (BF1942's
     fixed white `hk.tga`, on the K98, the No4, the bazooka and now
     `M91Iron`) as the yellow cross that opens with the spread.
@@ -298,8 +291,7 @@ shouldn't".
 
 ## The wrung wrist (2026-11-16)
 
-The owner, with a screenshot: "the wrist twist in a weird way, probably
-because bf vietnam had more polygons?". Polygons had nothing to do with it.
+The owner, with a screenshot: the wrist twisted oddly, perhaps because BF Vietnam's model has more polygons. Polygons had nothing to do with it.
 
 - **BF1942's first-person arms are three meshes.** The sleeves are skinned to
   the forearms, and each hand is its own mesh, skinned to the hand and finger
@@ -334,8 +326,7 @@ because bf vietnam had more polygons?". Polygons had nothing to do with it.
 
 ## The Tokarev TT-33 for every Soviet class (2026-11-17)
 
-The owner: "can you add the Model 54 from BF vietnam to the soviet classes in
-our version? and call it Tokarev TT-33". Battlefield Vietnam's NVA pistol
+The owner: add BF Vietnam's Model 54 to the Soviet classes as the Tokarev TT-33. Battlefield Vietnam's NVA pistol
 (the Model 54, the Chinese TT-33) is the template `TT33`
 (`objects/HandWeapons/TT33`).
 
@@ -371,8 +362,8 @@ line in a real kill, and the HUD's kit icon (still the Colt's).
 
 ## The shovel, the bounding mines and the smoke grenades (2026-11-17)
 
-The owner: "NVAShovel, BouncingBetty and SGrenade would be great additions",
-the shovel "only ... as a cool melee instead of just a knife" (Battlefield
+The owner: the NVA shovel, Bouncing Betty and smoke grenade would make good additions,
+the shovel as a melee weapon in place of the knife (Battlefield
 Vietnam's digs a spawn ditch), smoke for some classes, the Betty "renamed
 German S-mine". Asked and answered: the shovel for the Soviets only, smoke
 for the medics, a bounding mine for every side's scout.
@@ -439,11 +430,7 @@ smoke in a fight, any of it heard (muted), third-person poses for the three
 
 ## Mines on anyone, the jump, scouts without grenades, the shovel's delay (2026-11-17)
 
-The owner: "make it so the bouncing bombs can activate and kill yourself and
-friendlies too ... you don't instantly die right when you have laid the
-mine. Also remove grenades of snipers, just give them anti personel mines,
-and just for now keep the mine icon ... shovel hit have to come slightly
-delayed", and "you gotta get it bouncy when activated right?".
+The owner: the bouncing mines should be able to kill their owner and teammates, though not the instant they are laid; snipers lose grenades for anti-personnel mines (with the mine icon for now); the shovel strike lands slightly delayed, and "you gotta get it bouncy when activated right?".
 
 - **Anyone sets it off** (`bounding-mine.js`): after its 3 s, a mine goes
   live only once nobody has been within its 1.6 m (the man who laid it, or
@@ -476,9 +463,7 @@ Not checked: a teammate bot setting one off in a fight, the jump heard.
 
 ## The added items on the weapon bar (2026-11-17)
 
-The owner: "the smoke grenade doesn't appear on the inventory list, although
-I can select it with the num pad, just use the normal grenade as a
-placeholder". The bar draws the kit's own `weaponIcons` list
+The owner: the smoke grenade was missing from the inventory list though selectable with the number keys; use the grenade icon as a placeholder. The bar draws the kit's own `weaponIcons` list
 (`soldier-hud.js` `kitWeaponIcons`), which `KIT_SWAPS.adds` had not touched:
 it only wrote `items` and `weapons`. Now an added item's icon is appended to
 `weaponIcons` too, and a replacing item takes the replaced one's place there
@@ -492,9 +477,7 @@ in the loadouts gets six icons, the German ones the Axis grenade.
 
 ## The mines' throw (2026-11-17)
 
-The owner: the anti-personnel mine "flings the bodies way too far up in the
-sky, they should explode their body parts and maybe max 1m up in the air,
-yk? not 20 m". Two throws were at fault:
+The owner: the anti-personnel mine threw bodies far too high; it should scatter body parts at most about 1 m up, not 20 m. Two throws were at fault:
 - **The body:** the mine's projectile had no `forceOnExplosion`, so it took
   the engine's 150; the soldier's `explosionForceMod` is 75, so
   `75 * 150 / 10 m` hit the 600 cap (`knockback.js`
@@ -514,10 +497,7 @@ joint rose above 1.22 m over the ground.
 
 ## A smoke grenade that pops in the air keeps falling (2026-11-17)
 
-The owner: "can you make the smoke grenade keep falling even if it has
-started producing smoke? if you throw it in a high angle it burst open with
-smoke before it lands on the ground, making the smoke cloud be stuck in the
-air". The 2 s fuse ended the round where it was, so a high lob started its
+The owner: a smoke grenade thrown high started smoking before landing and its cloud hung in the air; it should keep falling while it smokes. The 2 s fuse ended the round where it was, so a high lob started its
 screen at the top of the arc and left it there.
 
 - `projectile-flight.js` (`smokeStillFalling`, `SMOKE_FALL`): a smoke

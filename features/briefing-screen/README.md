@@ -165,8 +165,7 @@ pitch 11.7 — every measurable within a couple of px.
 ## Even margins and centred lines, viewer-4x (2026-11-13)
 
 Local mod, in `tools/bf1942-models/viewer-4x/briefing-screen.js` only. The
-owner: "Some places the text is too close to the edge or uneven placement, I
-know the background UI is fixed, so work within these constraints."
+owner: Text sat too close to the edge or unevenly in places; the fixed background UI sets the constraints.
 
 The plate's bands, measured off the 4x texture (`mp_briefing.png`, 2048x1336
 for 512x334 virtual): title 81..108, flags 112..132, mode line 136..159, the

@@ -64,7 +64,7 @@ Not yet seen in flight on the owner's machine, nor at night.
 ## Retuned after the owner's first flight (2026-11-20)
 
 The owner: the reticle was too big in the glass, too bright, and did not dim in
-hard turns ("the player camera is tilted and rotated somewhat").
+hard turns (the player camera was tilted and rotated somewhat).
 
 - Size: `ringOfGlass` 0.62 -> 0.38. The ring is now about 1.8 degrees in
   radius, well inside the pane with the cross arms clear of the trim.
@@ -103,7 +103,7 @@ shared texture store, and a re-export would put retail's picture back.
 Checked on Battle of Britain: at the graft the pane already wears
 `spitfire_sight_glass.png`; the reticle fitted within ten frames and draws.
 
-Published as version 89f3581e (2026-11-20, the owner: "publish the fix, i'll trust you"); reflector-sight.js and map.html read back byte for byte.
+Published as version 89f3581e (2026-11-20, the owner: publish the fix); reflector-sight.js and map.html read back byte for byte.
 
 ## The Bf 109's Revi, the gun line and the tuner (2026-11-21)
 
@@ -142,15 +142,13 @@ the Spitfire's numbers are as before (pane 4.79 degrees, head 0); the
 tuner's keys moved the head, aim and size, the game saw no arrow key, and
 Backspace reset. Not seen in flight on the owner's screen.
 
-The tuner's markers (2026-11-21, the owner: "a red dot ... so I can help
-align the sight to the middle of the screen or wherever the shots hit"): a red
+The tuner's markers (2026-11-21, the owner: a red dot to help align the sight with the screen centre or the point of impact): a red
 dot where the rounds go, the middle of the seat's guns on the trigger
 (`c_PIFire`; the bombs left out) carried 200, 400 or 600 m along the nose (G
 steps it), and a faint ring at the screen's middle. In the 109 the dot at
 400 m fell in the middle of the reticle, the ring below it on the panel.
 
-The view's tilt (2026-11-21, the owner: "rotate the camera up and down, don't
-need to the sides"): `viewUp`, degrees, per plane, - / = in the tuner (a
+The view's tilt (2026-11-21, the owner: tilt the camera up and down only, not sideways): `viewUp`, degrees, per plane, - / = in the tuner (a
 slider too). It turns the seat view about the eye's own sideways axis before
 the neck turns (`vehicle-camera.js` `eyePose`, `headPitch`), not in the nose
 cam. The sight's dimming takes the tilt back out of the look, so a tilted seat

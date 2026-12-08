@@ -194,9 +194,7 @@ the end. No emojis anywhere. Preserve the working tree's uncommitted changes.
 
 ## Standing on a moving ship (2026-11-11, viewer-4x)
 
-The owner: "when carriers move, and I bet destroyers too, the player isn't
-moving with the carrier... it just leaves you and you don't follow its
-momentum."
+The owner: on a moving carrier (and likely destroyers) the player did not move with the ship and was left behind.
 - `soldier-resolve.js` `groundUnder` now records whose face the feet stand
   on (`g.owner`), and `settleFeet` keeps it on the walker (`groundOwner`).
 - `world-soldier-tick.js` `noteHullRide` / `carryOnHull`: after each

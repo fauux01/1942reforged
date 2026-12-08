@@ -160,8 +160,7 @@ resets a gun.
 
 ## One menu, and the 4x changes carried over (2026-11-14)
 
-The owner: "I want all maps to be available in one menu, so the expansion
-packs can just be enabled without showing it". The packs' levels are now rows
+The owner: all maps in one menu, with the expansion packs enabled without being shown. The packs' levels are now rows
 of vanilla's Instant Battle list and the packs leave the CUSTOM GAME picker
 (`mods.js` `MERGED_PACKS`). The 4x-only data that had been written into
 vanilla's tree alone was carried into the packs or given a vanilla fallback:

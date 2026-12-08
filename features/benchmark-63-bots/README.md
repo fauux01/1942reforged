@@ -1,8 +1,6 @@
 # The 63-bot benchmark, and what it found
 
-The owner, 2026-12-03: "basically all who have tried this game mod all
-complain about one thing: performance ... Gaming PCs struggle to get 30 fps on
-a 63 bot match, so let's make that the benchmarking test."
+The owner, 2026-12-03: players' main complaint is performance: gaming PCs struggle to reach 30 fps in a 63-bot match, so that match became the benchmark.
 
 This folder is that test: one fixed 63-bot scenario that runs the same way on
 every machine. It also records the profile it gave and the fixes made from it,

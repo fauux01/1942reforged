@@ -21,8 +21,7 @@ run, standing only). Here the two swap.
 - **Keys:** W alone walks; W with Shift held runs. Strafing and backing up
   follow the same split.
 - **Speeds:** both are 1.5x retail's: walk 3 m/s (retail 2), run 9 m/s
-  (retail 6). The owner, 2026-11-08: "increase the walking speed by 1.5x,
-  and sprinting speed by 1.5x".
+  (retail 6). The owner, 2026-11-08: walking and sprinting speed both up by 1.5 times.
   - `STAMINA.speedScale`, 1.5. `?movespeed=` sets it.
   - `local-player.js` sets it on his body each frame. `walking-body.js`
     scales the standing pose's forward and strafe tables, and the cap on
@@ -132,8 +131,7 @@ rests.
 - **Pistols** (under 0.4 m) look the whole length for the rear sight; rifles
   and SMGs stop at 72 %, before the stock.
 - **Level:** the post's tip sits level with the rear sight's top
-  (`ADS.notch` 0). The owner: "get the two sights line up vertically
-  perfectly".
+  (`ADS.notch` 0). The owner: line the two sights up exactly in height.
   - 2.5 mm under, the first cut, hid the post.
   - 2.5 mm over, the second, left the post standing above the rear sight.
 - **Per-gun corrections:** `ADS.tune`, by arms rig or weapon name, can nudge
@@ -200,8 +198,7 @@ right, off a gun drawn on the centre (the owner's DP screenshot). Now:
 
 **Checked live, gun by gun on Berlin**, aimed against the sky (1280x800).
 The last round (the flattest-line search, level sights) was checked on the 4x
-copy only: the owner, 2026-11-08, "from now on focus only on the 4X
-version". There the DP's post stands between its ears over the flat drum,
+copy only: the owner, 2026-11-08, focus only on the 4x version from now on. There the DP's post stands between its ears over the flat drum,
 the MP18 looks straight down the gun, and the No.4's and MP40's posts sit
 level on their rear sights. `viewer/ads.js` still has the second cut.
 Earlier rounds:
@@ -288,11 +285,7 @@ Fixed in `viewer-4x/textures/` only:
 
 ## Aiming, fourth round (4x copy only, 2026-11-08)
 
-The owner: "the MP40 is still slightly too low, can't quite see the front
-sight yet completely. Same with the K98 rifle. The disc machine gun of the
-soviets is close, but ... horizontally slightly off centre. hand guns are
-perfect. I also do think either the guns have to come closer to the camera
-... the sights are so small".
+The owner: the MP40 and K98 still sat slightly low, hiding part of the front sight; the Soviet drum-fed MG was close but slightly off centre horizontally; pistols were right; the guns may need to come closer to the camera, as the sights were very small.
 
 All changes are in `viewer-4x/ads.js` and `viewer-4x/arms-rig.js`.
 
@@ -378,11 +371,9 @@ The DP, K98, No.4 and Colt are untouched (the K98 keeps its 2 mm lift).
 ## Aiming, sixth round: first guesses and the tuner (4x copy only, 2026-11-08)
 
 The owner's verdict on round five:
-- The MP40 is centred across, but its sights don't line up up and down: "the
-  camera is too high".
+- The MP40 is centred across, but its sights don't line up up and down: the camera sat too high.
 - The P38 and the MP18 overshot to the other side across.
-- "If you can't make the final adjustment now, maybe make a debugging tool so
-  I can do micro adjustments".
+- if the final adjustment was out of reach, a debugging tool for fine adjustments.
 
 **First guesses**, read off the owner's 2000 px screenshots at each gun's
 near-pass field of view and the 0.32 m rear sight:
@@ -431,8 +422,7 @@ never sees them:
 
 ## Aiming, the owner's numbers (4x copy, 2026-11-08)
 
-The owner tuned four guns with `?adstune=1` and sent the rows back ("here are
-the good values"). They are now the built-in `ADS.tune` in
+The owner tuned four guns with `?adstune=1` and sent the rows back (the tuned values). They are now the built-in `ADS.tune` in
 `viewer-4x/ads.js`:
 
 ```
@@ -450,10 +440,7 @@ Mp18:      { centreRear: true, notch: 0.00975, rearX: -0.0016, up: -0.01, right:
 
 ## Focus on the front sight (4x copy, 2026-11-08)
 
-The owner, with two "Focus in Aiming" posters: "can you try to get the front
-sight in focus, and the rear sight (the closest to the eye) blurry? and
-instead of the thing we are aiming at gets blurry, why not blur the edges
-again like when we are under suppressive fire?"
+The owner, with two "Focus in Aiming" posters: keep the front sight sharp and blur the rear sight, and instead of blurring the target, blur the edges as under suppression.
 
 **`viewer-4x/ads-focus.js`.** Aimed down the sights, the near pass is split
 by distance from the eye at `hw.adsFocus.split`: 60 % of the way from the
@@ -509,7 +496,7 @@ No4:       { notch: 0, eye: 0.24 }
 ```
 
 **Sprint against the sights** (`local-player.js` `runWanted`). The owner:
-"You can't sprint when aiming down the sight, idk what is more logical". The
+no sprinting while aiming down the sights, whichever is more logical. The
 last one asked wins, as in the modern games:
 - Shift pressed while aimed takes the gun off the sights (`hw.zoomed`
   false) and runs.
@@ -526,17 +513,14 @@ pixelated". It now runs at full resolution, not half:
 - a 4-sample antialiased near layer.
 
 **Bolt rifles come off the sights for the bolt** (`hand-fire.js`
-`finishHandShot`). The owner: "when reloading for a new bullet, take the
-player out of aiming mode, as the original animation looks quite bad up
-close".
+`finishHandShot`). The owner: take the player out of the sights while cycling the bolt, as the original animation looks poor up close.
 - A K98 or No.4 fired down its iron sights (`ADS.boltRifle`) un-zooms
   through the retail sniper's own window (`hw.rezoom`) for the fire cycle,
   then re-zooms.
 - `roundOfFire` 0.37 gives 2.7 s.
 - Checked: off the sights from the shot, back at 3.2 s.
 
-**The scope holds after the shot.** The owner: "I kinda wanna see slightly
-longer when I snipe if I hit the target".
+**The scope holds after the shot.** The owner: hold the scope a little longer after the shot, to see whether it hit.
 - The scoped rifles' `unZoomBetweenFire` window now starts `ADS.scopeHold`
   (0.5 s) after the shot.
 - `isZoomed` reads `rezoomFrom` and `rezoomHold`.
@@ -548,9 +532,7 @@ already 1, and a shot fired toward the sky drew its streak. The owner likely
 never saw it because the scope dropped the instant he fired; the hold now
 shows it.
 
-**Sprint speed and stamina** (`stamina.js`). The owner: "the sprint speed is
-too fast ... most realistic running speed for a soldier carrying gear. and
-maybe increase the spriting stamina to last longer".
+**Sprint speed and stamina** (`stamina.js`). The owner: the sprint was too fast; use a realistic speed for a soldier carrying gear, and make the stamina last longer.
 - The walk and the run have their own scales: `walkScale` 1.5 (3 m/s) and
   `runScale` 6.5/6 (6.5 m/s, a soldier at a sprint with his kit on; 9 m/s
   before). `local-player.js` sets the body's `speedScale` from the input's
@@ -789,7 +771,7 @@ at a distance from its size (`orbitRadius`, 7.5 to 17 m).
 
 ## Stuck in windows (2026-11-10)
 
-The owner: "sometimes when you try to jump out of windows, you get stuck". The
+The owner: jumping out of windows sometimes got the player stuck. The
 screenshots show him lying in a window opening under its head.
 
 - The vault's climb onto a top asked for 1.15 m of room over it, less than a
@@ -811,14 +793,13 @@ screenshots show him lying in a window opening under its head.
 
 ## Longer sprint (2026-11-13)
 
-The owner: "double the sprint duration, so it last longer". `stamina.js`
+The owner: double the sprint duration. `stamina.js`
 `STAMINA.drain` 8 -> 4 a second: a full bar now runs 25 s (12.5 s before).
 Refill rates and the unlock threshold are unchanged.
 
 ## No aiming with the dynamite; the No4's row (2026-11-13)
 
-- **The dynamite.** The owner: "sometimes when right clicking when you are
-  holding a dynamite, the game will try to aim down the sight". The cause:
+- **The dynamite.** The owner: right-clicking with dynamite in hand sometimes tried to aim down the sights. The cause:
   ten items carry `zoom: {toggle: true}` and nothing else. They are the
   explosives pack, the plunger, the K98 and No4 bayonets, and Secret
   Weapons' Elite and Commando knives. That entry is the template's
@@ -833,10 +814,7 @@ Refill rates and the unlock threshold are unchanged.
 
 ## The tuner lines up the muzzle too (2026-11-13)
 
-The owner: expand `&adstune=1` "where we can align the muzzle flare and
-muzzle sparks", with "a debugging button in this mode where you shoot
-forever with infinite ammo" and "more camera views from the side and top
-down".
+The owner: expand `&adstune=1` to align the muzzle flash and sparks, with a debug button for endless fire with infinite ammo and more camera views, from the side and from above.
 
 The panel is up whenever a gun is in hand, aimed or not. Three new keys:
 

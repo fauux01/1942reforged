@@ -156,8 +156,7 @@ hand.
 
 ### The problem
 
-The owner tried it on Berlin with the German assault (no pack): "the gun is
-kinda floating, not being attached to the body". The first placement put every
+The owner tried it on Berlin with the German assault (no pack): the gun floated instead of being attached to the body. The first placement put every
 gun 0.27 m to his right, which only made sense with a pack beside it. On a man
 without one, that is past the edge of his torso: the StG 44 hung beside his
 right arm, standing, crouched and prone.
@@ -200,7 +199,7 @@ right arm, standing, crouched and prone.
 
 ### The problem
 
-The owner, on Berlin: "the bazooka is still floating outwards from the back".
+The owner, on Berlin: the bazooka still stuck out from the back.
 Every item was centred at one height on `Bip01 Spine2`, so a long one reached far
 below the belt. The Soviet AT's 1.54 m bazooka ended at his knees. When a
 running man's torso leans forward (Spine2 about 25° from upright), everything

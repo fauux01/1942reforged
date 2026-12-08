@@ -1,6 +1,6 @@
 # Held keys are let go when the window loses focus
 
-The owner, 2026-11-19, on Gazala: "for some reason [the Spitfire] wants to pitch down constantly, if I release any of the arrow keys it dips down and crashes into the ground". It could not be reproduced afterwards: "I was trying to record the screen using quicktime, maybe it was related to that?"
+The owner, 2026-11-19, on Gazala: the Spitfire kept pitching down, diving into the ground whenever an arrow key was released. It could not be reproduced afterwards: possibly linked to recording the screen with QuickTime
 
 ## What it was
 

@@ -1046,8 +1046,7 @@ sliding hull, which is unchanged; a bot hull at LOD 2 is not touched here.
 
 ## 12. The torso bent to the look, for the player and the live bots (2026-11-14)
 
-The owner: "when i look up and down in 3rd person view the player just looks
-straight ahead". Retail bends every third-person soldier to his aim at run
+The owner: in third person the player kept looking straight ahead when looking up or down. Retail bends every third-person soldier to his aim at run
 time (ledger ANIM-5: `FUN_004fb150` -> `FUN_004f7ca0(pitch)`, post-absolute
 bone transforms, third person only). There is no aim-up or aim-down clip. The
 page drew this bend on replayed soldiers (`replay-gait.js` `bendTorso`) and on

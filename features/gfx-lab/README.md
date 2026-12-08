@@ -4,11 +4,7 @@ Status: the map page's standard lighting since 2026-11-13 (round 25), off with
 `?gfx=0`, in `tools/bf1942-models/viewer-4x` only.
 Nothing here is retail (INVENTION, the whole feature).
 
-The owner, 2026-11-12: "try a little visual test on one of the maps, say el
-alamein: Add ambient occlusion and global lighting with shadows, and maybe even
-add some tiny bit of bloom/glow on bright surfaces and explosions ... there is
-already bright light sources of explosions right? that should manipulate the
-landscape and objects naturally, maybe even with shadows". And of the statics'
+The owner, 2026-11-12: a visual test on one map, El Alamein: ambient occlusion, global lighting with shadows, a little bloom on bright surfaces and explosions, and explosion light that lights the landscape and objects, ideally with shadows. And of the statics'
 baked lightmap atlases: "try to ignore them for this test".
 
 Link: `http://localhost:5274/map.html?mod=bf1942&map=el_alamein` (the tuner:
@@ -134,11 +130,7 @@ All with the pane throttled to 1 to 25 fps, so no frame-rate claim is made.
 
 ## Round 2 (2026-11-13): streaks, lit interiors, the sun tuner
 
-The owner, after a first play: "there are a big visual glitch where you see
-streaks of different level of shades on both objects and terrain, also some
-buildings are very bright inside like the sun is directly hitting it, like
-there is no roof ... Also make a debugging tool where I can in game choose the
-sun direction so I can match it up to the fake sun in the skybox".
+The owner, after a first play: a large visual fault (streaks of varying shade across objects and terrain, and building interiors lit as if they had no roof), plus a request for an in-game tool to set the sun direction to match the skybox's painted sun.
 
 - **The streaks were shadow acne:** surfaces shadowing themselves.
   - One texel of the 4096 map is 6 cm. A face turned from the sun by angle
@@ -212,10 +204,7 @@ sun direction so I can match it up to the fake sun in the skybox".
 
 ## Round 3 (2026-11-13): the second shadow, and the streaks again
 
-The owner: "the horisontal streaks are still there, but now there's also a
-double shadow that is flickering and have way less resolution? it doesn't seem
-to follow the sun direction either ... The high resolution shadow is way better
-and works perfectly."
+The owner: the horizontal streaks remained and there was now a flickering, low-resolution second shadow that did not follow the sun; the high-resolution shadow worked well.
 
 - **The second shadow was the sky map.**
   - It looks straight down, and it held everything: planes, hulls,
@@ -247,10 +236,7 @@ and works perfectly."
 
 ## Round 4 (2026-11-13): the second shadow, found; the streaks, measured
 
-The owner: "Did you change anything? the exact problem is still there ...
-still double low-res laggy shadow on everything, streaks still very visible. Is
-this some ambient occlusion bug or shadow bug or light bug?" And: "the
-shadow/light glitch changes how it looks based on my screen size and ratio".
+The owner: the problem was unchanged: a doubled, low-resolution, lagging shadow on everything and clearly visible streaks, cause unknown (ambient occlusion, shadows or lighting). And: the fault's look changed with window size and aspect ratio.
 
 - **The second shadow** was still the sky map, fed by hulls.
   - Boarded or driven, a hull leaves the spawners for a group under the
@@ -278,10 +264,7 @@ shadow/light glitch changes how it looks based on my screen size and ratio".
 
 ## Round 5 (2026-11-13): both faults found and fixed
 
-The owner, with the round-4 switches: "Double shadow is Indoor darkening.
-Flickering of horisontal streaks: Ambient occlusion. ... You might wanna
-reconsider indoor darkening, in a perfect lighting system the shadows and
-direct sun would make it dark naturally?"
+The owner, with the round-4 switches: the double shadow came from indoor darkening and the flickering streaks from ambient occlusion, and suggested dropping indoor darkening, since good shadows and direct sun should darken interiors on their own
 
 - **The streaks were the ambient occlusion pass,** and their cause was found
   by reading the pass's target back as floats (`gfxread=1`).
@@ -322,10 +305,7 @@ direct sun would make it dark naturally?"
 
 ## Round 6 (2026-11-13): the shade only out of the sun
 
-The owner: "why does the Shade (ambient) slider change surfaces that doesn't
-have shadows ... the outside sand changes too, shouldn't just the shadow parts
-change? cuz it looks a bit dark at the standard settings, outside in direct
-sun".
+The owner: the Shade (ambient) slider also changed unshadowed surfaces such as sunlit sand, which looked a little dark at the default settings; only shadowed areas should change.
 
 - **The cause:** the engine combine is `ambient + sun x N.L`. The slider
   scaled the ambient everywhere, so a sunlit surface lost part of its light
@@ -346,9 +326,7 @@ sun".
 
 ## Round 7 (2026-11-13): the light's colour and strength
 
-The owner: "In some maps it's sunset, moonlight etc, differnt lighting
-situiations, I think we need some color and strength to the sun right? maybe
-some more".
+The owner: levels with sunset or moonlight need sun colour and strength controls, perhaps more.
 
 - **The look.** Over the level's own light (`lighting.diffuse` for the sun,
   `ambient + globalAmbient` for the ambient), `GFX.look` holds a tint and a
@@ -382,10 +360,8 @@ some more".
 
 ## Round 8 (2026-11-13): the terrain's own shadow, traced
 
-The owner, at sunset and sometimes at the level's light: "there seem to be
-some issues with lower angles of the shadow". The screenshots showed
-saw-toothed and blocky shadows across the dunes. He also asked for "a slider
-for live shadow render distance", and whether Copy names the level and carries
+The owner, at sunset and sometimes at the level's light: problems with shadows at low sun angles. The screenshots showed
+saw-toothed and blocky shadows across the dunes. He also asked for a slider for the live shadow distance, and whether Copy names the level and carries
 every setting.
 
 - **Two causes:**
@@ -425,9 +401,7 @@ every setting.
 
 ## Round 9 (2026-11-13): the terrain shaded smooth, and the water lit
 
-- **Smooth terrain shading.** The owner: "the terrain, is this shaded smooth or
-  hard corners? ... At the suns lower degrees the terrain looks like it's shaded
-  flat/sharp? should be smooth."
+- **Smooth terrain shading.** The owner: the terrain looked flat-shaded at low sun angles and should be smooth
   - It was flat. The generic path's normal came from the screen derivatives
     of the position, so every triangle got one N.L, which showed as diamonds
     at a low sun.
@@ -440,8 +414,7 @@ every setting.
     above the ground keeps its own.
   - Checked: a low flight over El Alamein's dunes at sunset shows rounded
     shading and soft shadows, with no facets.
-- **The water.** The owner: "check the water shader if it can recieve
-  shadows/light too".
+- **The water.** The owner: check whether the water shader can receive shadows and light.
   - It could not. `water-look.js` is a shader of its own with its own fog,
     so the fog chunk's lookups never reached it, and its glint used the
     level's sun.
@@ -467,9 +440,7 @@ every setting.
 
 ## Round 10 (2026-11-13): the shadow's quality
 
-The owner, with a shot of a flag pole's shadow drawn as a staircase: "can I
-have maybe not a slider, but some setting to change the quality of the live
-shadow? have you tried higher resolutions/quality?"
+The owner, with a shot of a flag pole's shadow drawn as a staircase: a quality setting rather than a slider for the live shadow, and whether higher resolutions had been tried
 
 - **Why it stepped.** Each lookup tap compared one texel of the map, yes or
   no, so an edge followed the map's own pixels. At 4096 over 240 m a texel is
@@ -514,9 +485,7 @@ shadow? have you tried higher resolutions/quality?"
 
 ## Round 11 (2026-11-13): your own shadow in first person
 
-The owner: "is it possible to add player shadow without adding the soldier
-model in first person view? third person view has player shadow. idk if it even
-makes sense?"
+The owner: whether the player's own shadow could be added in first person without drawing the body, as third person already has one
 
 - **Why it makes sense.** In first person you saw everyone's shadow but your
   own, so you looked like you were floating. Many later shooters draw a body
@@ -545,8 +514,7 @@ makes sense?"
 
 ## Round 12 (2026-11-13): soldiers lit from the wrong side
 
-The owner, with four shots: "Soldier models seem to have inverted shadows? the
-shadowside is without shadow, the sunside is with shadow."
+The owner, with four shots: Soldier shading looked inverted: dark on the sun side, lit on the shadow side.
 
 - **Cause.** The dynamic combine (`level-shading.js`, `bf-dynamic-lit`) took
   its normal from the raw vertex attribute: `vBfNormal = mat3( modelMatrix ) *
@@ -574,10 +542,7 @@ shadowside is without shadow, the sunside is with shadow."
 
 ## Round 13 (2026-11-13): eye adaptation
 
-The owner: "when you step into a dark place, the eyes of the player will
-gradually adjust the brightness ... It's also important this is dynamic, don't
-hard code it to certain parts of the map ... is it when we look at a dark spot
-we adjust the eyes, or is it when we walk into a dark spot? a combination?"
+The owner: eye adaptation: brightness adjusting gradually on entering a dark place, computed dynamically rather than per area, and a question of whether it should follow where you look, where you are, or both
 
 - **What it reads.** The world's own frame, after the occlusion and before the
   first-person arms and the HUD (`post-fx.js` METER): a 32x32 grid of log
@@ -621,10 +586,7 @@ we adjust the eyes, or is it when we walk into a dark spot? a combination?"
 
 ## Round 14 (2026-11-13): the eye metered off the viewport
 
-The owner, of round 13: "it's a good start ... a bit messy now, and feels a
-bit unnatural. Can we make it so the brigthness is adjusted based on the
-actual viewport brightness? Like if it's more dark/shadow in the frame than
-light it brigthens the eye sensitivity? and it should take a bit longer".
+The owner, of round 13: a good start but uneven and unnatural; base it on the viewport's actual brightness, brightening when the frame is mostly dark, and adapt more slowly.
 This round replaces round 13's metering and speeds; the rest stands.
 
 - **Why it felt off.** Round 13 already read the frame, but centre-weighted
@@ -656,10 +618,7 @@ This round replaces round 13's metering and speeds; the rest stands.
 
 ## Round 15 (2026-11-13): smoke, tracers, muzzle flashes and their light at night
 
-The owner, at moonlight: "the new explosion smoke we added a while ago isn't
-affected by the light changes. Also the tracers are very weak at moon light
-... I want tracers to be dramatic at night"; then, watching the tests: "the
-muzzle flare also look a bit dark no?", and "add light source to the muzzle
+The owner, at moonlight: the explosion smoke did not respond to lighting changes, and tracers were weak in moonlight; tracers should be dramatic at night; then, watching the tests: the muzzle flash also looked dark, and "add light source to the muzzle
 flash ... that affects the player, gun, surrounding. don't need shadow".
 
 - **The lingering smoke** (`battle-smoke.js`) and the burning plumes
@@ -715,9 +674,7 @@ flash ... that affects the player, gun, surrounding. don't need shadow".
 ## Round 16 (2026-11-13): the eye biased to the light, stronger flashes
 
 - **The eye's band** (`GFX.eyes.low` / `high`) moved from 30..80 % of the
-  ranked view to 45..95 %, toward the bright end. The owner: "the eyes should
-  be more sensitive to lighter areas than darker areas, if it's 50/50 now,
-  make it like 75/25", then "or 66/33". The reading is half dark where the
+  ranked view to 45..95 %, toward the bright end. The owner: weight the eye towards bright areas, about 75/25 instead of 50/50, then "or 66/33". The reading is half dark where the
   dark share of the view is the band's middle, so the eye goes by the dark
   once about 70 % of the view is dark, where 55 % did before. A half-shaded
   view's band was 40 % shade (and a log mean, so the shade pulled hard); it
@@ -727,8 +684,7 @@ flash ... that affects the player, gun, surrounding. don't need shadow".
     0.309.
   - Checked: the open desert at 0.95; the hangar, facing either way, still
     opens to the 2.6 ceiling (the interior is nearly all the view).
-- **Muzzle flashes stronger** (the owner: "can you make the muzzle flash
-  stronger?"): the combat light's rifle flash 2.8 over 10 m (was 1.6 over
+- **Muzzle flashes stronger** (the owner: stronger muzzle flashes): the combat light's rifle flash 2.8 over 10 m (was 1.6 over
   7 m), an MG's 3.0 over 11 m (was 1.8 over 8 m); the light on the player's
   own arms and weapon doubled (`OWN_FLASH.power * 1.6`). Not looked at by eye
   after the change.
@@ -737,10 +693,7 @@ flash ... that affects the player, gun, surrounding. don't need shadow".
 
 ## Round 17 (2026-11-13): the tracers that "despawn mid air"
 
-The owner: "it seems like they dissapear when I shoot with the spitfire for
-long enough ... there's like a point where the tracers dissapear all at once
-in a long burst, then sometimes comes back for a moment", and "maybe it's
-when there's 64 bots?". And: "These should travel far and be very bright at
+The owner: during a long burst from a Spitfire, the tracers vanished all at once and sometimes briefly returned, and possibly linked to having 64 bots. And: "These should travel far and be very bright at
 night. Like they need to be thicker".
 
 - **What it was: the guns run dry.** The Spitfire's `SpitfireGuns` carry one
@@ -778,9 +731,7 @@ night. Like they need to be thicker".
 
 ## Round 18 (2026-11-13): tracers flew tail first
 
-The owner, on a side view of a Spitfire's burst: "it seems like the tracer
-texture is flipped the wrong direction no? The lightest yellow part should be
-forwards, and the red thinner streak should be at the back".
+The owner, on a side view of a Spitfire's burst: the tracer texture looked reversed: the bright yellow part belongs at the front and the thin red streak at the back.
 
 - **Cause** (with or without the lighting test). The baked streak
   (`TLight_m1`) has its bright head at its origin and its 1 m tail at +Z
@@ -799,11 +750,7 @@ forwards, and the red thinner streak should be at the back".
 
 ## Round 19 (2026-11-13): volumetric fog and rays toward the sun
 
-The owner: "in Godot ... something called volumetric fog, which means you can
-create god rays ... would look really nice in sunsets and such. Give me some
-adjustments in that lighting debugging menu", then "the height of the fog
-too, like starting and end point, then strength/density, then how much light
-is absorbed in the fog or whatever? maybe some more".
+The owner: volumetric fog with god rays, as in Godot, for sunsets, with controls in the lighting debug menu, then controls for the fog's start and end height, density and light absorption, perhaps more.
 
 - **The march** (post-fx.js `GFX_VOL`, after the world's draw, before the
   arms): each pixel of a small buffer walks its view ray from the eye to the
@@ -857,10 +804,7 @@ is absorbed in the fog or whatever? maybe some more".
 
 ## Round 20 (2026-11-13): the fog's edges at the frame's resolution
 
-The owner, with a shot of a Spitfire against a sunset: "is there a way to
-increase the resolution of the fog? it looks very pixelated where the fog is
-behind object, shouldn't the resolution match the resolution of the
-viewport?", then "can you blur it or something if it's too heavy?"
+The owner, with a shot of a Spitfire against a sunset: the fog looked pixelated behind objects; should its resolution match the viewport's, then blur it if full resolution is too costly
 
 - **Cause.** The fog is marched in a small buffer (an eighth of a 4000x2600
   retina frame under `auto`) and was read back with a plain bilinear
@@ -889,8 +833,7 @@ viewport?", then "can you blur it or something if it's too heavy?"
   slider, checkbox or colour well, which the tuner leaves focused after use;
   only a text field still takes an H as a letter. Checked: H hides both, H
   again brings them back, and H from a focused tuner slider toggles too.
-- **Every level of the three packs** (the owner: "make the suntuner work for
-  all maps, all expansion packs"). Nothing in the lab is El Alamein's but its
+- **Every level of the three packs** (the owner: the sun tuner should work on every map of every pack). Nothing in the lab is El Alamein's but its
   one stored sun (`GFX.sunByLevel`); every other level starts from its own
   light and keeps its tuning under its own name. Loaded one after another in
   an iframe on 5274 with `gfx=1&suntune=1`: all 35 (20 vanilla, 6 Road to
@@ -901,9 +844,7 @@ viewport?", then "can you blur it or something if it's too heavy?"
 
 ## Round 22 (2026-11-13): the cockpit drawn late, the water splash twice
 
-- **The cockpit came in 0.5-1 s after getting in** (the owner: "is there a
-  way to have that in the cache ... or it being rendered in when you are
-  close to a vehicle?"). The interior was fetched, grafted, painted and its
+- **The cockpit came in 0.5-1 s after getting in** (the owner: whether the cockpit could be cached or loaded when near a vehicle). The interior was fetched, grafted, painted and its
   programs compiled on entry. map.html `prewarmCockpits` now does that work
   (`loadCockpitSwaps` with `prepareCockpit`, grafted hidden) for any vehicle
   within 40 m of the camera, one vehicle per half second, once per vehicle.
@@ -921,17 +862,13 @@ viewport?", then "can you blur it or something if it's too heavy?"
   (level-shading.js) lit it by its normals, dark on one side. Additive
   effect meshes now compile with `BF_GFX_EMIT` (program key `|emit`) and
   take flat light, as the additive sprites already did.
-- **Faster** (the owner: "the water splash is super slow, probably have to
-  be sped up 3x or 2x"). effects.js `BUNDLE_PACE` fast-forwards a whole
+- **Faster** (the owner: the water splash was much too slow, by 2 to 3 times). effects.js `BUNDLE_PACE` fast-forwards a whole
   bundle: its emitters' clocks and every particle it spawns (motion,
   gravity, growth, fade) run at that many times real time, so it keeps its
   shape. `e_RichoWater` first played at 2.5x as a whole (its particles gone
   0.7 s after it starts, 2 s before), measured with the new test hook
   `__playEffect('e_RichoWater', [x, 16, z])`.
-- **The ripples apart from the splash, and their pace** (the owner: "the
-  ripples and the water splash appear in different places ... the splash
-  should be slightly faster, and the ripples be slower, maybe half the
-  speed"). The ring (`Em_RichoWaterImpact`, `watermesh_ring_m1`) is placed
+- **The ripples apart from the splash, and their pace** (the owner: the ripples and the splash appeared in different places; the splash should be slightly faster and the ripples about half speed). The ring (`Em_RichoWaterImpact`, `watermesh_ring_m1`) is placed
   1 m under its hit (`relativePositionInUp -1`) and carries
   `moveToWaterSurface 1`, which the page never read: it drew at y 15 under
   water at 16, and through the water it showed a metre nearer than the
@@ -942,8 +879,7 @@ viewport?", then "can you blur it or something if it's too heavy?"
   (0.67 s), its ring at 1.25x (0.64 s, twice as long as before). Checked
   frozen mid-play (new hook `__effectsTimeScale(0)`): the ring is centred
   at the column's foot, both at (1212, 16, -804); no effect faults.
-- **The spray dropped** (the owner: "there is a third splash I see that
-  goes downwards? can't that be disabled?"). `Em_RichoWaterSprite`'s
+- **The spray dropped** (the owner: a third, downward splash that should be disabled). `Em_RichoWaterSprite`'s
   sprites leave the surface at 2 m/s, fall at once under sprite gravity and
   sink 4 m under the water as they fade (measured frozen: y 16 to 12.3),
   seen through the clear water as a splash going down. effects.js
@@ -954,7 +890,7 @@ viewport?", then "can you blur it or something if it's too heavy?"
 ## Round 23 (2026-11-13): the owner's light for every vanilla level
 
 The owner tuned all 20 vanilla levels with the tuner and handed over its Copy
-rows ("these are the settings for the base maps"). They are `GFX.sunByLevel`
+rows (settings for the base maps). They are `GFX.sunByLevel`
 now, verbatim: the sun's azimuth and elevation, the LIGHT tints and strengths,
 the shade, the shadow radius and the fog for each. A row saved by the tuner in
 a browser still wins there, and Reset returns to these.
@@ -970,10 +906,7 @@ shade 0.76 and its own fog (density 0.001, patch 39, ray decay 0.947).
 
 ## Round 24 (2026-11-13): one FOG section, and a ground fog that lies like a blanket
 
-The owner: "I want real fog control ... the distant main fog, its density and
-range I guess, maybe even tint? and also the secondary volumetric fog that was
-supposed to have a start and end height so I can have like pretty low hanging
-morning fog, that looks like a soft blanket on the map", with a photo of mist
+The owner: real fog control: the distant fog's density, range and perhaps tint, and the volumetric fog with start and end heights, for low morning fog lying like a soft blanket, with a photo of mist
 pooled in a field at sunrise, then "make it to one fog controller section ...
 I still want the volumetric god rays", and a 3D noise density
 ("NoiseTexture3D") for the fog.
@@ -1025,11 +958,7 @@ loads. Kursk opened after Bocage with no ground fog (the reset).
 
 ## Round 25 (2026-11-13): the lighting is the map page's standard
 
-The owner: "make the new lighting system standard now, which means we don't
-need the extra url tag, only when we wanna change the settings we already set
-we need that url ... remember to disable all the shadowmaps that were baked
-into objects. I think with the terrain we have no option than to keep the
-baked shadows as it's baked into the ground texture files, that's ok."
+The owner: make the new lighting the default, with the URL flag needed only to change the settings; disable the shadows baked into objects, while the terrain keeps its baked shadows since they are part of the ground textures
 
 - **On by default on the map page.** `map.html` sets `window.BF_GFX_DEFAULT`
   in a plain script before any module runs (the post chain reads `GFX.on`
@@ -1062,10 +991,7 @@ replace the round 23 rows in `GFX.sunByLevel`. Telemark had no row before.
 
 ## Round 27 (2026-11-13): the ground fog to the horizon, and calm far billows
 
-The owner, with three shots, two from a Spitfire over El Alamein: "the
-morning fog glitches out on far distances, against the skybox I assume? Can
-you also do what you did to the god rays to get the flickering hard edges
-smoother on the morning fog".
+The owner, with three shots, two from a Spitfire over El Alamein: the morning fog broke up at long range, likely against the skybox, and its hard, flickering edges needed the same smoothing as the god rays.
 
 - **The band at the horizon.** The ground fog cut every ray at its reach
   (1500 m), counted from the eye. From 140 m up, a ray just under the horizon
@@ -1109,8 +1035,7 @@ smoother on the morning fog".
 
 ## Round 28 (2026-11-13): the ground fog's reach is 390 m everywhere
 
-The owner: the far fog still glitched after round 27, but "taking it down to
-390 m Reach helped a lot", and asked for 390 m on every map. Done:
+The owner: the far fog still glitched after round 27, but lowering Reach to 390 m helped a lot, and asked for 390 m on every map. Done:
 - every `GFX.sunByLevel` row with a ground fog, which is the ten from
   round 26;
 - the lab's default (`GFX.ground.far`, 1500 before);
@@ -1128,8 +1053,7 @@ The owner's new Battleaxe row: distance fog to 670 m and a ground fog of
 ## Round 30 (2026-11-16): the effects under the ground fog
 
 The owner, with a scoped shot of bullet holes standing out clean in the mist:
-"smoke and bullet hole textures, probably more are not affected by the ground
-fog effect we made ... or is it the global distance fog?"
+smoke and bullet-hole textures, and likely more, ignored the ground fog, or possibly the global distance fog
 
 - **Cause.** Not the distance fog: the effects' materials keep `fog` on and
   take it. The ground fog and the volumetric light are a post pass
@@ -1148,8 +1072,7 @@ fog effect we made ... or is it the global distance fog?"
   lies behind it: smoke in front of a far wall is fogged as far as that wall
   is, a little more than it should be. The eye now meters the frame with the
   effects in it.
-- **First try broke the frame** (the owner: "you removed everything ... the
-  first person weapon and the fog, both fogs"). `blit` leaves the renderer on
+- **First try broke the frame** (the owner: everything was gone, the first-person weapon and both fogs). `blit` leaves the renderer on
   the last target it drew, and the split pass looked up the frame's target
   after the fog's march had drawn into its own. The frame, the late effects,
   the eye pass and the first-person weapon all went into the fog's buffer, and
@@ -1162,8 +1085,7 @@ fog effect we made ... or is it the global distance fog?"
 ## Photo skies: El Alamein's, and in the SKY list (2026-11-17)
 
 The owner, with six faces of Poly Haven's `kloofendal_48d_partly_cloudy_puresky`
-(CC0, `~/Claude/kloofendal_48d_partly_cloudy_puresky_16k`, 2048 px): "can you
-add this to el alamein, but also put it as a general choice in the suntuner?"
+(CC0, `~/Claude/kloofendal_48d_partly_cloudy_puresky_16k`, 2048 px): add this sky to El Alamein and as a general choice in the sun tuner
 
 - **The catalog** is `viewer-4x/custom-skies.js`: `CUSTOM_SKIES` (label, folder,
   where the photo's sun is) and `LEVEL_SKIES` (a level's own photo sky:
@@ -1239,8 +1161,7 @@ Published as version f6f56b4d (2026-11-21, the owner: "publish it"): post-fx.js 
 
 ### Sunflowers, pure sky (2026-11-23, not published)
 
-The owner: "make this a new skybox option in the &suntune=1 and call it
-sunflowers_puresky". Poly Haven's `sunflowers_puresky` (CC0), six 2048 px
+The owner: add it as a sun tuner skybox option named sunflowers_puresky. Poly Haven's `sunflowers_puresky` (CC0), six 2048 px
 faces from `~/Downloads/skybox/sunflowers_puresky_16k` (the same export as
 Kloofendal's: `01_up` .. `06_down`), installed in
 `maps/_shared/skies/sunflowers_puresky/` by Kloofendal's recipe, which was
@@ -1255,9 +1176,7 @@ not the recorded 240 / 69.5; the recorded one is left as it is.
 
 ### Twelve more photo skies, and turning a sky (2026-11-23, not published)
 
-The owner: "add these too as a custom skybox option. ... the skyboxes must be
-able to be rotated. There shouldn't be any duplicates ... name them
-differently, they are graded differently."
+The owner: add these as custom skybox options too, rotatable, with no duplicates and distinct names since each is graded differently.
 
 Thirteen Poly Haven `*_puresky_16k.zip` exports (CC0), six 2048 px faces each,
 installed by Kloofendal's recipe into `maps/_shared/skies/<id>/` (about 1 MB a
@@ -1286,10 +1205,7 @@ sky and then the warm sunset side in the same view.
 
 The owner, with Coral Sea's photo sky (its own reflected sea and horizon line
 showing over the fogged ocean) and the El Alamein sky he gradient-mapped by
-hand in Photoshop: "a straight gradient map from the levels fog color ...
-match the fog color parameter, then a start and end height values ... I want
-the far distance to blend into the fog so it becomes less obvious it's a
-skybox ... as a default for all maps find a good balance."
+hand in Photoshop: a gradient map from the level's fog colour, with start and end heights, so the far sky blends into the fog and the skybox is less obvious, with a balanced default for every map.
 
 `sky-fade.js`: the sky mixes toward the level's fog colour by the view's height
 above the horizon: all fog colour below `skyStart` degrees, the sky untouched
@@ -1316,8 +1232,8 @@ its fog colour, so that path works too. No shader errors.
 
 ### Copy carries everything (2026-11-24, not published)
 
-The owner: "does the copy paste include the custom skybox I chose?", then
-"every parameter and selection MUST be copied over when clicking copy!".
+The owner: whether Copy includes the chosen custom skybox, then
+Copy must include every parameter and selection.
 Before this, Copy left out the SKY section, the EFFECTS switches, the eye's
 sliders and the two quality choices. The row now also has:
 
@@ -1343,11 +1259,7 @@ as its own sky and AO off, and Copy gave the same.
 
 ## The eye in a vehicle (2026-11-24, published as 81ba8884)
 
-The owner: "inside all vehicles: common issue is that the eye adaption in
-&suntune=1 get sat to max brightness so you don't see anything outside
-because the insides are often dark ... maybe the game ignores the cockpit
-geometry so it still can adapt to dark spots if we drive for example a tank
-into a hangar".
+The owner: inside vehicles, the eye adaptation went to full brightness because interiors are dark, washing out the view outside; perhaps ignore the cockpit geometry so adaptation still works when, say, a tank drives into a hangar.
 
 The eye's meter (`post-fx.js` METER/ADAPT) read the whole frame, and in a
 first-person seat most of the frame is the dark interior, so the eye opened
@@ -1372,8 +1284,7 @@ exposed (it had burned white).
 
 ### Seven more photo skies (2026-12-05, published)
 
-The owner: "integrate and publish these new skyboxes where we can select from
-the suntuner like the other skyboxes". Eight Poly Haven `*_puresky_16k.zip`
+The owner: add these skyboxes to the sun tuner like the others and publish them. Eight Poly Haven `*_puresky_16k.zip`
 exports, installed by Kloofendal's recipe into `maps/_shared/skies/<id>/`
 (about 8 MB): `aristea_wreck`, `kloofendal_overcast`, `overcast_soil`,
 `qwantani_night`, `scythian_tombs`, `snow_field`, and `farm_field_b` ("Farm

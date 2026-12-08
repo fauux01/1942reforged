@@ -9,9 +9,7 @@ see [m91-sniper](../m91-sniper/README.md)). No BF1942 menu archive has an
 icon for them, so the weapon bar showed the weapon each one replaced or a
 placeholder: the Colt for the Tokarev, the knife for the shovel, the No4 for
 both M91s, the landmine for the scouts' mine and the grenade for the smoke
-grenade. The owner supplied a render for each (2026-11-21: "can you add
-these to the game inventory slots to the ones that should? most of them are
-soviets, but the bouncing mine is for all sniper classes").
+grenade. The owner supplied a render for each (2026-11-21: add these to the matching inventory slots, mostly Soviet weapons, with the bouncing mine for every sniper class).
 
 ## Which icon goes where
 

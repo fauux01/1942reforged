@@ -1,9 +1,6 @@
 # A LAN game: two machines in one match
 
-Status: built 2026-11-15 for the 4x tree, not committed. The owner: "let's
-try to set up a local LAN game ... one test map, no bots ... I send a link to
-another machine on this network and we can actually play against each other
-like a normal multiplayer match".
+Status: built 2026-11-15 for the 4x tree, not committed. The owner: a local LAN game: one test map, no bots, a link sent to another machine on the network, and a normal match between the two.
 
 Nothing new on the wire: this is the room server and the page's `?room=` join
 from `features/netcode-play-multiplayer` (P2 to P4), run on this machine and
@@ -78,7 +75,7 @@ Walking was smooth; the owner's next list:
 
 | What the owner saw | Cause | Fix |
 |---|---|---|
-| "mouse movements are still super weird, overshoots, lags at random places", walking smooth | A room's reconciler pulled the page's facing NOW a quarter of the way to the room's acknowledged facing, a few ticks old; a turning mouse is always ahead of it, so every correction dragged the turn back | A room's facing is measured against the page's own facing at the acknowledged tick (`createReconciler({ facing: 'acked', yawShare: 0.3 })`, `net-room.js`; `?facing=share` keeps the old law). Not provable in the throttled test pages, where the room keeps up with the page: there the old law corrected almost nothing (median 0°) and the new one median 0.36° a check, of which 30 % is applied |
+| mouse movement still overshot and lagged at random, walking smooth | A room's reconciler pulled the page's facing NOW a quarter of the way to the room's acknowledged facing, a few ticks old; a turning mouse is always ahead of it, so every correction dragged the turn back | A room's facing is measured against the page's own facing at the acknowledged tick (`createReconciler({ facing: 'acked', yawShare: 0.3 })`, `net-room.js`; `?facing=share` keeps the old law). Not provable in the throttled test pages, where the room keeps up with the page: there the old law corrected almost nothing (median 0°) and the new one median 0.36° a check, of which 30 % is applied |
 | "when I look up, the other screen register that as leaning to one of the sides" | `bone.parent.getWorldQuaternion(q.invert())` inverted before the read, so the spine bend's axes were turned the wrong way into the bone's frame | `getWorldQuaternion(q).invert()` (`netcode-render.js`). Measured: a 40.5 degree look up moved the remote's head 26 cm back of his pelvis and 2 cm sideways |
 | "we can't kill each other" (after the first fix) | The 4x page flies its rounds (ballistics), and a flown round meets soldiers through `guns.bodyCast`, which tests only the page's own world; the first fix was on the hitscan path, which the 4x page never takes | `roundBodyCast` (`vehicle-hits.js`) meets the room's other players by their drawn capsules too (`remoteSlot`), the impact record carries it (`round-impact.js`), and `reportImpact` sends it to the room as a player hit (`net-room.js`); the crosshair's hit mark and the soft-hit sound with it. Measured: a line through the remote's chest met slot 2's spine (material 41), through his head his head (40), 3 m wide nobody |
 | "switching weapons don't register on the other screen" | The room knew no hand weapon | `held` action and row (`room-control.mjs` `onHeld`, HELLO's slots), the roster's `held`, the remote drawn holding it. Measured: Alpha's switch to the Walther drew him on Bravo's page as `GermanSoldier_holding_WalterP38` |
@@ -90,7 +87,7 @@ Walking was smooth; the owner's next list:
 
 | What the owner saw | Cause | Fix |
 |---|---|---|
-| "When I switch slots in my inventory, the guest see me dissapear and reappear" | A change of weapon dropped the remote's figure and built another, nothing drawn while it loaded | `netcode-render.js` `reequip`: the new grip's rig is loaded behind the old one, which keeps moving until it is swapped in |
+| switching inventory slots made the host vanish and reappear for the guest | A change of weapon dropped the remote's figure and built another, nothing drawn while it loaded | `netcode-render.js` `reequip`: the new grip's rig is loaded behind the old one, which keeps moving until it is swapped in |
 | "animations are basic, instant states of lying down and standing up, walking or still" | The page's `switchFamily` blends only into and out of the water; every other change of family was a cut | `blendFamily`: a gait change over 0.18 s, crouching over 0.25 s, lying down or getting up over 0.45 s; the water and a blast's flight keep their own law |
 | "no strafing animation" | The figures carry forward gaits only, so a strafing man walked forwards while sliding | `legTurn`: his legs turn toward his travel, up to 70 degrees, his chest back onto his aim (`twistTorso` adds `legDeg`); backing up (more than 112 degrees off his facing) the gait plays in reverse |
 | "vehicles is all buggy, there's duplicates copies of the same vehicle when viewing from the guest computer ... ends up on two different places" | The page's own copy of a hull another player drove stood beside the replica: the join's pose sync and the pads' visibility pass put it back up every frame, which `remoteHeld` (the stand-down) prevented on a sidecar page only | `remoteHeld` in rooms too (`net-room.js`): the page's copy stands down while another player drives it, and back up where the room left it. Measured: Bravo's page drew the driven Hanomag once (the replica), its own copy hidden |
@@ -116,8 +113,7 @@ the netcode feature's own, untested here), vehicles, a round's end.
 
 ## Hearing the other player, and a server that survives a drop (2026-11-17)
 
-The owner: "I can't hear the other one shoot ... I wanna hear all their
-noises, vocal commands, foot steps, switching slots in your inventory".
+The owner: the other player's shots, voice commands, footsteps and slot switches should all be audible.
 
 | What | Cause | Fix |
 |---|---|---|
@@ -150,7 +146,7 @@ Notes for the next match:
 
 ## A hull another player drives blocks (2026-11-17)
 
-The owner: "can't walk through enemy vehicles". The page's own copy of a hull
+The owner: enemy vehicles could not be walked through. The page's own copy of a hull
 another player drives is off the field (`remoteHeld`, the pads' visibility
 pass), collision and all, and the replica drawn in its place had none.
 
@@ -208,8 +204,7 @@ Not changed, and why:
 
 The owner's next match: shaking when standing still on stairs, the invisible
 hull still at a tank's spawn, a remote's turret never turning, his cannon
-rounds never seen. And: "why not just copy what the OG game did with
-LAN/multiplayer?" The original game's netcode is inside BF1942.exe, not
+rounds never seen. And: a suggestion to follow the original game's LAN and multiplayer design. The original game's netcode is inside BF1942.exe, not
 source; the sidecar mode (`features/udp-sidecar`) talks to a real BF1942
 server, and the room is the browser's own server. These fixes send what the
 original sends for a hull (its turning parts, its rounds).

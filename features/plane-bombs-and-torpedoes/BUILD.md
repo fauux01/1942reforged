@@ -474,10 +474,7 @@ positions shows between reloads. Pinned by `tests/test_loaded_rounds.py`.
 
 ## 9. A bomb let go too low takes its bomber with it (viewer-4x, 2026-11-13)
 
-Local mod, in `tools/bf1942-models/viewer-4x` only. The owner: "Dropping a
-bomb from my own plane at a low altitude doesn't damage my own plane, even
-tho most likely I should explode and die instantly", and "there's a light
-flash when I drop a bomb from a plane, there's no reason for this to happen".
+Local mod, in `tools/bf1942-models/viewer-4x` only. The owner: a bomb dropped at low altitude did not damage the dropping plane, which should be destroyed, and an unexplained light flash on dropping a bomb.
 
 - **Self-damage.** `VehicleDamageSet.applySplash` (`vehicle-damage.js`)
   skipped the firer's own hull by owner id on every impact blast, so a bomb

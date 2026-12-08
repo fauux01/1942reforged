@@ -129,8 +129,7 @@ Not done: a Soviet bomber (none in the three vanilla packs); escorts.
 
 ## Out of the haze, not out of the clip (2026-11-23, not published)
 
-The owner: "They kinda just appear too close to the map ... come into view
-from a very sharp edge." The camera's far plane is the level's view distance
+The owner: they appeared too close to the map, popping in at a hard edge. The camera's far plane is the level's view distance
 (Berlin's fog, about 400 m), the formations start 1.7 km out, and they carry
 only 45 % of the haze (`FLYOVER.haze`), so they were cut in at the far plane
 still crisp. Now the haze on them rises to all of it from 55 % to 96 % of the

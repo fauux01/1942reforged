@@ -57,7 +57,7 @@ cache is small or evicts (low disk, heavy browsing between sessions).
 
 ## The texture store (2026-12-07)
 
-The owner: "it's like 300 MB of image files for each map still?" What El
+The owner: whether each map still downloaded about 300 MB of images. What El
 Alamein loaded, 411 files, 314 MB:
 
 | | Files | MB |

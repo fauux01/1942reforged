@@ -4,11 +4,7 @@
 (Berlin, El Alamein); published the same day with the track fix (Worker
 version 53eacde0, read back byte for byte). Local mod, not retail: no BF1942 kit wears one.
 
-The owner, 2026-11-30: "I've made these two gas canisters for the german
-classes, maybe not all of them need it, but would be cool to add them
-somehow, maybe use parts of the same system of keeping main weapon on back?
-Do we need a leather strap, or can we just attach the canister on the back
-somewhere without it looking funky?"
+The owner, 2026-11-30: two gas mask canisters for the German classes, not necessarily for all of them, perhaps reusing the system that carries the main weapon on the back, without a strap if it can sit on the back without looking odd
 
 ## What it is
 

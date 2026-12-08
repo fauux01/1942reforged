@@ -1,11 +1,9 @@
 # Patch 1.6 content (2026-11-23)
 
-The owner read that official patch 1.6 added "the Johnson LMG and France" and
+The owner read that official patch 1.6 added the Johnson LMG and France and
 asked whether the remake had them. It turned out the Mac's install was
 retail **1.5** (`Mods/bf1942/init.con`: `setCustomGameVersion 1.5`), so the
-4x game had none of 1.6's content. The owner then asked for all of it: "I
-want everything from IL-2 to the new vehicles, maps etc. Bug fixes you can
-ignore for now".
+4x game had none of 1.6's content. The owner then asked for all of it: all of 1.6's content, from the IL-2 to the new vehicles and maps, leaving the bug fixes for now.
 
 ## What 1.6 added
 
@@ -227,9 +225,7 @@ reshaped magazine (`JohnsonLMGMag` 145, was 128). "use this model, but use the
 
 ## Bots on Caen (2026-11-23)
 
-The owner: "what would it take for you to actually add bots to the maps
-marked 'no bots'?", then "let's try Caen first, just to see how much effort
-it takes".
+The owner: what adding bots to the maps marked as having none would take, then start with Caen to gauge the effort.
 
 ### Why the menu said NO BOTS
 
@@ -343,8 +339,7 @@ its far corner, 15-20 m off. Corrected with the other no-script levels
 
 ### Bot names (2026-11-23)
 
-The owner: "the new bots of Caen ... do not have fake german and canadian
-names like other maps". A level's names come from the scripts its
+The owner: Caen's new bots lacked the German and Canadian names bots have on other maps. A level's names come from the scripts its
 `SinglePlayer/Skirmish.con` runs (`extract_bot_names.py`); Caen ships none, so
 its bots were `Player2`, `Player3`... and the game has no Canadian list
 (patch 1.6 only added the surnames Johnson and Sexton to `AmericanNames.con`).

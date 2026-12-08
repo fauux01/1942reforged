@@ -3,9 +3,7 @@
 Status: built 2026-11-13 (viewer-4x). Every exported level of the three
 vanilla packs (35) carries both teams' spots, and the page starts there.
 
-The owner: "can you try to find the original spawn cameras of each map? Like
-when you first load into a map there's a specific static placement of a camera
-before you spawn in for the first time. These are iconic."
+The owner: find each map's original pre-spawn camera, the fixed view shown on first loading a map, which is iconic.
 
 ## What retail does
 

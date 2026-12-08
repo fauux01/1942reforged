@@ -6,7 +6,7 @@ Status: built in `tools/bf1942-models/viewer-4x`, checked in the browser as each
 
 ## 1. Machine-gun lag against walls, sandbags and ground
 
-The owner: "machine gun against walls and sandbags, sometimes ground too will make lag spikes, probably because of all the spark particles at once ... I like the sparks, is there a way to make them cheaper?"
+The owner: machine-gun fire on walls, sandbags and sometimes the ground caused lag spikes, likely from many sparks at once; keep the sparks but make them cheaper.
 
 **What was measured** (El Alamein, a Bren burst into a wall):
 - **The sparks are cheap.** About 600 live sparks, and three metal hits a frame, left the median frame where it was (5.4 ms).
@@ -32,7 +32,7 @@ The owner: "machine gun against walls and sandbags, sometimes ground too will ma
 
 ## 2. The smoke puff behind a flying plane
 
-The owner: "at some point when you get close to a flying aircraft in the sky, there's a puff of smoke behind them, I suspect a bug in the script where when you start the engine on ground there's a puff of smoke from the engine."
+The owner: a puff of smoke appeared behind aircraft in flight when close, possibly the engine-start puff misfiring.
 
 `vehicle-motion-smoke.js` coughs the engine-start smoke when a hull's engine goes from off to running. A hull is looked at only within range of the camera. A plane first seen there, or seen again after leaving the range, had no remembered state, so a plane already flying read as one just started and coughed.
 
@@ -44,7 +44,7 @@ The owner: "at some point when you get close to a flying aircraft in the sky, th
 
 ## 3. Motion blur (OPTIONS > VIDEO > Motion blur)
 
-The owner: "Add motion blur option in settings in main menu, including to your camera when you move for cinematic gaming?"
+The owner: a motion blur option in the main menu's settings, including camera motion, for a cinematic look.
 
 `post-fx.js` `MOTION_BLUR` and `fx.motionBlur` add the camera's motion blur.
 - **How it works:** each pixel's world point is rebuilt from the depth, projected with last frame's camera, and the frame is smeared along that line in 10 samples. The pass reads the depth, so it writes to the scratch frame and copies back.
@@ -58,11 +58,11 @@ The owner: "Add motion blur option in settings in main menu, including to your c
 
 **Checked on El Alamein, High:** no program failed to compile. Edge sharpness read straight off the frame was 9.1 while still and 4 to 6.5 while turning a quarter radian a frame.
 
-**Off on local hosts (2026-12-03).** The owner: "please turn off motion blur on localhost from now on". `MOTION_BLUR.override` is 0 on localhost, 127.x, [::1], the private LAN ranges and `*.local`, whatever the saved setting says. On those hosts the row does nothing, and `?motionblur=1|2` still turns the blur on. The public site keeps the setting.
+**Off on local hosts (2026-12-03).** The owner: turn motion blur off on localhost from now on. `MOTION_BLUR.override` is 0 on localhost, 127.x, [::1], the private LAN ranges and `*.local`, whatever the saved setting says. On those hosts the row does nothing, and `?motionblur=1|2` still turns the blur on. The public site keeps the setting.
 
 ## 4. One crosshair colour for every crosshair
 
-The owner: "Crosshairs option: change color, so vehicles need the same crosshairs as weapons yk? Right now the cross hair in infantry is yellow, while in aircraft's it's just white."
+The owner: a crosshair colour option, with vehicles using the same crosshair as weapons; infantry crosshairs were yellow and aircraft ones white.
 
 The pilot's crosshair in the cockpit view, and every seat whose gun uses the layout's picture crosshair (`CHTIcon`, `hk.png`, white with alpha), drew that picture as a plain image. Retail tints it with the crosshair colour (its `colorVars` are `CrossHair/CrossHairRed/Green/Blue`).
 
@@ -75,7 +75,7 @@ The pilot's crosshair in the cockpit view, and every seat whose gun uses the lay
 
 ## 5. H in three steps
 
-The owner: "right now it hides everything, but kill/assist etc messages you did in the top middle, this should also be hidden. BUT, make pressing H two times now. First H press hides everything but the crosshair, one more press H hides crosshairs too. If pressed again everything becomes visible as normal."
+The owner: H should also hide the kill and assist messages at the top centre, and work in steps: first press hides everything but the crosshair, second hides the crosshair, third shows everything again.
 
 `map.html` `setCinematic` takes a level from 0 to 2:
 - **1:** everything is hidden but the crosshairs. That leaves `#crosshair` and the painter's crosshair group with its sights and hit marks.
@@ -87,9 +87,9 @@ At 2 the tank and launcher sights' overlays (`#tank-sight`, `#launcher-sight`) g
 
 ## 6. Tracers: the carried MG 42, the colour
 
-**The carried MG 42.** The owner: "Make sure the new handheld mg-42 have tracers like the stationary mg42." It drew a tracer every third round, through the page's hand-weapon streak (`tracers.js`). The stationary gun's data asks for one every second round (`fireArms.tracer.interval 2`). `tracers.js` now gives `MG42LMG` the stationary gun's interval (`TRACERS.mg42`). Its streaks were checked in flight (Berlin). At close range they finish within a frame, so they are easy to miss.
+**The carried MG 42.** The owner: The handheld MG 42 should have tracers like the stationary one. It drew a tracer every third round, through the page's hand-weapon streak (`tracers.js`). The stationary gun's data asks for one every second round (`fireArms.tracer.interval 2`). `tracers.js` now gives `MG42LMG` the stationary gun's interval (`TRACERS.mg42`). Its streaks were checked in flight (Berlin). At close range they finish within a frame, so they are easy to miss.
 
-**The colour.** The owner: "Can you make sure all tracers are kinda more redish yellow than yellow?"
+**The colour.** The owner: Make every tracer a redder yellow.
 - `tracer-tint.js` holds one tint, and every tracer path takes it:
   - the game's own streak (`TLight_m1` with `tracklight_s`, yellow about 227/198/65), multiplied by 1.0/0.68/0.42 to about 227/135/27, orange-red (`round-launch.js` `tracerClone`). No texture is changed;
   - the page's streak (`tracers.js`, hand weapons, bots and ricochets), from 2.6/1.5/0.9 to 2.8/1.2/0.42;
@@ -110,7 +110,7 @@ At 2 the tank and launcher sights' overlays (`#tank-sight`, `#launcher-sight`) g
 
 ## 7. Tracers skip off water
 
-The owner: "Make all tracers bounce on water on certain degrees, make them shoot off at slightly random directions."
+The owner: Tracers should ricochet off water at shallow angles, in slightly random directions.
 
 `tracers.js` `WATER_SKIP` and `ricochetChance`:
 - **The angle:** a round meeting water glances off only when it skims it, under 10 degrees from the surface. The chance is about 75 % at 2 degrees, 50 % at 5, 25 % at 8 and none from 10 up.
@@ -122,7 +122,7 @@ The owner: "Make all tracers bounce on water on certain degrees, make them shoot
 
 ## 7b. Sand off sandbags glowing
 
-The owner: "the sand from the sandbags are lighting up or are ignoring lighting rules of the map? Sometimes it's very bright!"
+The owner: the sand from sandbag hits lit up or ignored the map's lighting, at times very brightly.
 
 A round into a sandbag plays `e_richoSandbag`, whose dust puff (`e_muzs1_I`) the data blends additively (SrcAlpha/One). The effects player marked every additive sprite as light (`BF_GFX_EMIT`), drawn whole whatever the scene's lighting, and the bloom took it: on Berlin four puffs drew a white glow. `effects.js` `DUST_SPRITE` (`^e_(muzs|smoke)`, dust, dirt) keeps those sprites lit like the world round them. Sparks, flames, flashes and fireballs stay light.
 
@@ -130,7 +130,7 @@ A round into a sandbag plays `e_richoSandbag`, whose dust puff (`e_muzs1_I`) the
 
 ## 8. The tanks' tracks
 
-The owner: "the tank track wheels go through the tank tracks, see if their suspensions for each tire works for tanks. See that the cogwheels also work at the ends of the tank tracks. Also make each tank have realistic top speed, acceleration and turn speeds."
+The owner: the road wheels passed through the tracks; check each wheel's suspension and the sprockets at the track ends, and give each tank a realistic top speed, acceleration and turn rate.
 
 **The cogwheels: built.** `tracked-vehicle.js` `#gatherIdlers`:
 - **What was wrong:** the wheels on a track that no spring carries stood still. These are the drive sprocket and the idler at its ends and the return rollers along the top: the Sherman's `ShermanWheelL1`/`L2`/`L4`, the Tiger's two `TigerWheelL2`. All are `SimpleObject`s under the belt's `AnimatedBundle`.

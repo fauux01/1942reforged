@@ -3,7 +3,7 @@
 Status: **built and published** with the flag hoist (`features/flag-hoist`).
 Five reports from one play session; each fixed generically, never per map.
 
-## 1. Fall damage down steep slopes ("you instantly die going down steep hills on wake")
+## 1. Fall damage down steep slopes (going down steep slopes on Wake killed the player instantly)
 
 **Cause.** A landing is billed on HP-14's `F`, the height of the soldier's last
 contact over where he lands (`walking-body.js`, `fall-damage.js`). Running down
@@ -223,7 +223,7 @@ rendered with and without it was identical pixel for pixel (mean difference
 0). `?srgbdraw=0` turns it off. It speeds every texture upload on a Mac, in
 play too (a cockpit, a weapon, a level's late textures).
 
-**2. Terrain small first: built, then removed.** (`terrain-stream.js`, the owner's choice; taken out on the owner's play test, 2026-11-20: "there's crazy lag spikes when the enlarged terrain textures load in". The per-strip times measured here were CPU time; the spikes the owner saw were not caught by it. What follows is what it was.) The
+**2. Terrain small first: built, then removed.** (`terrain-stream.js`, the owner's choice; taken out on the owner's play test, 2026-11-20: severe lag spikes as the enlarged terrain textures loaded. The per-strip times measured here were CPU time; the spikes the owner saw were not caught by it. What follows is what it was.) The
 ground's Tx tiles (El Alamein: 64 of 4096 x 4096, 1,070 of the level's 1,400
 megapixels) are resized to 1024 off the main thread as soon as the glb is
 parsed (1.7 s), so the load uploads a sixteenth of them. In play the tiles
@@ -295,7 +295,7 @@ Willys. Not checked with a bot holding a seat.
 ## Published
 
 Version 2c0eac95 on 1942reforged.com, with the flag hoist (2026-11-20, the
-owner: "Fix these things and publish them to the site"). 12 files uploaded;
+owner: fix these and publish them to the site). 12 files uploaded;
 flag-hoist.js, walking-body.js, gun-groups.js, gfx-lab.js, capture.js,
 pip-scope.js and map.html read back from the live site byte for byte (three
 after the edge cache's 20 s).
@@ -304,6 +304,6 @@ Sections 6 and 7 followed in version 959261c4 (2026-11-20, the owner: "Publish n
 
 Sections 8 and 9 followed in version 1c54a674 (2026-11-20, the owner: "Publish now"): page-input.js and map.html read back byte for byte; the live headers are a year and immutable on textures/, five minutes plus stale-while-revalidate on maps/ and models/, and unchanged on the code; `_headers` itself is not served (404).
 
-Sections 10 and 11 (the percentage, the GPU sRGB upload; not the terrain streaming, removed first) followed in version 74cd3b65 (2026-11-20, the owner: "you can publish the other work"): progress.js, vendor/three.module.js, level-load.js, ui/theme.css and map.html read back byte for byte.
+Sections 10 and 11 (the percentage, the GPU sRGB upload; not the terrain streaming, removed first) followed in version 74cd3b65 (2026-11-20, the owner: a go-ahead to publish the other work): progress.js, vendor/three.module.js, level-load.js, ui/theme.css and map.html read back byte for byte.
 
 Sections 12 and 13 (Enter in a vehicle, the seat prompt) followed in version d15ab708 (2026-11-21), with the Bf 109 sight and guns and the horn; read back byte for byte.

@@ -15,7 +15,7 @@ Inspector page itself is local only (the deploy list leaves it out). Local
 mod, not retail.
 
 The owner, 2026-11-30: two Blender files of gear for the German classes
-("please start customising the classes as you see fit"), with: the medic
+(a go-ahead to customise the classes as seen fit), with: the medic
 wears the backpack the game already has; the pistol holster shows on every
 class with the P38 in it while it is not drawn; grenades on the belt; the
 knife leaves its frog while drawn; the MG 42's drums leave their carrier as
@@ -124,9 +124,7 @@ The desert kits wear the same, with the tan canister and the tan big pack.
 
 ## Second pass (2026-11-30, the owner in the Kit Inspector)
 
-The owner: "the rocket holder of the bazooka class is too deep inside the
-back of him, and the sniper map pouch could also be better placed, it got a
-weird angle ... is there a way to preview the mg-42 class in this view too?"
+The owner: the bazooka class's rocket holder sat too deep in the back and the sniper's map pouch was at an odd angle; also, could the MG 42 class be previewed in this view
 
 - **Rocket frame:** 7 cm further back (`offset` x -0.03 to -0.10 in the pack
   bone's frame). In the inspector's standing pose it now stands clear of his
@@ -142,9 +140,7 @@ weird angle ... is there a way to preview the mg-42 class in this view too?"
   so the catalogue adds a pair for each `poses/index.json` name the matrix
   lacks. The rack shows the MG 42 as "not extracted" (it is not in
   `models.json`); the figure is right.
-- **The inspector's kits match the game** (the owner: "i also can't see the
-  new soviet gun(s) in this view, we gotta have these the same as the actual
-  published game"): `gameKits` also applies `KIT_SWAPS.adds` (the scouts'
+- **The inspector's kits match the game** (the owner: the new Soviet weapons were missing from this view, which must match the published game): `gameKits` also applies `KIT_SWAPS.adds` (the scouts'
   S-mine in their grenades' place, the medics' smoke grenade) and matches
   swaps without case (`kits.json` spells the medic's gun `MP18`, the swap
   table `Mp18`). Soviet kits checked: assault DP, TT-33, shovel, grenades;
@@ -158,8 +154,7 @@ weird angle ... is there a way to preview the mg-42 class in this view too?"
 
 ## Third pass (2026-11-30): the slung Panzerschreck, the gunner's belt
 
-- **The Panzerschreck on his back** (the owner: "maybe vertical alongside the
-  rocket holder? it stacks too much outside atm"). The sling
+- **The Panzerschreck on his back** (the owner: perhaps vertical beside the rocket holder, since it stuck out too far). The sling
   (`slung-weapon.js`) laid any gun longer than `besideMax` (1.3 m) across the
   pack, and the rocket frame counts as one, so the 1.76 m launcher lay
   diagonally across the frame. An item may now carry `slingBeside: true`
@@ -167,8 +162,7 @@ weird angle ... is there a way to preview the mg-42 class in this view too?"
   node): `slingSpot(..., { standBeside })` then stands the slung gun upright
   beside the pack, foot at the belt, on his right. Checked in Berlin, German
   anti-tank with the P38 drawn: the launcher stands upright beside the frame.
-- **The MG 42 gunner's drum carrier** (the owner: "the mg-42 mag is clipping
-  with the rest of the new items"): the carrier on his right front hip sat
+- **The MG 42 gunner's drum carrier** (the owner: the MG 42 magazine clipped through the new items): the carrier on his right front hip sat
   half inside the bread bag. First fixed by moving the gunner's bread bag back
   (a variant's `move`, `{ id: { mount, offset, rotation } }`, which stays in
   the engine); superseded by the fourth pass below.
@@ -176,10 +170,7 @@ weird angle ... is there a way to preview the mg-42 class in this view too?"
 
 ## Fourth pass (2026-11-30): the belt round his back, other nations, Secret Weapons gear
 
-The owner: "the items are not wrapping around his body, they stick too much
-out ... the bread case and cantine stuff further to the back of him and give
-the mg42 mag container more space on the side"; "rotate the map case 180 deg
-so the side that is into the soldier comes out"; "start adding grenades,
+The owner: the items stuck out instead of following the body; move the bread bag and canteen further back and give the MG 42 magazine case more room at the side; turn the map case 180 degrees so its inner side faces out; "start adding grenades,
 pistol holster and pistol, knife and knife holder (should be the same as
 germans) for the other countries too"; "the german special forces in secret
 weapons have a cool backpack and medkit, can these be transfered ... at least
@@ -216,8 +207,7 @@ the medkit look to the stock german medic".
   German desert medic, who has his own, getting a second). The Japanese hip
   pack's front pouches are deep: `MOUNT_OVERRIDES.Japanese` moves the belt's
   front 7 cm out.
-- **The Kit Inspector holds the PPSh-41 as the game does** (the owner: "his
-  arms are still in mp18 mode"): `kits.html` runs `ppsh-hold.js` after the
+- **The Kit Inspector holds the PPSh-41 as the game does** (the owner: the arms still held it like the MP18): `kits.html` runs `ppsh-hold.js` after the
   clips, the left palm under the barrel jacket. With `?shots=1` it exposes
   `window.__kitPage` (the figure, scene, renderer, `showKit`, `kits`) for
   close renders.
@@ -234,12 +224,7 @@ the other nations' bots in a level.
 
 ## Fifth pass (2026-11-30): the knife frog, the gunner's back
 
-The owner: "the knife on most characters are floating in the air, and ALL of
-them are actually the wrong direction, they should all rotate 180 deg so the
-part that clips to the belt is toward the body"; "the mg-42 mag holder is
-still clipping a bit too much, move the gas mask canister and bread pouch
-further ... sometimes the gas mask canister is on top of the equipment lying
-down ... be creative".
+The owner: the knives floated on most soldiers and all faced the wrong way; each should turn 180 degrees so the belt clip faces the body; the MG 42 magazine holder still clipped; move the gas mask canister and bread bag further, as the canister sometimes sat on top of the gear when lying down.
 
 - **Knife frog, every nation:** turned half round (`rotation` [180, 0, 0]);
   the model's belt loop is on its -z side, which had faced out. 1.5 cm further
@@ -254,13 +239,12 @@ down ... be creative".
   upright behind.
 
 **Later the same day:** the owner's reference photo of a gunner from behind
-("another image for ideas of kit setups"). The MG 42 gunner keeps his mess
+(another reference for kit layouts). The MG 42 gunner keeps his mess
 tin now, and his back is stacked as in the photo: the gas mask canister lying
 across it high, against the coat; the mess tin under it at the belt; the
 bread bag and canteen square below the belt; the shovel at the left rear, as
 before. The photo's rolled shelter half has no model yet.
-Then (the owner: "the gas mask canister is clipping the mg-42 extra barrel on
-the back and that other green canister"): the canister lies 6 cm higher and
+Then (the owner: the gas mask canister clipped through the spare MG 42 barrel and the other green canister): the canister lies 6 cm higher and
 8 cm further out (`offset` (-0.08, 0.25, -0.13) from `belt.back`), on top of
 the mess tin with the spare barrel passing behind it against the coat.
 
@@ -288,9 +272,7 @@ the mess tin with the spare barrel passing behind it against the coat.
 
 The owner: `mg42_ammo_belt_ribbon_rigged.glb` (modelled by Codex in Blender
 on our skeleton, textured by the owner; the `.blend` beside it in
-`/Users/espen/Claude/ammo-belt/`), "see if you can get it to wrap around the
-soldier model and hopefully map to the in game bones so it can warp
-correctly instead of being attached to only one point".
+`/Users/espen/Claude/ammo-belt/`), try to wrap it around the soldier and skin it to the game's bones so it deforms properly instead of hanging from one point.
 
 - **The file:** one skinned mesh (384 vertices, the alpha-cutout cartridge
   ribbon, double-sided) on the 54 joints of the BF1942 Biped, named as every
@@ -318,8 +300,7 @@ correctly instead of being attached to only one point".
 
 ## The medic's pack, the repainted textures (2026-11-30)
 
-- **Secret Weapons' packs** (the owner: "the medic backpack from secret
-  weapons is transparent and shiny?"): the extract marks their main material
+- **Secret Weapons' packs** (the owner: Secret Weapons' medic backpack looked transparent and shiny): the extract marks their main material
   (`bacpac_ss_ger_DC`) blended and unlit, so it drew pale and see-through.
   An item's `opaque: true` (the elite medic pack and the commando pack) makes
   its materials solid and lit when hung (`kit-skin.js` `makeOpaque`, in
@@ -336,8 +317,7 @@ correctly instead of being attached to only one point".
 
 ## Seventh pass (2026-12-03): every other nation's own gear
 
-The owner: "add these new soldier details to each class/country. I've
-already done Germany, so you can use this country as a reference", with
+The owner: add the new soldier details to every class and nation, using the finished German set as the reference, with
 `/Users/espen/Claude/soldier_equipment_by_country 2/` (USA, Britain, Soviet
 Union, Japan, and Germany again), one glb per item and a `CLASS_GUIDE.md` per
 nation. Kept as given in `tools/bf1942-models/kit-models/{usa,britain,soviet,japan}/`.
@@ -407,10 +387,7 @@ nation. Kept as given in `tools/bf1942-models/kit-models/{usa,britain,soviet,jap
 
 ## Eighth pass (2026-12-03): the owner's review
 
-The owner, on the seventh pass in the Kit Inspector: "alot of floating items,
-some clipping issues like the british engineer, something is clipping on the
-mine on his back. I think the shovel is upside down no? The backpack on the US
-soldier engineer is offset ... and the us engineer should also have a mine",
+The owner, on the seventh pass in the Kit Inspector: many floating items and some clipping (the British engineer's mine), the shovel likely upside down, the US engineer's backpack offset, and the US engineer missing a mine,
 then: "all classes and countries have the holster and hand gun not fitting
 each other as in one is the wrong direction ... even the old german ones. fix
 all".
@@ -496,10 +473,7 @@ holstered pistols' turn and size, and the belt frame (the vanilla pose's own
 items. The French and Italians (Road to Rome) wear no extra gear: they were
 never in the owner's sets.
 
-**Second review (2026-12-03).** The owner: "pickaxe kinda floating on the
-brit engineer, japanese engineer: I love the rope, but half of it is
-floating ... all american shovel placement need to be rotated to lay flush
-with the belt, after this publish".
+**Second review (2026-12-03).** The owner: the British engineer's pickaxe floated; the Japanese engineer's rope looked good but half of it floated; every American shovel needed rotating to lie flush with the belt; publish after that.
 
 | What | Was | Now |
 |---|---|---|

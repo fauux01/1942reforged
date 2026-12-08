@@ -3,11 +3,7 @@
 **Status:** built and published 2026-11-30 in the 4x tree, checked in Kursk (a Bf 109
 flown at 160-380 m, damaged to its smoking tier). Local mod, not retail.
 
-The owner, 2026-11-30: "Remake black smoke in planes, add exhaust too that is
-long and streaky, like white or grey when in high altitude planes have these
-contrails. But in this game we can have that for like 100m and higher high
-above sea, make it gradual. I want the black smoke of a damaged airplane,
-from each engine to last 10 seconds, so make it cpu friendly."
+The owner, 2026-11-30: rework the planes' black smoke and add long, streaky white or grey contrails at altitude, fading in from about 100 m; damaged engines trail black smoke for 10 seconds each, kept light on the CPU.
 
 ## The engines
 
@@ -64,18 +60,14 @@ contrail trails.
 
 **Published 2026-11-30** (Worker version 702d090f, with the ammo belt, the medic pack fix, the repainted gear textures, the sights misalignment and the aircraft smoke and contrails): 33 changed files read back from 1942reforged.com byte for byte (the bread bag after the edge cache let go of the old copy).
 
-**Later the same day** (the owner: "make the contrails appear sooner, at
-lower altitudes but make the trail take longer to reach their full
-strength"): they start 50 m over the sea (was 100), are full at 400 m (was
+**Later the same day** (the owner: contrails should start lower but take longer to reach full strength): they start 50 m over the sea (was 100), are full at 400 m (was
 260) and end below 45 m (`CONTRAIL.from`, `full`, `stop`).
 
 **Published 2026-11-30** (Worker version 1a832756): the lower start and slower build, `smoke-ribbon.js` read back byte for byte.
 
 ## Softer edges (2026-11-30)
 
-The owner: "is it possible to reduce or remove the black smoke sharp streaks?
-it kinda ruins the illusion ... Also with the bazooka tbh ... Same with the
-contrails". A trail is a strip turned to face the camera; where the eye looks
+The owner: reduce or remove the hard streaks in the black smoke, which break the illusion, and likewise in the bazooka smoke and contrails. A trail is a strip turned to face the camera; where the eye looks
 along the trail (from behind the plane, down a rocket's path) it goes
 edge-on, and a wide one passing close fills the view as a flat plane with hard
 edges. Every ribbon (`smoke-ribbon.js`, so the rockets', the shells', the

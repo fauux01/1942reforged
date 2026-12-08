@@ -4,12 +4,7 @@
 ground, and flying under, inside and over the layer). Off on every level
 until set in the sun tuner. Published 2026-11-30 (see the end). Local mod, not retail.
 
-The owner, 2026-11-30: "Add a new suntuner mechanic: some more of that
-ground fog, but just for clouds ... just a bit of high altitude haze and fog
-with texture like the ground fog. Maybe we should experiment with clouds
-tho? ... I remember [War Thunder's] clouds ran pretty smoothly on low spec
-computers too ... My dream is to get volumetric clouds so maybe we should
-start the work already?"
+The owner, 2026-11-30: a request to add clouds to the sun tuner: high-altitude haze and textured fog like the ground fog, with experiments towards clouds that run well on low-spec machines, as a first step towards volumetric clouds
 
 ## What it is
 

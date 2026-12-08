@@ -10,10 +10,7 @@ URL, `https://1942reforged.com/map.html?map=TestYard&mod=bf1942&botCount=4`.
 for none. `mod=bf1942` keeps a remembered expansion pack from taking the
 link: the yard's row is in vanilla's tree only).
 
-The owner, 2026-11-29: a test yard made in Blender (`test-base/`): "Get it
-loading as a level ... its collision for soldiers and vehicles; spawn points
-for both teams, with the player spawning; a couple of bots on each side; and
-if possible a tank and a plane or two placed as vehicles."
+The owner, 2026-11-29: a test yard made in Blender (`test-base/`): Load it as a level, with collision for soldiers and vehicles, spawn points for both teams with the player spawning, a couple of bots per side and, if possible, a tank and a plane or two placed.
 
 ## What it is
 
@@ -146,8 +143,7 @@ count this machine's level trees).
 
 ## Published (2026-11-30)
 
-The owner: "publish everything, inlcuding the test map, it's fine it's hidden
-from the main menu, but is accessible as a direct url". `deploy_list.py
+The owner: publish everything, including the test map, which is hidden from the menu but reachable by URL. `deploy_list.py
 --site out/deploy-4x/site`, then `npm run build && npm run deploy` from
 `tools/bf1942-models/deploy`: 27 files sent (15,011 already there), Worker
 version `6a3e69e9-7b40-4a0d-bb9a-aba8880abe58`, on 1942reforged.com and
