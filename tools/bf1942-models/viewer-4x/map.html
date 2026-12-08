@@ -1417,6 +1417,7 @@ const pageConsole = createPageConsole(bag(
     antialias: msaa.antialias,
     get lightmapsBuilt() { return level?.lightmapsBuilt ?? null; },
     openRecording: () => recordings?.pick(),
+    openDiagnostics: () => openDiagnostics(),
   },
 ));
 // Local mod: the touch MENU button opens the in-battle menu (Escape's).
@@ -1529,6 +1530,12 @@ const videoApply = createVideoApply({
   roots: () => {
     try { return [scene, soldierKit.vmScene]; } catch { return [scene]; }
   },
+  // Local mod (features/graphics-presets): ENHANCED GRAPHICS, DYNAMIC LIGHT
+  // and FRAME PACING live. The address's own switches win over the rows.
+  postFx: () => postFx,
+  pacer: () => framePacing,
+  paceForced: params.has('pace'),
+  enhancedForced: renderQuery.has('fx') || params.has('gfx') || params.get('suntune') === '1',
 });
 if (renderQuery.has('shots')) window.__videoApply = videoApply;
 // Local mod (OPTIONS > ACCESSIBILITY, ui/accessibility.js): each setting
@@ -3295,7 +3302,9 @@ function levelObjectives() {
 const PERF_HUD = params.get('perf') === '1';
 // The per-part timings are kept under the diagnostics panel too (its readout
 // and benchmark, diagnostics.js); a handful of clock reads a frame.
-const PERF_ON = PERF_HUD || params.has('diag') || params.has('bench');
+// Local mod (features/graphics-presets): `let`, since OPTIONS > VIDEO's
+// Performance panel turns it on in a running match (`openDiagnostics`).
+let PERF_ON = PERF_HUD || params.has('diag') || params.has('bench');
 const perfMean = {};
 const perfNow = {};
 function perfAdd(key, ms) { perfNow[key] = (perfNow[key] ?? 0) + ms; }
@@ -6679,6 +6688,8 @@ let stallShown = false;
 const framePacing = createFramePacing(params.get('pace') ?? (params.has('shots') ? 'off' : 'auto'), { preferMs: 1000 / 60, gpuPaces: params.get('gpupace') === '1',
   holdPreferred: params.get('pacehold') !== '0' });
 if (params.has('shots')) window.__framePacing = () => framePacing.stats();
+// FRAME PACING (video-apply.js): the pacer did not exist at the first apply.
+videoApply.apply();
 // Local mod (program-keeper.js, features/shader-recompile-stutter): a shader
 // program, once compiled, is never thrown away and compiled again. `?keepprograms=0`
 // gives three.js its own release back, for comparison.
@@ -6710,7 +6721,7 @@ function worldCounts() {
 }
 if (params.has('shots')) window.__worldCounts = worldCounts;
 // Local mod (bench.js): the diagnostics panel's one-minute benchmark.
-const bench = (params.has('diag') || params.has('bench')) ? createBench({
+const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,
   // The A/B run's switches (bench.js `startAB`): the draw-call savings worth
   // measuring, each switched at run time. Round 15 dropped the ones the
@@ -6734,7 +6745,10 @@ const bench = (params.has('diag') || params.has('bench')) ? createBench({
     // fires. Its "saving" is its cost.
     'blast fx': on => { BLAST_FX.on = on; },
   },
-}) : null;
+});
+// Local mod (features/graphics-presets): built at once under `?diag` or
+// `?bench`, else on first need (`openDiagnostics`, OPTIONS > VIDEO).
+let bench = (params.has('diag') || params.has('bench')) ? makeBench() : null;
 if (params.has('shots') && bench) window.__bench = bench;
 // The lighting's settings and the post chain, for an effect's A/B under `?shots`.
 if (params.has('shots')) { window.__gfxSettings = gfxSettings; window.__postFxChain = postFx; }
@@ -6743,7 +6757,7 @@ const drawCount = (params.has('diag') || params.has('bench')) ? createDrawCount(
 if (drawCount && params.has('shots')) window.__drawsBy = () => drawCount.summary();
 if (params.has('shots')) { window.__corpseStates = () => botBodies.corpseStates?.(); window.__perfMean = () => ({ ...perfMean }); }
 // Local mod (features/benchmark-63-bots): `?bench` shows the panel too.
-const diagnostics = (params.has('diag') || params.has('bench')) ? installDiagnostics({
+const makeDiagnostics = () => installDiagnostics({
     bench,
     drawsBy: () => drawCount?.summary() ?? null,
     corpses: () => botBodies.corpseStates?.() ?? null,
@@ -6755,7 +6769,18 @@ const diagnostics = (params.has('diag') || params.has('bench')) ? installDiagnos
     level: () => { try { return level.extras?.level ?? null; } catch { return null; } },
     video: () => storedVideo(),
     world: worldCounts,
-  }) : null;
+  });
+let diagnostics = (params.has('diag') || params.has('bench')) ? makeDiagnostics() : null;
+/** Local mod (features/graphics-presets): OPTIONS > VIDEO's Performance
+ *  panel. The panel, its part timings and its benchmark in a running match,
+ *  with no reload. The draw-call count stays an address switch (`?diag`):
+ *  it wraps the renderer. */
+function openDiagnostics() {
+  PERF_ON = true;
+  bench ??= makeBench();
+  diagnostics ??= makeDiagnostics();
+  diagnostics?.open?.();
+}
 // Local mod (features/benchmark-63-bots): the 63-bot benchmark's fixed
 // scenario (`?bench`, bench-scenario.js).
 installBenchScenario({

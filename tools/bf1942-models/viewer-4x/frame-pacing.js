@@ -1,7 +1,7 @@
 // Local mod (viewer-4x): even frame pacing.
 //
-// The owner: "constant lag spikes, even though the game says it's running on
-// 30-50 fps". On a 120 Hz screen a frame that costs 30-40 ms is shown four or
+// The owner reported constant lag spikes while the readout said 30 to 50 fps.
+// On a 120 Hz screen a frame that costs 30-40 ms is shown four or
 // five refreshes after the last one, and which it is changes from frame to
 // frame: 33, 42, 33, 33, 42 ms. The world ticks at a steady 30 Hz, so those
 // frames carry 0, 1 or 2 ticks by turns. Both read as a hitch at an FPS
@@ -17,7 +17,7 @@
 // The first version sized the beat off the 90th percentile and went down to
 // 24 fps: it held 30 on Wake while the screen ran at 120 Hz, and the FPS
 // readout, which counted the screen's refreshes rather than the frames drawn,
-// said 90 (the owner: "it says 90 fps ... still low frame rate"). The readout
+// said 90 while the game still felt slow. The readout
 // now counts drawn frames (`drawnFps`).
 
 const WINDOW = 45;          // frames in the cost window
@@ -69,8 +69,12 @@ const HOLD_QUANTILE = 0.5;
 export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdPreferred = true } = {}) {
   const p = String(param ?? 'auto').toLowerCase();
   const offParam = p === '0' || p === 'off';
-  // Lifted for a while by the diagnostics benchmark (bench.js `suspend`).
+  // Lifted for a while by the diagnostics benchmark (bench.js `suspend`), or
+  // by the player (OPTIONS > VIDEO > Frame pacing, `setPaced`).
   let off = offParam;
+  let benchOff = false;
+  let userOff = false;
+  const reset = () => { resetWindows(); beat = 0; shown = 0; probe = null; };
   const fixed = !off && p !== 'auto' && Number(p) > 0 ? 1000 / Number(p) : 0;
 
   let refresh = 1000 / 60;   // the screen's refresh interval, measured
@@ -94,7 +98,7 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
   // frames). A try one refresh faster at a time went 30 -> 40 and failed
   // there for good: at 40 fps the tick and the pass still land on the same
   // frame as often as not, so 40 cost what 30 did and 60 was never tried
-  // (the owner: "after many minutes it's still stuck at 30 fps"). Tries now
+  // (the owner saw it held at 30 fps for many minutes). Tries now
   // go to that beat first, and to one refresh faster on the next try when it
   // did not fit.
   let tryPreferred = true;
@@ -254,8 +258,17 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
     /** Local mod (bench.js): draw every callback while `on`, then back to
      *  the mode the page asked for, its windows started afresh. */
     suspend(on) {
-      off = on ? true : offParam;
-      if (!on) { resetWindows(); beat = 0; shown = 0; probe = null; }
+      benchOff = !!on;
+      off = offParam || benchOff || userOff;
+      if (!off) reset();
+    },
+    /** Local mod (OPTIONS > VIDEO > Frame pacing): `false` draws every
+     *  refresh the screen gives, as `?pace=0` does; `true` paces again.
+     *  `?pace=` in the address still wins (video-apply.js leaves it alone). */
+    setPaced(on) {
+      userOff = !on;
+      off = offParam || benchOff || userOff;
+      if (!off) reset();
     },
     stats: () => ({ refresh: +refresh.toFixed(2), beat: +beat.toFixed(2), fps: beat ? +(1000 / beat).toFixed(1) : null, mode: off ? 'off' : fixed ? 'fixed' : 'auto',
                     probing: !!probe, probeWait, tryPreferred,

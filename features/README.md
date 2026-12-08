@@ -82,6 +82,7 @@ folder answers.
 | [mesh-viewer-fidelity-defects](mesh-viewer-fidelity-defects/README.md) | research | What does retail do for tree collision, sniper fire/scope and tank driving/HUD? |
 | [mesh-viewer-neutral-depth](mesh-viewer-neutral-depth/README.md) | build | What maps each mock element to code, and how do crew stations work? |
 | [tree-foliage-billboards](tree-foliage-billboards/README.md) | fix | Why did trees render as bare sticks, and how are far billboards drawn? |
+| [graphics-presets](graphics-presets/README.md) | build | How can a tester switch the extras off without reloading: Low, Medium, High and a Classic preset (retail High, none of our additions), dynamic light and frame pacing toggles, and a Performance panel button in Options? |
 | [grass-density-map](grass-density-map/README.md) | build | How does grass grow where a painted map says (red how much, green how tall, blue how dry; Bocage first), with flowers and rocks from a second map, none on steep slopes (Iwo Jima, painted from the ground's colour), a `?grasstune` tuner, and what does it cost a frame? |
 
 ### Soldiers: movement, animation, cameras

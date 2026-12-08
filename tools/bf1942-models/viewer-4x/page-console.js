@@ -9,6 +9,7 @@ import { createSpMenu } from './play/sp-menu.js';
 import { createOptionsScreen } from './ui/options-modern.js';
 import { modernUi } from './ui/stage.js';
 import { createControlsScreen } from './play/controls-screen.js';
+import { storedVideo } from './video-settings.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -346,12 +347,21 @@ export function createPageConsole(page) {
       // change waits for the next one (it is a context attribute).
       antialiasInEffect: () => page.antialias ?? null,
       lightmapsInEffect: () => page.lightmapsBuilt ?? null,
-      // ENHANCED GRAPHICS as this level was built (map.html `BF_GFX_DEFAULT`).
-      enhancedInEffect: () => (typeof window.BF_GFX_DEFAULT === 'boolean' ? window.BF_GFX_DEFAULT : null),
+      // ENHANCED GRAPHICS as it is drawn now (enhancedNow, below).
+      enhancedInEffect: () => enhancedNow(),
     });
     pageConsole.optionsLoaded = pageConsole.optionsScreen.load()
       .catch(error => console.error('Controls screen unavailable', error));
     return pageConsole.optionsScreen;
+  }
+
+  /** ENHANCED GRAPHICS as the page draws it now. A page built with it
+   *  switches it live both ways (video-apply.js), so it reads the setting; a
+   *  page built without it has neither the shadow nor the post chain, and
+   *  turning it on waits for the next load. */
+  function enhancedNow() {
+    if (window.BF_GFX_DEFAULT === true) return storedVideo().enhanced;
+    return typeof window.BF_GFX_DEFAULT === 'boolean' ? window.BF_GFX_DEFAULT : null;
   }
 
   /** Local mod (features/multiplayer-options-credits-design): the new
@@ -370,8 +380,10 @@ export function createPageConsole(page) {
       inEffect: {
         antialias: () => page.antialias ?? null,
         lightmaps: () => page.lightmapsBuilt ?? null,
-        enhanced: () => (typeof window.BF_GFX_DEFAULT === 'boolean' ? window.BF_GFX_DEFAULT : null),
+        enhanced: () => enhancedNow(),
       },
+      // Local mod (features/graphics-presets): the diagnostics panel, in game.
+      onPerformancePanel: () => page.openDiagnostics?.(),
     });
     return pageConsole.modernOptions;
   }

@@ -117,7 +117,7 @@ export function installDiagnostics(src, doc = globalThis.document) {
     font:12px/1.45 ${FONT};pointer-events:auto`;
   panel.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
       <b style="letter-spacing:.08em;color:#c9cf8f">DIAGNOSTICS</b>
-      <span><button type="button" class="bench" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer;margin-right:6px">Run benchmark</button><button type="button" class="abrun" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer;margin-right:6px">A/B run</button><button type="button" class="copy" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer">Copy report</button></span>
+      <span><button type="button" class="bench" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer;margin-right:6px">Run benchmark</button><button type="button" class="abrun" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer;margin-right:6px">A/B run</button><button type="button" class="copy" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer">Copy report</button><button type="button" class="close" style="font:inherit;color:inherit;background:#2b3326;border:1px solid #6d7a55;border-radius:3px;padding:2px 10px;cursor:pointer;margin-left:6px">Close</button></span>
     </div><pre style="margin:0;white-space:pre-wrap;font:inherit"></pre>
     <pre class="benchout" style="margin:6px 0 0;white-space:pre;font:11px/1.35 Menlo,Consolas,monospace;overflow-x:auto" hidden></pre>
     <div class="note" style="margin-top:6px;color:#a9a594">Press Esc to free the mouse, then Copy.</div>`;
@@ -125,6 +125,9 @@ export function installDiagnostics(src, doc = globalThis.document) {
   const pre = panel.querySelector('pre');
   const benchOut = panel.querySelector('.benchout');
   const note = panel.querySelector('.note');
+  // Local mod (features/graphics-presets): hidden, not removed, so OPTIONS >
+  // VIDEO's Performance panel button brings it back with its history.
+  panel.querySelector('.close').addEventListener('click', () => { panel.style.display = 'none'; });
 
   function report() {
     const now = performance.now();
@@ -240,5 +243,5 @@ export function installDiagnostics(src, doc = globalThis.document) {
     benchOut.hidden = false;
     benchOut.textContent = textBody;
   }
-  return { report, show };
+  return { report, show, open: () => { panel.style.display = ''; } };
 }

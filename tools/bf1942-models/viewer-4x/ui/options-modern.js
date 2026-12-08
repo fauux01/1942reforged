@@ -43,7 +43,8 @@ export const NAME_KEY = 'bf42-mesh-player-name';
 const VIEW_STEPS = VIDEO_ROWS.find(r => r.id === 'viewDistance').steps;
 const QUALITY = { 1: 'Low', 2: 'Medium', 3: 'High' };
 const TEXTURE = { 1: 'Lowest', 2: 'Low', 3: 'Medium', 4: 'High', 5: 'Highest' };
-const PRESET = { [PERFORMANCE.low]: 'Low', [PERFORMANCE.medium]: 'Medium', [PERFORMANCE.high]: 'High', [PERFORMANCE.custom]: 'Custom' };
+// Listed in this order; Classic is retail High with every addition of ours off.
+const PRESET = [[PERFORMANCE.high, 'High'], [PERFORMANCE.medium, 'Medium'], [PERFORMANCE.low, 'Low'], [PERFORMANCE.classic, 'Classic'], [PERFORMANCE.custom, 'Custom']];
 
 const storage = () => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 
@@ -88,7 +89,7 @@ const rowsOfTab = tab => Object.entries(CONTROL_ROWS).filter(([key]) => {
  *        with: `{ antialias(), lightmaps(), enhanced() }`, each true/false or null
  */
 export function createOptionsScreen({ host, onTab, root = '../', inGame = null, controls = null,
-  onBindingsChanged = () => {}, inEffect = {} }) {
+  onBindingsChanged = () => {}, inEffect = {}, onPerformancePanel = null }) {
   useTheme();
   const el = document.createElement('div');
   el.className = 'ui-screen m-screen op-screen';
@@ -188,6 +189,12 @@ export function createOptionsScreen({ host, onTab, root = '../', inGame = null, 
     sw.addEventListener('click', () => { const next = sw.getAttribute('aria-checked') !== 'true'; sw.setAttribute('aria-checked', String(next)); onChange(next); });
     return row;
   }
+  function buttonRow({ label, text, onClick, about: info }) {
+    const row = rowShell({ title: label, ...info });
+    row.innerHTML = `<div class="op-text"><label>${esc(label)}</label></div><button type="button" class="ui-btn3">${esc(text)}</button>`;
+    row.querySelector('button').addEventListener('click', onClick);
+    return row;
+  }
   function inputRow({ label, value, onChange, about: info, max = 32 }) {
     const row = rowShell({ title: label, ...info });
     row.classList.add('op-input');
@@ -218,9 +225,9 @@ export function createOptionsScreen({ host, onTab, root = '../', inGame = null, 
     const set = change => { changeVideo(change); render(); };
     return [column([
       ['Quality', [
-        selectRow({ label: 'Preset', value: performanceOf(v), options: Object.entries(PRESET).sort((a, b) => b[0] - a[0]).map(([k, t]) => [k, t]),
+        selectRow({ label: 'Preset', value: performanceOf(v), options: PRESET.map(([k, t]) => [String(k), t]),
           onChange: level => { changeVideo(applyPreset(storedVideo(), Number(level))); render(); },
-          about: { body: 'The original game\'s Low, Medium and High sets of the quality settings below. Change any of them and this reads Custom.' } }),
+          about: { body: 'Low, Medium and High set the original game\'s quality settings and scale our additions (shadows, post effects, grass, surface detail, water) with them. Classic is the original game at High with all of our additions off: no post effects, no dynamic light, no grass or ground clutter. Everything changes at once, without a reload. Change any row and this reads Custom.' } }),
         selectRow({ label: 'Graphics quality', value: v.graphicsQuality, options: q, onChange: x => set({ graphicsQuality: Number(x) }),
           about: { body: 'How far out models keep their detail, and how far trees and small objects are drawn.' } }),
         selectRow({ label: 'Effects quality', value: v.effectsQuality, options: q, onChange: x => set({ effectsQuality: Number(x) }),
@@ -228,11 +235,19 @@ export function createOptionsScreen({ host, onTab, root = '../', inGame = null, 
         selectRow({ label: 'Texture quality', value: v.textureQuality, options: Object.entries(TEXTURE), onChange: x => set({ textureQuality: Number(x) }),
           about: { body: 'How sharp the surfaces are. Highest also sharpens them at a distance.' } }),
         toggleRow({ label: 'Enhanced graphics', desc: 'Sun shadows and post effects', on: v.enhanced, pending: pend('enhanced', v.enhanced), onChange: x => set({ enhanced: x }),
-          about: { body: 'Real-time sun shadows and the post effects (bloom, colour, haze). Off is the classic look and runs faster on older computers.', extra: '<b class="op-cost">Frame cost: about 6 ms</b>' } }),
+          about: { body: 'Real-time sun shadows and the post effects (bloom, colour, haze). Off is the classic look and runs faster on older computers. Switches without a reload when the page started with it on.', extra: '<b class="op-cost">Frame cost: about 6 ms</b>' } }),
         toggleRow({ label: 'Environment mapping', desc: 'Reflections on vehicles and water', on: v.environmentMapping, onChange: x => set({ environmentMapping: x }),
           about: { body: 'Shiny surfaces reflect the sky.' } }),
         toggleRow({ label: 'Lightmaps', desc: 'Baked light and shade on the level', on: v.lightmaps, pending: pend('lightmaps', v.lightmaps), onChange: x => set({ lightmaps: x }),
           about: { body: 'The level\'s own baked light and shadow on buildings and ground.' } }),
+        toggleRow({ label: 'Dynamic light', desc: 'Muzzle and explosion flashes', on: v.dynamicLight !== false, onChange: x => set({ dynamicLight: x }),
+          about: { body: 'Gunfire and explosions light up the ground and walls around them. The original game had none.' } }),
+      ]],
+      ['Performance', [
+        toggleRow({ label: 'Frame pacing', desc: 'Steady 30 when 60 does not fit', on: v.framePacing !== false, onChange: x => set({ framePacing: x }),
+          about: { body: 'When frames keep missing 60, the game holds a steady 30 instead of jumping between the two. Turn it off to see the raw frame rate: if it then sits well above 30, pacing was the limit, not your computer.' } }),
+        ...(onPerformancePanel ? [buttonRow({ label: 'Performance panel', text: 'Open', onClick: onPerformancePanel,
+          about: { body: 'Live frame rate and where each frame\'s time goes (game logic against drawing), with a benchmark button. Open it on a level, then try the presets above to see what moves the number.' } })] : []),
       ]],
     ]), column([
       ['View', [

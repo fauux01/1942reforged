@@ -22,7 +22,7 @@ export const FLASH = {
   /** Each kind: radius (m), peak strength, colour (linear), seconds. */
   kinds: {
     // Local mod: stronger and wider than first set (1.6 over 7 m, 1.8 over
-    // 8 m; the owner: "can you make the muzzle flash stronger?").
+    // 8 m), at the owner's request for stronger muzzle flashes.
     rifle: { radius: 10, power: 2.8, color: [1.0, 0.72, 0.38], life: 0.06 },
     mg: { radius: 11, power: 3.0, color: [1.0, 0.7, 0.36], life: 0.05 },
     cannon: { radius: 26, power: 4.5, color: [1.0, 0.68, 0.34], life: 0.16 },
@@ -38,6 +38,9 @@ export const FLASH = {
   /** Local mod (OPTIONS > ACCESSIBILITY > Fewer flashes): every flash's
    *  power times this (1 as the game is, `DIM_FLASHES` dimmed). */
   dim: 1,
+  /** Local mod (OPTIONS > VIDEO > Dynamic light, video-apply.js): off, no
+   *  flash lights anything, which is the original game's look. Live. */
+  on: true,
 };
 export const DIM_FLASHES = 0.3;
 
@@ -168,7 +171,7 @@ export function createCombatLight(page) {
 
   function flash(kind, at, scale = 1) {
     const k = FLASH.kinds[kind];
-    if (!k || !at) return;
+    if (!k || !at || !FLASH.on) return;
     const x = at.x ?? at[0], y = at.y ?? at[1], z = at.z ?? at[2];
     const cam = page.camera?.position;
     if (cam && (cam.x - x) ** 2 + (cam.y - y) ** 2 + (cam.z - z) ** 2 > FLASH.range * FLASH.range) return;

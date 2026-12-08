@@ -14,6 +14,14 @@
 //                         (`level-sky.js`)
 //   RENDER SCALE          the WebGL canvas's pixel ratio
 //
+//   ENHANCED GRAPHICS     the sun's shadow (`gfx-lab.js` GFX.enabled) and the
+//                         post chain (`post-fx.js` active), live when the page
+//                         was built with them; a page started without them
+//                         takes them on the next load
+//   DYNAMIC LIGHT         the flashes' light on the world (`combat-light.js`)
+//   FRAME PACING          the even beat (`frame-pacing.js` setPaced), unless
+//                         the address sets `?pace=`
+//
 // LIGHTMAPS and ANTI-ALIASING are read when a level is built (the options
 // screen says NEXT LEVEL until the level matches).
 
@@ -27,6 +35,8 @@ import { MOTION_BLUR } from './post-fx.js';
 import { setWaterReflections } from './water-reflection.js';
 import { setSurfaceDetail } from './level-shading.js';
 import { setGrassQuality } from './grass.js';
+import { GFX } from './gfx-lab.js';
+import { FLASH } from './combat-light.js';
 
 /** The pixel ratio RENDER SCALE `scale` (percent) gives over `base`, the
  *  ratio the page drew at before the row existed. Capped at 4. */
@@ -41,9 +51,12 @@ export function scaledPixelRatio(base, scale) {
  * `renderer`; `basePixelRatio` (what the page asked for: `?dpr`, else the
  * screen's capped at 2); `resize()` re-sizes the drawing buffer; `level()`
  * the level object (its `applyViewDistance`), `roots()` the scenes whose
- * textures TEXTURE QUALITY walks.
+ * textures TEXTURE QUALITY walks. Local mod: `postFx()` the post chain or
+ * null, `pacer()` the frame pacer (null before it exists), `paceForced`
+ * true when the address sets `?pace=`, `enhancedForced` when it sets `?fx=`,
+ * `?gfx=` or `?suntune=` (then the address decides, not the row).
  */
-export function createVideoApply({ renderer, basePixelRatio, resize, level, roots }) {
+export function createVideoApply({ renderer, basePixelRatio, resize, level, roots, postFx = () => null, pacer = () => null, paceForced = false, enhancedForced = false }) {
   let settings = storedVideo();
   const textures = createTextureQuality({ renderer, roots });
   let applied = null;
@@ -75,6 +88,15 @@ export function createVideoApply({ renderer, basePixelRatio, resize, level, root
     setSurfaceDetail(settings.detail ?? 2);
     // Local mod (2026-12-03): GRASS (grass.js), live.
     if (!prev || prev.grass !== settings.grass) setGrassQuality(settings.grass ?? 2);
+    // Local mod (features/graphics-presets): the rest of the extras, live.
+    if (!enhancedForced) {
+      GFX.enabled = settings.enhanced;
+      try { const fx = postFx(); if (fx) fx.active = settings.enhanced; } catch { /* before the chain */ }
+    }
+    FLASH.on = settings.dynamicLight;
+    if (!paceForced) {
+      try { pacer()?.setPaced?.(settings.framePacing); } catch { /* before the pacer */ }
+    }
     if (prev && prev.viewDistance !== settings.viewDistance) {
       try { level()?.applyViewDistance?.(); } catch (error) { console.warn('view distance', error); }
     }

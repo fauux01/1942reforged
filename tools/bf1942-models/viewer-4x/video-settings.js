@@ -62,12 +62,11 @@ export const DEFAULT_VIDEO = Object.freeze({
   enhanced: true,
   // Local mod (2026-11-29): MOTION BLUR, the camera's own (post-fx.js
   // `MOTION_BLUR`): 0 off, 1 low, 2 high. Off by default (the owner asked for
-  // it as an option, "for cinematic gaming"). Needs ENHANCED GRAPHICS.
+  // it as an option, for a cinematic look). Needs ENHANCED GRAPHICS.
   motionBlur: 0,
   // Local mod (2026-11-30): WATER REFLECTIONS (water-reflection.js), the world
   // mirrored in the sea: 0 off, 1 low (a 0.3-size view, the default), 2 high
-  // (0.5). The owner: "do 0.3 as standard ... or add a new graphics settings
-  // where you can choose reflection quality incl. off option".
+  // (0.5), with off as a choice, as the owner asked.
   waterReflections: 1,
   // Local mod (2026-12-01): SURFACE DETAIL, 0 off / 1 low / 2 high: the
   // engine's specular term on the materials that declare one, the terrain
@@ -77,20 +76,43 @@ export const DEFAULT_VIDEO = Object.freeze({
   detail: 2,
   // Local mod (2026-12-03): GRASS, 0 off / 1 low / 2 high (grass.js,
   // features/grass-density-map): only on a level with a painted grass map.
+  // Off also takes the flowers, rocks and rubble scattered with it.
   grass: 2,
+  // Local mod (2026-12-08, features/graphics-presets): DYNAMIC LIGHT, the
+  // light of muzzle flashes, shells and fires on the world around them
+  // (combat-light.js). Off is the original game's look. Live.
+  dynamicLight: true,
+  // Local mod (2026-12-08, features/graphics-presets): FRAME PACING
+  // (frame-pacing.js). On, the frames are held to an even beat, which drops
+  // to 30 fps when a typical frame does not fit 60. Off draws every refresh
+  // the screen gives, unevenly. Live; `?pace=` in the address wins.
+  framePacing: true,
 });
 
 /** `Settings/Default/Video{Low,Medium,High}.con`, the files VIDEO
  *  PERFORMANCE runs (BF1942.exe 0x006afc40, 0x006afac8, 0x006af954). Their
  *  shadows line is left out: the viewer draws no dynamic shadows. */
-export const PRESETS = Object.freeze({
+export const RETAIL = Object.freeze({
   1: Object.freeze({ graphicsQuality: 1, effectsQuality: 1, environmentMapping: false, lightmaps: false, textureQuality: 1, viewDistance: 75 }),
   2: Object.freeze({ graphicsQuality: 2, effectsQuality: 2, environmentMapping: false, lightmaps: true, textureQuality: 3, viewDistance: 100 }),
   3: Object.freeze({ graphicsQuality: 3, effectsQuality: 3, environmentMapping: true, lightmaps: true, textureQuality: 4, viewDistance: 100 }),
 });
 
-/** VIDEO PERFORMANCE's radio lines: `Options/Video/Performance`. */
-export const PERFORMANCE = Object.freeze({ custom: 0, low: 1, medium: 2, high: 3 });
+/** Local mod (features/graphics-presets): each preset also sets this site's
+ *  own extras, so one choice turns every added cost off or on together. Low
+ *  and Classic draw none of them; Classic keeps retail High's quality, the
+ *  original game's look on a fast machine. */
+const EXTRAS_OFF = Object.freeze({ enhanced: false, motionBlur: 0, waterReflections: 0, detail: 0, grass: 0, dynamicLight: false });
+export const PRESETS = Object.freeze({
+  1: Object.freeze({ ...RETAIL[1], ...EXTRAS_OFF }),
+  2: Object.freeze({ ...RETAIL[2], enhanced: true, motionBlur: 0, waterReflections: 0, detail: 1, grass: 1, dynamicLight: true }),
+  3: Object.freeze({ ...RETAIL[3], enhanced: true, motionBlur: 0, waterReflections: 1, detail: 2, grass: 2, dynamicLight: true }),
+  4: Object.freeze({ ...RETAIL[3], ...EXTRAS_OFF }),
+});
+
+/** VIDEO PERFORMANCE's radio lines: `Options/Video/Performance`. Local mod:
+ *  `classic` (4), this site's own. */
+export const PERFORMANCE = Object.freeze({ custom: 0, low: 1, medium: 2, high: 3, classic: 4 });
 
 /** GRAPHICS QUALITY's three numbers, by the setting (VID-1, 0x006b0e0d..0x006b0e82). */
 export const GRAPHICS = Object.freeze({
@@ -149,6 +171,11 @@ export function normalizeVideo(value = {}) {
     motionBlur: clampInt(v.motionBlur, 0, 2, DEFAULT_VIDEO.motionBlur),
     waterReflections: clampInt(v.waterReflections, 0, 2, DEFAULT_VIDEO.waterReflections),
     grass: clampInt(v.grass, 0, 2, DEFAULT_VIDEO.grass),
+    // Kept since 2026-12-08: before, a stored SURFACE DETAIL was dropped here
+    // and every page drew High whatever the row said.
+    detail: clampInt(v.detail, 0, 2, DEFAULT_VIDEO.detail),
+    dynamicLight: bool(v.dynamicLight, DEFAULT_VIDEO.dynamicLight),
+    framePacing: bool(v.framePacing, DEFAULT_VIDEO.framePacing),
     // The last mix that matched no preset, which CUSTOM brings back (the
     // game's CUSTOM runs the profile's VideoCustom.con, 0x006af3ba).
     custom: v.custom && typeof v.custom === 'object' ? stripCustom(v.custom) : null,

@@ -96,6 +96,11 @@ export const GFX = {
   /** Debug switches: `gfxshadow=0` reads no sun shadow, `gfxapply=0` skips
    *  the screen passes. */
   shadow: params.get('gfxshadow') !== '0',
+  /** Local mod (OPTIONS > VIDEO > Enhanced graphics, video-apply.js): the
+   *  player's switch, live. Off, the sun's map is not drawn and nothing reads
+   *  it, which is the classic look. Kept apart from `shadow`, which each
+   *  level's look sets as it loads. */
+  enabled: true,
   /** Local mod: the sun's shadow on the first-person arms and what they hold
    *  (the owner, 2026-11-14). `?vmshadow=0` leaves them unshadowed. */
   vmShadow: params.get('vmshadow') !== '0',
@@ -948,8 +953,8 @@ export function createGfxLab(page) {
   // so the gun never shadows itself. A pass of any other scene reads none.
   const before = scene.onBeforeRender;
   scene.onBeforeRender = function (...args) {
-    INFO.x = MAP.value && GFX.shadow ? 1 : 0;
-    TERR.x = terrainShadow?.ready && GFX.shadow && GFX.terrain.on ? 1 : 0;
+    INFO.x = MAP.value && GFX.shadow && GFX.enabled ? 1 : 0;
+    TERR.x = terrainShadow?.ready && GFX.shadow && GFX.enabled && GFX.terrain.on ? 1 : 0;
     return before.apply(this, args);
   };
   const after = scene.onAfterRender;
@@ -965,8 +970,8 @@ export function createGfxLab(page) {
     const vmBefore = vmScene.onBeforeRender;
     vmScene.onBeforeRender = function (...args) {
       if (GFX.vmShadow) {
-        INFO.x = MAP.value && GFX.shadow ? 1 : 0;
-        TERR.x = terrainShadow?.ready && GFX.shadow && GFX.terrain.on ? 1 : 0;
+        INFO.x = MAP.value && GFX.shadow && GFX.enabled ? 1 : 0;
+        TERR.x = terrainShadow?.ready && GFX.shadow && GFX.enabled && GFX.terrain.on ? 1 : 0;
       }
       return vmBefore.apply(this, args);
     };
@@ -984,6 +989,7 @@ export function createGfxLab(page) {
   const center = new THREE.Vector3(), look = new THREE.Vector3();
   let frame = 0;
   let shadowDrawnAt = -Infinity;   // the frame the sun's map was last drawn on
+  let wasEnabled = true;            // GFX.enabled at the last frame (a switch back on redraws at once)
   let flaggedAt = -Infinity;
   let extrasSeen = null;
   let baseOf = null;
@@ -1232,8 +1238,11 @@ export function createGfxLab(page) {
       // the map's draw to the frames the pacer judges by.
       const due = frame - shadowDrawnAt >= GFX.shadowEvery;
       const lighter = typeof page.lightFrame === 'function' ? page.lightFrame() : null;
-      const redraw = jumped || GFX.shadowEvery <= 1 || ownFast
-        || (lighter == null ? frame % GFX.shadowEvery === 0 : (due || (lighter && frame - shadowDrawnAt >= GFX.shadowEvery - 1)));
+      // Switched back on (GFX.enabled): the map is stale, so draw it now.
+      const reenabled = GFX.enabled && !wasEnabled;
+      wasEnabled = GFX.enabled;
+      const redraw = GFX.enabled && (reenabled || jumped || GFX.shadowEvery <= 1 || ownFast
+        || (lighter == null ? frame % GFX.shadowEvery === 0 : (due || (lighter && frame - shadowDrawnAt >= GFX.shadowEvery - 1))));
       if (redraw) shadowDrawnAt = frame;
       light.shadow.autoUpdate = false;
       light.shadow.needsUpdate = redraw;
@@ -1265,8 +1274,8 @@ export function createGfxLab(page) {
       EDGE.x = GFX.edgeFade; EDGE.y = texel; EDGE.z = GFX.bias; EDGE.w = GFX.slopeTexels;
       SHADE.x = GFX.shade;
       VOLUME.ready = true;
-      VOLUME.shadowOn = !!MAP.value && GFX.shadow;
-      VOLUME.terrainOn = !!terrainShadow?.ready && GFX.terrain.on;
+      VOLUME.shadowOn = !!MAP.value && GFX.shadow && GFX.enabled;
+      VOLUME.terrainOn = !!terrainShadow?.ready && GFX.terrain.on && GFX.enabled;
       VOLUME.groundAtEye = camera.position.y - 1.8;
       // The level's base for the ground fog: its lowest ground, or its water
       // where that is higher. Once per heightfield.
