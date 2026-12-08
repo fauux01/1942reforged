@@ -1,7 +1,7 @@
 {
   "name": "reforged-1942-desktop",
   "productName": "1942 Reforged",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Windows and Mac app that plays 1942reforged.com in its own window",
   "homepage": "https://1942reforged.com",
@@ -31,7 +31,14 @@
       "target": "portable"
     },
     "mac": {
-      "target": "dmg",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
       "category": "public.app-category.games",
       "identity": "-",
       "hardenedRuntime": false

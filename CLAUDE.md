@@ -273,3 +273,41 @@ Server and player names are stored as raw mojibake (some clients/servers send cp
 - Replace emoji icons with SVGs or PrimeIcons.
 - Replace emoji streak/status indicators with CSS keyframe glows, pulses, and badges.
 - Keep copyable/shareable strings clean and structured with plain text symbols (e.g., `[+]`, `[-]`, `[WIN]`, `[MATCH]`) instead of emojis.
+
+---
+
+## Publishing 1942 Reforged
+
+This checkout is two things at once. `origin` is the upstream project it
+grew from, sila-skandia/bfstats: diffs and test selection are against
+`origin/main`, and nothing is pushed there. The project itself lives at
+**github.com/fauux01/1942reforged** (public) and **1942reforged.com**.
+The owner works from more than one Claude account, so this section is the
+record; do not rely on memory from another session.
+
+- **Upload to GitHub:** `scripts/push-github.sh "what changed"`. It uploads
+  the working tree as one snapshot commit to `fauux01/1942reforged` main, by
+  the noreply address, leaving the local branch, its index and `origin`
+  alone. The two retail viewmodel glbs stay out. gh must be signed in as
+  fauux01 (`gh auth switch -u fauux01`). The script refuses any other
+  account. The owner signs in to gh themselves; never handle a token.
+  Uploading is routine once the owner asks for it.
+- **The site:** `cd tools/bf1942-models/deploy && npm run build && npm run deploy`.
+  Ask the owner before every deploy, even right after an earlier yes. The
+  build ships whatever `viewer-4x` holds now, other sessions' unfinished work
+  included, so say so when you ask.
+- **New models, maps and textures** reach players only through a site deploy.
+  The repository holds no extracted game files (the `.gitignore` covers
+  `viewer-4x/maps`, `models` and `textures`), so an upload never needs them.
+- **The Windows and Mac apps** (`tools/reforged-desktop`,
+  `features/reforged-desktop-app`) load the live site, so game changes reach
+  them with a site deploy, without a new app. Rebuild only when the app
+  itself changes: bump `version` in its `package.json` and upload. The
+  `reforged-desktop` workflow then builds `1942Reforged.exe` and
+  `1942Reforged.dmg` and publishes `reforged-desktop-v<version>` as the
+  latest release. The site's download buttons point at
+  `releases/latest/download/`, so they need no edit. A push that leaves the
+  version alone only builds.
+- **Never in the public repository:** the owner's name, email or personal
+  details, and chat quotes. Write what was asked or reported in plain words,
+  not the owner's own phrasing.

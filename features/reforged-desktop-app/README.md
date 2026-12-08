@@ -1,11 +1,11 @@
 # reforged-desktop-app
 
-**Kind:** pipeline. **Status:** Windows v1.0.0 released 2026-12-08 (beta); a Mac build is made locally for testing.
+**Kind:** pipeline. **Status:** Windows v1.0.0 released 2026-12-08 (beta). v1.1.0 adds the Mac app, released by the workflow on upload.
 
 ## The question
 
 Some players do not want to play in a browser. How do they get the game as a
-Windows program?
+Windows or Mac program?
 
 ## What was built
 
@@ -16,9 +16,9 @@ Windows program?
   2 GiB limit for a release file. The app downloads the files like the browser
   does and keeps them in its own cache.
 - `.github/workflows/reforged-desktop.yml` builds `1942Reforged.exe` on a
-  `windows-latest` runner. The EXE is portable: no install, one file. A tag
-  named `reforged-desktop-v*` publishes it as the latest GitHub release of
-  `fauux01/1942reforged`.
+  `windows-latest` runner and `1942Reforged.dmg` on `macos-latest`. The EXE is
+  portable: no install, one file. A version bump publishes both as the latest
+  GitHub release of `fauux01/1942reforged` (see Releasing).
 - The welcome page (`viewer-4x/welcome.html`) has a "Download for Windows"
   button that points to
   `https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.exe`.
@@ -28,35 +28,39 @@ Windows program?
   names fauux01 as the creator. There is no contact email on purpose: the owner
   stays anonymous, and the rights dialog sends rights holders to GitHub issues.
 
-## The Mac build (local testing)
+## The Mac build
 
-```bash
-cd tools/reforged-desktop && npm ci && npm run dist:mac
-```
-
-This writes `dist/1942Reforged.dmg` (Apple Silicon). It is ad-hoc signed
+`1942Reforged.dmg` is universal (Apple Silicon and Intel), built on a macOS
+runner, or locally with `npm ci && npm run dist:mac`. It is ad-hoc signed
 (`mac.identity: "-"`, hardened runtime off) because an Apple Silicon Mac will
-not start an app whose signature is broken. A copy built on this Mac opens
-normally. A downloaded copy would be blocked by Gatekeeper until it is
-notarised, so the Mac build is not published.
+not start an app whose signature is broken. It is not notarised, so macOS
+refuses a downloaded copy on first open. The player then opens System
+Settings, Privacy & Security, and chooses Open Anyway. Published as a beta
+from v1.1.0 (2026-12-08). The owner tested it and it works.
 
-## The download button
+## The download buttons
 
-The welcome page labels it "Download for Windows (beta)". Its tooltip says the
-app is new and not fully tested, and explains the SmartScreen warning.
+The welcome page has "Download for Windows (beta)" and "Download for Mac
+(beta)". Each tooltip says the app is new and not fully tested, and explains
+the first-run warning. Both buttons hide inside the apps.
 
 ## Releasing
 
-```bash
-git tag reforged-desktop-v1.0.0 && git push fauux reforged-desktop-v1.0.0
-```
+Bump `version` in `tools/reforged-desktop/package.json` and upload
+(`scripts/push-github.sh`). On a push to main that touches the app, the
+workflow builds both apps. When no release carries that version yet, it
+publishes `reforged-desktop-v<version>` with `1942Reforged.exe` and
+`1942Reforged.dmg` as the latest release. A push without a bump only builds.
+`workflow_dispatch` runs the same thing by hand.
 
 A new release is needed only when `tools/reforged-desktop` changes. Game
-updates reach the app with each site deploy.
+updates reach the apps with each site deploy.
 
 ## Open
 
-- The EXE is not code signed. Windows SmartScreen warns on first run: the
-  player chooses More info, then Run anyway.
+- Neither app is code signed. Windows SmartScreen warns on first run: the
+  player chooses More info, then Run anyway. macOS refuses the app until the
+  player chooses Open Anyway in Privacy & Security. Notarising needs a paid
+  Apple developer account.
 - There is no icon yet, so it uses Electron's default.
 - No offline play: the app needs the site.

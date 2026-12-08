@@ -10,6 +10,9 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 REMOTE=fauux
+# The push goes as gh's active account; another signed-in account would be refused or push as the wrong user.
+who=$(gh api user --jq .login 2>/dev/null || true)
+[ "$who" = fauux01 ] || { echo "gh is signed in as '${who:-nobody}', not fauux01. Run: gh auth switch -u fauux01" >&2; exit 1; }
 URL=https://github.com/fauux01/1942reforged.git
 MSG=${1:-"Snapshot $(date +%Y-%m-%d)"}
 
