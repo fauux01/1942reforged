@@ -44,7 +44,9 @@ export function createBurnBody(page) {
     });
     const fires = [];
     for (const f of CHAR.fires) {
-      const node = scene.getObjectByName(f.bone);
+      // The baked bodies name the bone `Bip01_Spine2` (glTF has no spaces);
+      // asked for by the game's `Bip01 Spine2` alone, no fire was ever lit.
+      const node = scene.getObjectByName(f.bone) ?? scene.getObjectByName(f.bone.replace(/ /g, '_'));
       const h = node && page.fx?.burn?.(node, null, { life: CHAR.life, flames: f.flames, smoke: f.smoke, offsetY: 0 });
       if (h) fires.push(h);
     }

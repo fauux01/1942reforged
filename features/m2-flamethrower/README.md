@@ -221,3 +221,7 @@ Reported in play: a plane hosed with the M2 burned but lost no hit points, and a
   Measured on Midway: a Willys 1.25 a round (of 50), a Corsair or Zero 2.5, an SBD or Val 3.25, the AA guns 1.25, the Sherman, Chi-ha, Ho-Ha and the ships 0.
 - **Men in seats.** Burning took only men on foot (`hpOf` returned nothing for anyone seated). Now a seated man burns where his seat draws him, the same test a bullet uses (bot-referee.js `bodyAt`): a tank's top gunner, a jeep's passengers, a gun's crew. A man inside a closed hull does not. A gel round on him or its splash beside him (map.html `flameReach`) sets him alight. He burns in his seat with no agony clip and dies there in about 3 s.
 - `tests/test_flame_ignite.py` checks the hull prices by kind.
+
+## Burning men had no flames (2026-12-09)
+
+Reported: men the M2 lit turned black and died, but no fire was ever on them. burn-body.js looked for the bones as `Bip01 Spine2` and `Bip01 Pelvis`, the game's spelling. The baked soldiers name them `Bip01_Spine2` and `Bip01_Pelvis`, because glTF names carry no spaces. Neither fire found its bone, and only the charring ran. The lookup now tries the underscore form as well. Checked on Wake: an ignited bot carries two fire sources. `tests/test_burn_body.py` pins it.
