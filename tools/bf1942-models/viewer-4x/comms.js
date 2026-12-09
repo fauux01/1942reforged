@@ -844,6 +844,9 @@ export function createComms(page) {
    *  F-key strip's idle root are its to draw, and the centre kill message
    *  (`centreKill`); this canvas keeps an open radio menu and the typed line. */
   comms.modern = false;
+  /** Local mod (modern-hud.js `putRetailAway`): in a modern battle the game's
+   *  centre kill line stays off the class screen too; the log stays there. */
+  comms.retailAway = false;
   /** Local mod: the F1..F8 radio menu retired for the command wheel (map.html
    *  sets it with the new UI's wheel on): the keys do nothing, the menu and
    *  its strip are never drawn. The wheel's lines still go out by `send`. */
@@ -939,7 +942,7 @@ export function createComms(page) {
     // Local mod: under the modern HUD the centre kill message is its own
     // (hud-modern.js `.hm-killed`), in the new UI's type, not the game's
     // bitmap font (the owner, 2026-11-30: "this font isn't part of the new UI").
-    if (centre && font && !comms.modern) {
+    if (centre && font && !comms.modern && !comms.retailAway) {
       place(anchorOf(chatLayout.killMessage.rect, [VIRTUAL_W, VIRTUAL_H], chatLayout.killMessage.anchor ?? null));
       const [x, y, w] = chatLayout.killMessage.rect;
       const tw = measure(centre.text);
@@ -975,7 +978,7 @@ export function createComms(page) {
     // it stays off there, as it was when the whole canvas sat underneath.
     // (Never with the F1..F8 menu retired: no strip, no open menu.)
     const radioUp = !comms.radioKeysOff && radioShown && !page.deployActive?.() && (!comms.modern || radio.category !== 0);
-    const sig = `${chat.version}|${comms.modern}|${radio.category}|${stageW}x${stageH}@${dpr}|${centre?.text ?? ''}|${icons.size}|${!!font}`
+    const sig = `${chat.version}|${comms.modern}|${comms.retailAway}|${radio.category}|${stageW}x${stageH}@${dpr}|${centre?.text ?? ''}|${icons.size}|${!!font}`
       + `|${page.radioIconType?.() ?? 0}|${radioPoints().map(f => f.team).join('')}|${radioUp}`
       + `|${say.version}|${say.caretShown()}`;
     if (!dirty && sig === lastSig) return;

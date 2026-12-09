@@ -914,3 +914,9 @@ way or once the briefing is accepted (`data-state` unset or `done`).
 that server-life case the modern briefing's button reads RESUME instead of
 CHOOSE YOUR CLASS (`createModernBriefing({ alive })`). Check:
 `node tools/bf1942-models/tests/progress_join_open_check.mjs`.
+
+## The old death line over SUICIDE and the class screen (2026-12-09)
+
+Reported: on a death, the game's own centre line ("Player is no more") and its message log showed for up to a second before the modern HUD's message replaced them. The cause is the class screen's closing slide: the map eases back to the minimap corner for about 0.8 s, and the screen counts as open (`deployActive`) until it is home. SUICIDE closes the screen and kills the soldier in the same click, so the modern HUD stood down for the whole slide, and the retail layer drew the death over the world. The HUD now counts a screen whose ease is heading shut (`deployZTarget === 0`) as closed (map.html, `modernHud`'s `deployActive`).
+
+The same 10-second centre line also drew in the game's bitmap font over the class screen that opens after the death camera. In a battle under the modern HUD it is now kept off the class screen as well: modern-hud.js `putRetailAway` sets `comms.retailAway`. The retail message log stays on that screen, as before. Checked on Wake with a probe of the retail canvas every frame, through SUICIDE, the death camera and the class screen: no frame drew the retail centre line.

@@ -111,6 +111,8 @@ export function createModernHudFeed(page) {
     // under it stand in for them.
     const ms = page.mapSurfaces?.();
     if (ms) ms.modernChrome = on;
+    const c = page.comms?.();
+    if (c) c.retailAway = on;
   }
   function setUp(on) {
     if (on === up) return;

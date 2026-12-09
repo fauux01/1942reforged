@@ -687,7 +687,10 @@ const modernHud = modernUi(new URLSearchParams(location.search)) ? createModernH
   dead: () => { try { return !!localPlayer.soldierDead; } catch { return false; } },
   onFoot: () => { try { return !!localPlayer.soldier && !localPlayer.occupancy; } catch { return false; } },
   seated: () => { try { return !!localPlayer.occupancy; } catch { return false; } },
-  deployActive: () => { try { return !!deployScreen.deployActive(); } catch { return true; } },
+  // A screen easing shut (its map sliding home, ~0.8 s) is shut for the HUD:
+  // counted open, it held the HUD down and the retail log and centre kill
+  // line showed over SUICIDE's death until the slide ended.
+  deployActive: () => { try { return !!deployScreen.deployActive() && deployScreen.deployZTarget !== 0; } catch { return true; } },
   soldier: () => { try { return localPlayer.soldier ?? null; } catch { return null; } },
   // Where the capture law counts him: his seat when seated (capture.js).
   capturePosition: () => { try { return flagCapture.capturePosition() ?? null; } catch { return null; } },
