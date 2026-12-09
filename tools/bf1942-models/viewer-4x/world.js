@@ -367,6 +367,9 @@ export class World {
   setInput(playerId, input, look = null, seq = null) {
     const player = this.players.get(playerId);
     if (!player) return;
+    // Local mod (burning.js): a man in his burn agony does nothing his
+    // controls say: the idle word, no look.
+    if (player.agony) { input = null; look = null; }
     bufferInput(player, input, look, seq);
   }
 

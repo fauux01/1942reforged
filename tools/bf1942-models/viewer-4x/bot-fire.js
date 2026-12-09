@@ -218,6 +218,9 @@ export function weaponAiOf(entry) {
     soundSphereRadius: entry?.soundSphereRadius ?? null,
     ammo: entry?.ammo ?? -1,
     healing: !!entry?.healing,
+    /** Local mod (kit-swaps.js `aiOver`, the M2): never fired at a target
+     *  past 0.9 of `maxRange`, whatever plan holds the trigger (bot-aim.js). */
+    closeOnly: !!entry?.closeOnly,
     shotsFired: entry?.shotsFired ?? 0,
     hits: entry?.hits ?? 0,
   };

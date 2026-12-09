@@ -315,3 +315,7 @@ The owner: add the classic sound when switching inventory slots, which was still
   - Key 1 again started nothing.
   - Key 3 (the Bren) started the five again.
   - The spawn started none.
+
+## Built by a script (2026-12-09)
+
+A tester working from the public repository got 404s on the item-change foley. The five sounds, with `menuapply`, `menuback` and `menucancel`, had been transcoded by hand once, and no extraction step wrote them. `tools/bf1942-models/extract_menu_sounds.py` now writes all eight from vanilla `sound.rfa` (`sound/44kHz/`) into a tree's `_shared/sounds`. Its output is byte-identical to the hand-made files.

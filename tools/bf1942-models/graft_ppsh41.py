@@ -93,23 +93,66 @@ THOMPSON = {"names": ("Thompson",), "complex": "ThompsonComplex",
             "parts": {"Mp18Mag": "ThompsonMagasin"}, "drop": ("ThompsonFlerp",),
             "offset": (0.0, -0.01, -0.07)}
 #: Third person (the Russian's pose files: the bots, his own body in the
-#: chase view, the Kit Inspector): held as the first person is, on the
-#: Thompson's (the owner, 2026-11-30: "the soviet medic still have weird hand
-#: placements, didn't we make it close to the thompson hand placement ... in
-#: the first person view?"). The MP18's third-person clips held the arm out to
-#: the MP18's side magazine, so the left hand reached the jacket with a bent
-#: wrist. The pose keeps the Russian's body and the MP18's file, but takes the
-#: Thompson's three hold clips (`stand`, `crouch`, `lie`: the same Biped
-#: tracks) and its grip in the right hand from this soldier's Thompson pose,
-#: and the gun sits in that grip at the first person's `offset`.
-POSE_HOLD_DONOR = "BritishSoldier__Thompson"
-MP18_POSE = {**MP18, "offset": (0.0, -0.01, -0.07)}
+#: chase view, the Kit Inspector): held as the M1 Carbine is held, on the
+#: StG 44's clips with their own hands (2026-12-08, after four passes that
+#: rewrote every finger of the Thompson's hold by hand and broke the low-poly
+#: hands). The pose keeps the Russian's body and the MP18's file, takes the
+#: StG 44's three hold clips (`stand`, `crouch`, `lie`) and its grip, and the
+#: gun is moved in that grip so its trigger blade (centre (0, -0.005, 0.126))
+#: lands where the carbine's (0, 0, 0.067) does. The hands are then the
+#: carbine's: the same `holdShift` and right-hand nudge (`graft_m1carbine.py`).
+POSE_HOLD_DONOR = "Sg44"
+MP18_POSE = {**MP18, "offset": (0.0, 0.005, -0.059)}
 #: Where the left palm holds the gun (`ppsh-hold.js`), in the owner's frame:
 #: under the front of the barrel jacket, where the Thompson's own hand sits
 #: about 7 cm too low. The owner's `REF_Left_hand` is on the drum, which hangs
 #: below the frame at the hip: a hand there cannot be seen (tried,
 #: 2026-11-29). Kept in the notes and in the body's `ppsh41Refs`.
 LEFT_HOLD = (0.0, 0.005, -0.15)
+#: The third person's hands: the M1 Carbine's (`graft_m1carbine.py`
+#: `HOLD_SHIFT_3P`, `RIGHT_GRIP_3P`), on the same StG 44 clips.
+#: The left hand, tuned in the hand tuner (2026-12-08): the clip's palm
+#: moved 4.5 cm forward and 3.3 cm down, onto the drum's front under the
+#: jacket, the hand turned 43 degrees about the gun's x, and its fingers.
+HOLD_SHIFT_3P = [0.003, -0.033, -0.045]
+LEFT_TURN_3P = [43.0, 0.0, 0.0]
+LEFT_FINGERS_3P = {
+    "Bip01 L Finger0": [-0.5957, 0.1484, 0.2956, 0.732],
+    "Bip01 L Finger01": [0, 0, -0.2079, 0.9782],
+    "Bip01 L Finger02": [0, 0, 0.2036, 0.979],
+    "Bip01 L Finger1": [-0.0171, -0.0974, 0.6531, 0.7508],
+    "Bip01 L Finger11": [0, 0, 0.2164, 0.9763],
+    "Bip01 L Finger12": [0, 0, 0.3786, 0.9255],
+    "Bip01 L Finger2": [0.0156, 0.0152, 0.7282, 0.685],
+    "Bip01 L Finger21": [0, 0, 0.2588, 0.9659],
+    "Bip01 L Finger22": [0, 0, 0.2923, 0.9563],
+    "Bip01 L Finger3": [-0.0538, -0.0571, 0.6799, 0.7291],
+    "Bip01 L Finger31": [0, 0, 0.3132, 0.9497],
+    "Bip01 L Finger32": [0, 0, 0.2079, 0.9781],
+    "Bip01 L Finger4": [-0.1506, -0.0318, 0.515, 0.8433],
+    "Bip01 L Finger41": [0, 0, 0.3256, 0.9455],
+    "Bip01 L Finger42": [0, 0, 0.4462, 0.8949]
+}
+#: The right hand, tuned in the Kit Inspector's hand tuner (`?handtune=1`,
+#: 2026-12-08) from the carbine's: 1.8 cm lower on the wrist, the elbow
+#: swung down and back, the fingers re-curled round the wood. The index
+#: finger's lift is in its `Finger1` turn, so no separate `index`.
+RIGHT_GRIP_3P = {"gripShift": [0.002, 0.01, -0.003], "gripTurn": [-12, 0, 0], "elbow": [0.19, -0.3, 0.3], "fingers": {
+    "Bip01 R Finger0": [0.4494, 0.1042, 0.3751, 0.804],
+    "Bip01 R Finger01": [0, 0, -0.2923, 0.9563],
+    "Bip01 R Finger02": [0, 0, -0.3007, 0.9537],
+    "Bip01 R Finger1": [-0.0312, -0.0077, 0.1056, 0.9939],
+    "Bip01 R Finger11": [0, 0, 0.2419, 0.9703],
+    "Bip01 R Finger12": [0, 0, 0.4694, 0.883],
+    "Bip01 R Finger2": [-0.0068, 0.1389, 0.7408, 0.6572],
+    "Bip01 R Finger21": [0, 0, 0.6528, 0.7576],
+    "Bip01 R Finger22": [0, 0, 0.5225, 0.8526],
+    "Bip01 R Finger3": [0.0317, 0.1036, 0.7732, 0.6249],
+    "Bip01 R Finger31": [0, 0, 0.6293, 0.7772],
+    "Bip01 R Finger32": [0, 0, 0.4344, 0.9007],
+    "Bip01 R Finger4": [0.1133, 0.096, 0.8037, 0.5763],
+    "Bip01 R Finger41": [0, 0, 0.5113, 0.8594],
+    "Bip01 R Finger42": [0, 0, 0.5878, 0.809]}}
 #: How far the drum drops out of its socket (grip frame, m) once the MP18's
 #: magazine has moved `DRUM_DROP_OVER` m from its seat: down and a little
 #: forward, the way a PPSh drum comes off.
@@ -239,8 +282,12 @@ class Importer:
         if i not in self.maps["material"]:
             mat = copy.deepcopy(self.src["materials"][i])
             pbr = mat.get("pbrMetallicRoughness", {})
-            if "baseColorTexture" in pbr:
-                pbr["baseColorTexture"]["index"] = self.texture(pbr["baseColorTexture"]["index"])
+            for slot in ("baseColorTexture", "metallicRoughnessTexture"):
+                if slot in pbr:
+                    pbr[slot]["index"] = self.texture(pbr[slot]["index"])
+            for slot in ("normalTexture", "occlusionTexture"):
+                if slot in mat:
+                    mat[slot]["index"] = self.texture(mat[slot]["index"])
             # The game's own gun metal takes the level's envmap (`mp18_main_m1`).
             mat["extras"] = {"envmap": True}
             mat.pop("extensions", None)
@@ -514,11 +561,11 @@ def graft_3p(tree: Path, src: dict, src_bin: bytes) -> Path:
     return out
 
 
-def thompson_hold(dst: dict, dst_bin: bytearray, poses: Path) -> int:
-    """The Thompson's hold on `dst` (a pose file of the MP18): its clips'
+def donor_hold(dst: dict, dst_bin: bytearray, poses: Path, soldier: str) -> int:
+    """The StG 44's hold on `dst` (a pose file of the MP18): its clips'
     tracks over the MP18's, track for track by bone and path, and its grip
     node's place in the right hand over the MP18's. Returns the tracks moved."""
-    src, src_bin = read_glb(poses / f"{POSE_HOLD_DONOR}.pose.glb")
+    src, src_bin = read_glb(poses / f"{soldier}__{POSE_HOLD_DONOR}.pose.glb")
     names = lambda doc: [n.get("name") for n in doc["nodes"]]
     src_names, dst_names = names(src), names(dst)
     moved = 0
@@ -544,12 +591,33 @@ def thompson_hold(dst: dict, dst_bin: bytearray, poses: Path) -> int:
             })
             ch["sampler"] = len(anim["samplers"]) - 1
             moved += 1
-    grip_src = src["nodes"][node_named(src, "Thompson grip")]
+    grip_src = src["nodes"][node_named(src, f"{POSE_HOLD_DONOR} grip")]
     grip_dst = dst["nodes"][node_named(dst, "Mp18 grip")]
     for key in ("translation", "rotation"):
         if key in grip_src:
             grip_dst[key] = list(grip_src[key])
+    # The walk and run too: the Kit Inspector plays the gaits the pose file
+    # names (`gaitAssets`), and these still named the MP18's, which carry the
+    # gun pointed down at the hip. The game takes them from `gaits.json`
+    # `weaponGrip`, set to the StG 44's below.
+    ex, ex_src = extras_of(dst), extras_of(src)
+    for key in ("gaitAssets", "gaits", "upperClip", "weaponAttach", "weaponTemplate"):
+        if key in ex_src:
+            ex[key] = copy.deepcopy(ex_src[key])
+    ex["weapon"] = NAME
     return moved
+
+
+def pose_hands(dst: dict) -> None:
+    """The carbine's hand holds on a pose file (`ppsh-hold.js`)."""
+    body = node_named(dst, f"{NAME}Complex")
+    left = dst["nodes"][node_named(dst, f"{NAME} left hand")]
+    left.pop("translation", None)
+    left["extras"].update({"holdShift": list(HOLD_SHIFT_3P), "handTurn": list(LEFT_TURN_3P),
+                           "fingers": copy.deepcopy(LEFT_FINGERS_3P)})
+    dst["nodes"].append({"name": f"{NAME} right hand",
+                         "extras": {"ppshHold": "rightHand", **copy.deepcopy(RIGHT_GRIP_3P)}})
+    dst["nodes"][body].setdefault("children", []).append(len(dst["nodes"]) - 1)
 
 
 def graft_poses(tree: Path, src: dict, src_bin: bytes) -> list[Path]:
@@ -561,10 +629,11 @@ def graft_poses(tree: Path, src: dict, src_bin: bytes) -> list[Path]:
         if not donor.exists():
             continue
         dst, dst_bin = read_glb(donor)
-        moved = thompson_hold(dst, dst_bin, poses)
+        moved = donor_hold(dst, dst_bin, poses, soldier)
         if not moved:
             raise SystemExit(f"{POSE_HOLD_DONOR}: no hold tracks for {soldier}")
         graft_doc(dst, dst_bin, src, src_bin, tree, "../../", MP18_POSE)
+        pose_hands(dst)
         set_fire_arms(dst, None)
         out = poses / f"{soldier}__{NAME}.pose.glb"
         write_glb(out, dst, dst_bin)
@@ -574,9 +643,9 @@ def graft_poses(tree: Path, src: dict, src_bin: bytes) -> list[Path]:
     save(poses / "index.json", index)
     gaits_path = poses / "gaits" / "gaits.json"
     gaits = load(gaits_path)
-    # Walking and running carry it as the Thompson is carried (its hold).
+    # Walking and running carry it as the StG 44 is carried (its hold).
     grips = gaits.setdefault("weaponGrip", {})
-    grips[NAME] = grips.get("Thompson", grips.get("Mp18", "Mp18"))
+    grips[NAME] = grips.get(POSE_HOLD_DONOR, POSE_HOLD_DONOR)
     save(gaits_path, gaits)
     return written
 

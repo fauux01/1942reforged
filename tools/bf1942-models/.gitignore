@@ -6,7 +6,14 @@ viewer/maps
 # Untracked, they made verify.sh's changed-file list too long for one
 # command line once the expansion packs' map folders were cloned in.
 viewer-4x/models
-viewer-4x/maps
+viewer-4x/maps/*
+# Except the M2 flamethrower's sounds: CC0 recordings, not game files
+# (cut_m2_sounds.py, features/m2-flamethrower).
+!viewer-4x/maps/_shared/
+viewer-4x/maps/_shared/*
+!viewer-4x/maps/_shared/sounds/
+viewer-4x/maps/_shared/sounds/*
+!viewer-4x/maps/_shared/sounds/m2/
 viewer-4x/textures
 viewer-4x/glbs
 # The texture store the glbs point at (features/mesh-asset-size).

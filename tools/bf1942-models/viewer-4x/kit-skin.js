@@ -86,3 +86,17 @@ export function skinOnto(root, source) {
   }
   return any ? group : null;
 }
+
+/** A part copied with `clone` keeps any skin inside it on the source's
+ *  bones: bind each to the copy's own bones of the same name. */
+export function ownSkins(node) {
+  const named = new Map();
+  node.traverse(o => { if (o.isBone && !named.has(o.name)) named.set(o.name, o); });
+  node.traverse(o => {
+    if (!o.isSkinnedMesh) return;
+    const own = o.skeleton.bones.map(b => named.get(b?.name));
+    if (own.every(Boolean) && own[0] !== o.skeleton.bones[0]) {
+      o.bind(new THREE.Skeleton(own, o.skeleton.boneInverses), o.bindMatrix);
+    }
+  });
+}

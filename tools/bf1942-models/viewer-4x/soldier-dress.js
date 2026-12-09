@@ -21,8 +21,8 @@
 
 import { bonePattern, kitForLevel, kitsByTemplate, wornGrafts } from './kit-graft.js';
 import { baseKitName } from './kit-variants.js';
-import { beltFrame, extraGrafts } from './kit-extras.js';
-import { makeOpaque, skinOnto } from './kit-skin.js';
+import { beltFrame, extraGrafts, hiddenWorn } from './kit-extras.js';
+import { makeOpaque, ownSkins, skinOnto } from './kit-skin.js';
 import { wearPagePaint } from './level-skin.js';
 
 /** The flag a grafted part carries: its geometry and materials are the
@@ -183,7 +183,7 @@ export function createSoldierDress(ctx) {
     let hung = 0;
     // Local mod (kit-extras.js, kit-gear-data.js): the modular kit gear,
     // parts the game's kits never had, hung the same way after the kit's own.
-    for (const graft of [...wornGrafts(found.row), ...extraGrafts(kitName, found.row)]) {
+    for (const graft of [...wornGrafts(found.row, hiddenWorn(kitName, found.row)), ...extraGrafts(kitName, found.row)]) {
       const source = await loadPart(graft.glb, bases);
       // The level's paint over the part (`level-skin.js`: a winter level's
       // white helmet), on the cached part every wearer copies.
@@ -197,7 +197,12 @@ export function createSoldierDress(ctx) {
       // Local mod (kit-skin.js): a part rigged on the Biped is bound to this
       // figure's own bones, not hung from one.
       const node = graft.skinned ? skinOnto(root, source) : source.clone(true);
+      // A skin inside the part (the M2 tanks' hose) comes out of `clone` on the
+      // source's bones, outside this body: a copy of the body (his corpse)
+      // then had none, and measuring it threw every frame (the frozen death
+      // camera). Bound to the part's own bones of the same name.
       if (!node) continue;
+      if (!graft.skinned) ownSkins(node);
       if (!graft.skinned) {
         node.quaternion.set(...graft.quaternion);
         node.position.set(...graft.position);
@@ -206,8 +211,6 @@ export function createSoldierDress(ctx) {
       }
       node.userData[KIT_PART] = true;
       node.userData.kitSlot = graft.slot;
-      // Local mod (kit-gear-data.js): long slung items stand beside this part.
-      if (graft.slingBeside) node.userData.slingBeside = true;
       node.traverse(obj => { if (obj.isMesh) obj.frustumCulled = false; });
       // Local mod: a part's baked effect emitters (the SW rocket pack's two
       // `Em_RocketPack_mesh` flame cones, `e_JetFire_m1`) are particle

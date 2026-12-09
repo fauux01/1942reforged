@@ -124,15 +124,18 @@ import { createCameraGlide } from './camera-glide.js';
 import { createKitCatalogue } from './kit-catalogue.js';
 import { createPoseMotion } from './pose-motion.js';
 import { createGunTriggers } from './model-guns.js';
+import { createKitFireFx } from './kit-fire-fx.js';
 import { createKitPanels } from './kit-panels.js';
 import { createKitPicker } from './kit-picker.js';
 import { createKitView } from './kit-view.js';
 import { createKitWorn } from './kit-worn.js';
+import { slingPrimary } from './slung-weapon.js';
 import { createPoseComposer } from './pose-compose.js';
 import { installControlsCollapse } from './controls-collapse.js';
 // Local mod (features/ppsh41): the PPSh-41's left hand under its jacket, as
 // the game holds it (the MP18's clip leaves the hand out at a magazine).
 import { holdPpsh } from './ppsh-hold.js';
+import { layHose } from './m2-hose.js';
 // And the carried MG 42's left hand on its folded bipod leg (features/mg42-lmg).
 import { holdMg42 } from './mg42-hold.js';
 
@@ -233,6 +236,12 @@ const gunTriggers = createGunTriggers({
   // No texture toggles here, so a cloned flash material needs no bookkeeping.
   get rememberMap() { return () => {}; },
   get scene() { return scene; }, get startAnimating() { return startAnimating; },
+});
+// The map's look on the FIRE button: muzzle flashes and smoke from the game's
+// effect library, the M2's stream and the gel it leaves (kit-fire-fx.js).
+const kitFireFx = createKitFireFx({
+  scene, camera, renderer, guns: gunTriggers.guns, loader, mapsBase: activeMod.paths.maps,
+  modelsBase: () => MODEL_BASES[0], held: () => state.held,
 });
 function refreshFirePanel() {
   firePanel.textContent = '';
@@ -340,6 +349,12 @@ async function showKit(kit, { soldier, held, stance } = {}) {
   refreshFirePanel();
 
   await kitWorn.applyWorn(kit);
+  // His primary on his back while he holds anything else, hung as the game
+  // hangs it (slung-weapon.js, features/slung-primary).
+  await slingPrimary({ root: current, poses, soldier: state.soldier, held: state.held,
+                       primary: kit.primary ?? kit.items?.[0]?.template ?? null,
+                       current: () => sequence === loadSequence });
+  if (sequence !== loadSequence) return;
   kitView.refit();
   applyWireframe();
 
@@ -374,8 +389,13 @@ const kitPicker = createKitPicker({
 
 // Test hooks (`?shots=1`): the figure, the scene and the renderer, for close
 // renders of a kit part from a chosen camera.
+// The hand tuner (`?handtune=1`, features/ppsh41): sliders on the hold nodes
+// `ppsh-hold.js` reads, and a Copy for the graft's constants.
+if (new URLSearchParams(location.search).get('handtune') === '1') {
+  import('./hand-tuner.js').then(m => m.mountHandTuner({ getRoot: () => current, invalidate: () => invalidate() }));
+}
 if (new URLSearchParams(location.search).get('shots') === '1') {
-  window.__kitPage = { get current() { return current; }, scene, camera, renderer, THREE, showKit, kits,
+  window.__kitPage = { get current() { return current; }, scene, camera, renderer, THREE, showKit, kits, controls, kitStance, gunTriggers,
     get state() { return state; } };
 }
 
@@ -390,6 +410,7 @@ function invalidate() {
     controls.update();
     if (current) holdPpsh(current, { dt: 1 });
     if (current) holdMg42(current, { prone: kitStance.stance === 'prone', dt: 1 });
+    if (current && /^M2Flamethrower$/i.test(state.held ?? '')) layHose(current);
     renderer.render(scene, camera);
   });
 }
@@ -406,8 +427,9 @@ function startAnimating() {
     if (kitStance.mixer) kitStance.mixer.update(delta);
     if (current) holdPpsh(current, { dt: delta });
     if (current) holdMg42(current, { prone: kitStance.stance === 'prone', dt: delta });
+    if (current && /^M2Flamethrower$/i.test(state.held ?? '')) layHose(current);
     // Muzzle flashes, recoil and rounds in the air keep the loop hot.
-    const hasFire = gunTriggers.guns.advance(delta);
+    const hasFire = gunTriggers.guns.advance(delta) | kitFireFx.advance(delta);
     if (landed) kitView.refit({ glide: true });
     cameraGlide.advanceCamera(now);
     const moving = controls.update();

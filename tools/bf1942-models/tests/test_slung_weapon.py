@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 VIEWER = ROOT / "viewer-4x"
 HARNESS = Path(__file__).resolve().parent / "slung_weapon_harness.mjs"
 MODULES = ("slung-weapon.js", "skeleton-hit.js", "soldier-dress.js", "kit-graft.js",
-           "kit-variants.js", "kit-extras.js", "kit-gear-data.js", "kit-skin.js", "level-skin.js",
+           "kit-variants.js", "kit-extras.js", "kit-gear-data.js", "kit-skin.js", "level-skin.js", "m2-hose.js",
            "vendor/three.module.js")
 
 
@@ -86,30 +86,32 @@ class SlungWeaponTests(unittest.TestCase):
         sling = self.out["sling"]
         spots = self.out["spots"]
         lengths = {"bare094": 0.94, "bare122": 1.22, "bare154": 1.54,
-                   "beside110": 1.1, "beside122": 1.22, "over154": 1.54}
+                   "beside110": 1.1, "beside122": 1.22, "tube154": 1.54}
         for name, length in lengths.items():
             spot = spots[name]
             reach = length / 2 * math.cos(spot["tilt"])
             # The foot never below his belt: below it, a leaning torso swung
             # it out behind his legs (the owner: the bazooka "floating").
             self.assertGreaterEqual(spot["at"][0] - reach, sling["waist"] - 1e-6, name)
-            if not spot.get("beside"):
+            # An upright item may rise over his head; nothing else.
+            if not spot.get("beside") and not spot.get("upright"):
                 self.assertLessEqual(spot["at"][0] + reach, sling["crown"] + 1e-6, name)
         # A short gun keeps the plain diagonal; longer ones lean further.
         self.assertAlmostEqual(sling["bare"]["lean"], spots["bare094"]["tilt"])
         self.assertAlmostEqual(sling["bare"]["lean"], self.out["leanShort"])
         self.assertGreater(spots["bare122"]["tilt"], spots["bare094"]["tilt"])
-        self.assertGreater(spots["bare154"]["tilt"], spots["bare122"]["tilt"])
+        # A tube stands upright up his back, as it does beside a pack: laid
+        # diagonally it leaned 50 degrees, its ends half a metre past his sides.
+        self.assertTrue(spots["bare154"].get("upright"))
+        self.assertAlmostEqual(sling["beside"]["lean"], spots["bare154"]["tilt"])
 
-    def test_with_a_pack_rifles_stand_beside_it_and_tubes_lie_on_it(self) -> None:
+    def test_with_a_pack_everything_stands_beside_it(self) -> None:
+        # The tubes too: laid over the pack one touched it in the middle
+        # alone, its ends 0.15 to 0.3 m off his shoulder and hip.
         spots = self.out["spots"]
-        for name in ("beside110", "beside122"):
+        for name in ("beside110", "beside122", "tube154"):
             self.assertTrue(spots[name].get("beside"), name)
             self.assertAlmostEqual(-0.25, spots[name]["at"][2], places=6)
-        over = spots["over154"]
-        self.assertTrue(over.get("over"))
-        self.assertLessEqual(over["at"][1], -0.32, "on the back of the pack")
-        self.assertGreater(over["tilt"], 0.9)
 
     def test_with_a_pack_upright_beside_it_and_back_without(self) -> None:
         x, _, z = self.out["packed"]["centre"]

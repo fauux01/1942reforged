@@ -3,8 +3,8 @@
 // on. Lifted out of kits.html (features/vehicle-instance-refactor, Part 2d).
 
 import { bonePattern, wornGrafts } from './kit-graft.js';
-import { beltFrame, extraGrafts, updateGear } from './kit-extras.js';
-import { makeOpaque, skinOnto } from './kit-skin.js';
+import { beltFrame, extraGrafts, hiddenWorn, updateGear } from './kit-extras.js';
+import { makeOpaque, ownSkins, skinOnto } from './kit-skin.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -68,7 +68,9 @@ export function createKitWorn(page) {
     // Local mod (kit-extras.js, kit-gear-data.js): the modular gear after
     // the kit's own parts, as the game hangs it, unless its row is off.
     const extras = hidden.has('gear') ? [] : extraGrafts(kit.template, kit);
-    for (const graft of [...wornGrafts(kit, hidden), ...extras]) {
+    // A variant's own pack goes over the slot it empties (the M2's tanks).
+    const off = new Set([...hidden, ...(hiddenWorn(kit.template, kit) ?? [])]);
+    for (const graft of [...wornGrafts(kit, off), ...extras]) {
       const onBone = boneNamed(page.current, graft.bone);
       if (!onBone) continue;                     // no such bone: silently bare, and the row says so
       // kit-extras.js `beltFrame`: the belt's items on the belt, where a
@@ -79,6 +81,7 @@ export function createKitWorn(page) {
       // A part rigged on the Biped (kit-skin.js), bound to the figure's bones.
       const node = graft.skinned ? skinOnto(page.current, source) : source.clone(true);
       if (!node) continue;
+      if (!graft.skinned) ownSkins(node);
       if (!graft.skinned) {
         node.quaternion.set(...graft.quaternion);
         node.position.set(...graft.position);
@@ -86,6 +89,9 @@ export function createKitWorn(page) {
         if (graft.scale && graft.scale !== 1) node.scale.setScalar(graft.scale);
       }
       if (graft.id) node.userData.kitSlot = graft.id;
+      // The game's mark (soldier-dress.js), by which the slung primary finds
+      // his pack (slung-weapon.js `packParts`).
+      node.userData.kitPart = true;
       // A weapon model worn as gear (the holstered P38) keeps its baked
       // flash and shell emitters out of sight.
       node.traverse(obj => { if (obj.userData?.effect) obj.visible = false; });

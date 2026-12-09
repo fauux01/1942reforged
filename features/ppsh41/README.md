@@ -8,6 +8,161 @@ BF1942 gives the Soviets the MP18.
 The owner, 2026-11-29: a PPSh-41 model (`PPSh41_refined_v6.glb`) to replace
 the MP18 the Soviet kits carry; then, on the first build: perhaps use the Thompson's or StG 44's arms, since the drum loads from below while the MP18 loads from the side; whichever is simplest.
 
+## The new model (2026-12-08, not yet published)
+
+The owner gave a second, far more detailed PPSh-41 (`~/Claude/ppsh-41.glb`,
+about 200 parts) to replace the first one, reduced for the game with more
+detail kept around the iron sights, as was done for the M3
+(`features/m3-grease-gun`).
+
+- **Source and licence:** "PPSh-41" by Michael Egorov on Sketchfab,
+  **CC-BY-4.0**. The credit must go with it wherever it is published (the
+  site's credits, the repository).
+- **Build script:** `~/Claude/source/build_ppsh41_ads.py` with
+  `ppsh41_shells.py` beside it (Blender 5.2, headless; outside the repo with
+  the M3's). It writes
+  `~/Claude/source/ppsh-41-ads.glb`, which is copied to
+  `weapon-models/ppsh41.glb`; `graft_ppsh41.py` and `optimise_mesh.py` then
+  run as before.
+- **What it does:** drops the internal parts nobody sees (rounds and cases,
+  recoil spring and guide, hammer, disconnector, extractor, pins, plunger
+  parts, buffer, the trigger group's insides); joins the rest into the old
+  file's four nodes (`Mp18Complex`, `Mp18Mag` = the drum and its plates,
+  `Mp18Plupp` = the cocking handle on the right, `Mp18Trigger`); reduces each
+  part to its own budget (limited dissolve first, then a symmetric collapse);
+  puts the meshes into the first model's objects at their pivots, so every
+  name, the flash and shell bundles and the `REF_*` empties carry over, moved
+  to the new gun's measured places.
+- **Size and frame:** real size, 0.841 m (the first model was 0.78 m).
+  Barrel down -z, up +y, as before. The trigger is put at the first model's
+  trigger pivot (z 0.126), so the Thompson rig's right hand and the
+  third-person grip land on it without a change to `THOMPSON.offset`.
+- **Sights:** the front post tip (0, 0.0827, -0.300), the rear notch measured
+  at its floor, not the leaf's top (0, 0.0812, 0.069), the muzzle at
+  z -0.335. The sight parts (front sight and its hood, rear sight leaf and
+  base, the latching hood they sit on) keep 1,372 triangles.
+- **Triangles:** 4,151 in all (body 3,555, drum 436, handle 100, trigger 60),
+  against about 1,456 in the first model.
+- **The jacket's vents and the drum are in the texture** (second pass, same
+  day: the reduced slots and the drum's ribs had shredded into facets, the
+  most visible parts of the gun). `~/Claude/source/ppsh41_shells.py` does it:
+  - the jacket is cut in three at the source's y -0.369 and -0.137. The
+    compensator in front and the receiver's nose behind stay geometry
+    (100 and 260 triangles); between them the vented tube is a 32-sided tube
+    of the jacket's own rounded-square section, measured by ray casts
+    (17 mm at the sides, 19-21 mm top and bottom): 64 triangles. The slots
+    are holes in its base colour's alpha, cast texel by texel against the
+    jacket alone with a 3 mm reach, with a dark rim round each;
+  - the drum's shell (both halves, the winding key's parts, the locker and
+    the screw) is a 32-sided lathe of its measured profile, the cover's step
+    and the seam groove kept: 320 triangles. Its axis is tilted 5 degrees in
+    the model, and the lathe follows it. The ribs, the key's hub and the
+    screws are in the colour and normal maps; the key bar (`Mag-Plate-03`)
+    and the feed plates stay geometry. The axle hole at the front cap's
+    centre bakes to wild normals, so they are flattened there;
+  - the barrel inside the jacket, now seen through the slots, has 118
+    triangles (was 40).
+- **Materials:** two, both two-sided (the open receiver and the slots would
+  show the sky through a single skin). The gun's own atlas (1024 px base
+  colour, normal and occlusion-roughness-metal), and `PPSh41 jacket and drum`
+  with its own baked 1024 px set (`~/Claude/source/ppsh41-bake/`),
+  `alphaMode` MASK at 0.5, which the build writes into the glb (never BLEND:
+  the parts would sort wrongly). `graft_ppsh41.py`'s `Importer` now
+  carries the normal and ORM slots too (it used to remap only the base
+  colour); the M3's graft uses the same importer.
+- **The left hand:** `LEFT_HOLD` stays (0, 0.005, -0.15); the new jacket's
+  underside there is at y 0.023, so the palm sits just under it.
+- **Checked:** the three game files render in Blender with every part and
+  all maps, the jacket and drum from the angles they are seen at in first
+  person; the stored jacket-and-drum texture keeps its alpha (55,316
+  transparent texels); `test_m3_hold`, `test_kit_poses`, `test_viewmodel`,
+  `test_viewmodel_rigs_on_disk`, `test_slung_weapon` pass (93). Since
+  looked at in the page: see the hands and sights below.
+- **Sights (ADS):** the owner's tune, set with the tuner,
+  `viewer-4x/ads.js` `PPSh41: { notch: -0.00525, up: 0.0085, eye: 0.43,
+  flash: [0.015, -0.015, -0.025] }`.
+- **Third person, the hands and gaits** (reported: both hands off, walk and
+  run wrong, probably the MP18's):
+  - **Now held as the M1 Carbine is** (the restart, same day). The Russian's
+    pose takes the StG 44's three hold clips, its grip node and its gait
+    extras (`donor_hold`, `POSE_HOLD_DONOR = "Sg44"`), and `gaits.json`
+    `weaponGrip.PPSh41` is the StG 44's, as for the carbine. The hands keep
+    the clip's own fingers. Only small offsets are added:
+    - the gun is moved in the grip (`MP18_POSE.offset` (0, 0.005, -0.059))
+      so its trigger blade (centre z 0.126) lands where the carbine's
+      (z 0.067) does. The right hand is then the carbine's, with the same
+      `RIGHT_GRIP_3P` (turn -12 degrees, raise 2.8 cm, index lifted 0.2
+      rad), and its index's last joint is on the PPSh trigger blade in every
+      stance;
+    - the left hand is the carbine's `holdShift`, moved further forward:
+      the clip's palm falls inside the drum (z -0.12 to 0.03), so
+      `HOLD_SHIFT_3P` is (0, 0.010, -0.105). That puts the palm under the
+      jacket ahead of the drum, the fingers up its right side and the thumb
+      along its left;
+    - wrist bends are the carbine's on the same clips: 28 to 41 degrees on
+      the right, 29 to 44 on the left;
+  - **The four passes before it were dropped.** They took the Thompson's
+    clips and rewrote each hand by hand: a new hand orientation, every
+    finger joint set again, and elbow swings. The low-poly Biped fingers
+    broke under turns that large: straight stub fingers and a crushed
+    thumb. The right hand sat on top of the wood with the index finger at
+    the bottom of the guard. Those passes were judged by joint numbers and
+    small crops, not by the full-size view against the reference photo.
+    Their constants are gone. `swingElbow` stays in `ppsh-hold.js` but does
+    nothing without an `elbow` extra, and no file carries one now;
+  - the walk and run: `donor_hold` copies `gaitAssets`, `gaits`,
+    `upperClip`, `weaponAttach` and `weaponTemplate` from the donor pose,
+    so the Kit Inspector plays the StG 44's gaits too;
+  - `tests/test_ppsh_pose_hold.py` checks the built pose against the gun's
+    parts in standing, crouching and lying:
+    - the left palm under the jacket and ahead of the drum, the fingertips
+      up its right side, the thumb on its left;
+    - the right palm on the stock's wrist;
+    - the right index on the trigger blade;
+    - both wrists no more bent than the carbine's;
+  - **the hand tuner** (`kits.html?handtune=1`, `hand-tuner.js`) has
+    sliders for each hand: the palm, the turn, the elbow and each finger's
+    curl. **Copy** gives JSON, and Reset returns to the file's pose. Its
+    left sliders did nothing but the elbow on a carbine-style hand
+    (`holdShift`). Fixed:
+    - the palm sliders now move `holdShift`;
+    - the turn sliders set `handTurn`, new in `ppsh-hold.js`: degrees
+      about the gun's axes, the clip's hand turned about its palm, as the
+      right hand's `gripTurn`;
+    - `fingers` now apply on a `holdShift` hand too;
+    - the elbow slider starts from where the elbow is, not from the gun's
+      origin, and back at 0 it returns to the file's;
+    - the base is read after the pass is undone, so the right index's
+      `index` lift is no longer counted twice, and Copy includes `index`;
+    - the left hand's own turn is put back with the arm when the pass is
+      undone, so a skipped frame cannot pile turn on turn;
+  - **the right hand, tuned in the hand tuner**, is now in
+    `RIGHT_GRIP_3P`:
+    - 1.8 cm lower on the wrist (`gripShift` (0.002, 0.01, -0.003),
+      `gripTurn` -12 degrees);
+    - the elbow toward (0.19, -0.3, 0.3);
+    - all fifteen finger turns;
+    - the index finger's lift is in its own `Finger1` turn;
+  - **the left hand, tuned in the hand tuner** (the owner's pick):
+    - `HOLD_SHIFT_3P` (0.003, -0.033, -0.045): the palm on the drum's front
+      under the receiver, at z about -0.10, not out on the jacket;
+    - `LEFT_TURN_3P`: the hand turned 43 degrees about the gun's x;
+    - `LEFT_FINGERS_3P`: its fingers, up the right side, with the thumb on
+      the left;
+    - the test now checks that hold in every stance;
+  - first person is unchanged (`LEFT_HOLD`, no right-hand node);
+  - for tuning, `ppsh-hold.js` exports `forgetHold(root)`, and the Kit
+    Inspector's `?shots=1` hook (`window.__kitPage`) exposes `controls` and
+    `kitStance`;
+  - checked in the Kit Inspector, full size:
+    - from the right, the left and the front;
+    - standing still, kneeling and walking.
+- **Reload (first person, Kursk, muted):** the left hand takes the drum
+  down and out, seats the new one and goes back under the jacket; the drum
+  refills to 71.
+- **Undone from the list below:** the near-black jacket, the 512 px texture
+  and the small drum were the first model's; the new one has none of them.
+
 ## What it is
 
 - **The model:** `tools/bf1942-models/weapon-models/ppsh41.glb`, the owner's
@@ -228,3 +383,5 @@ the barrel jacket. First person and the weapon file unchanged (byte for byte).
 **Published 2026-11-30** (Worker version 89f148ad): the third-person Thompson hold, read back byte for byte.
 
 **Published 2026-11-30** (Worker version 702d090f, with the ammo belt, the medic pack fix, the repainted gear textures, the sights misalignment and the aircraft smoke and contrails): 33 changed files read back from 1942reforged.com byte for byte (the bread bag after the edge cache let go of the old copy).
+
+**Published 2026-12-08** (Worker version e7632ee8): the rebuilt PPSh-41 model, the third-person hold on the StG 44's clips with both hands as tuned in the hand tuner, and the Credits rows for the PPSh-41 (Michael Egorov, CC BY 4.0) and the M3 Grease Gun (FPReloads, CC BY 4.0). The three PPSh glbs, the M3's glb, `ppsh-hold.js` and `ui/credits-modern.js` were read back from 1942reforged.com and match byte for byte. The deploy also carried other sessions' work in `viewer-4x` from the same day. The Kit Inspector and the hand tuner are dev pages and are not shipped.

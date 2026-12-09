@@ -778,7 +778,7 @@ export function createBotVisuals(page) {
     // A replayed man has no plans: `replay-bodies.js hold` names the item his
     // recording says he holds (and holds the swap while the timeline is
     // dragged, `swapDeferred`); a bot with neither is never swapped.
-    if (bot.heldWeapon === undefined || bot.swapDeferred) return;
+    if (bot.heldWeapon === undefined || bot.swapDeferred || vis.agony) return;
     const want = drawnWeaponOf(bot);
     if (!vis.rig || vis.swapping || !want || !vis.asked) return;
     // A kit taken off the ground (`replay-bodies.js bindKit`) changes what he
@@ -946,7 +946,9 @@ export function createBotVisuals(page) {
     if (firing && vis.weapon && firing.toLowerCase() !== vis.weapon.toLowerCase()) return;
     vis.shots++;
     // A pack's rounds let its torso clip run through (`soldier-actions.js`).
-    vis.rig.anim.fire({ hold: /medpack|repairpack/i.test(vis.weapon ?? firing ?? '') });
+    // Local mod (features/m2-flamethrower): the M2 stays at the hip, no
+    // torso fire (`foot-body.js` `stabFootBody`).
+    if (!/m2flamethrower/i.test(vis.weapon ?? firing ?? '')) vis.rig.anim.fire({ hold: /medpack|repairpack/i.test(vis.weapon ?? firing ?? '') });
   };
 
   /**
@@ -1297,6 +1299,60 @@ export function createBotVisuals(page) {
   };
 
   /**
+   * Local mod (burning.js, features/m2-flamethrower): a burning man gives up
+   * the fight; his body plays the burn agony (`BURN_CLIPS`, the owner's
+   * Mixamo clip) until he dies in it, his gun gone from his hands. The
+   * seconds the clip runs, or 0 when this body cannot play it (no bundle,
+   * the still rig, no body yet): he burns to death on his feet instead.
+   */
+  /** Local mod (burning.js): the gun a burning man lets go of, falling from
+   *  his hands to the ground and lying there `DROPPED_GUN.seconds`. A copy
+   *  of the held one (its geometry and materials shared), in the world. */
+  const DROPPED_GUN = { seconds: 30, gravity: 9.81, max: 16 };
+  const droppedGuns = [];
+  function dropGun(node) {
+    if (!node || !botBodies.botRoot) return;
+    node.updateWorldMatrix(true, false);
+    let gun;
+    try { gun = node.clone(); } catch { return; }   // the gun just vanishes, as before
+    gun.visible = true;
+    node.matrixWorld.decompose(gun.position, gun.quaternion, gun.scale);
+    botBodies.botRoot.add(gun);
+    const g = groundBelow(gun.position.x, gun.position.y, gun.position.z);
+    droppedGuns.push({ gun, vy: 0.6, ground: g ?? gun.position.y - 1.2, age: 0, landed: false,
+      spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+      rate: 4 + Math.random() * 4 });
+    while (droppedGuns.length > DROPPED_GUN.max) botBodies.botRoot.remove(droppedGuns.shift().gun);
+  }
+  function stepDroppedGuns(dt) {
+    for (let i = droppedGuns.length - 1; i >= 0; i--) {
+      const d = droppedGuns[i];
+      d.age += dt;
+      if (d.age > DROPPED_GUN.seconds) { botBodies.botRoot?.remove(d.gun); droppedGuns.splice(i, 1); continue; }
+      if (d.landed) continue;
+      d.vy -= DROPPED_GUN.gravity * dt;
+      d.gun.position.y += d.vy * dt;
+      d.gun.rotateOnWorldAxis(d.spin, d.rate * dt);
+      if (d.gun.position.y <= d.ground + 0.06) { d.gun.position.y = d.ground + 0.06; d.landed = true; }
+    }
+  }
+
+  /** His drawn body's scene, alive (burn-body.js chars it). */
+  botBodies.bodyScene = playerId => botVisuals.get(playerId)?.rig?.scene ?? null;
+  botBodies.agony = (playerId, clips) => {
+    const vis = botVisuals.get(playerId);
+    const anim = vis?.rig?.anim;
+    if (!anim || vis.agony || !anim.rig.has(clips.lower) || !anim.rig.has(clips.upper)) return 0;
+    vis.flinch?.undo();
+    anim.die(clips.lower, clips.upper);
+    vis.agony = true;
+    dropGun(vis.rig.weaponNode);
+    if (vis.rig.weaponNode) vis.rig.weaponNode.visible = false;
+    showSling(vis.rig.scene, false);
+    return Math.max(anim.rig.duration(clips.lower), anim.rig.duration(clips.upper));
+  };
+
+  /**
    * Local mod (bot-referee.js `BOT_HANDS`): whether `playerId`'s drawn body
    * holds `name` -- its swap to it done, or tried and fallen back (a grenade
    * the tree has no pose for). True with nothing drawn yet to wait on.
@@ -1604,6 +1660,9 @@ export function createBotVisuals(page) {
   function batchCorpse(c) {
     const rb = page.restBatch;
     if (!rb || !c.rig?.scene || !c.vis) return false;
+    // Local mod (burn-body.js): a charred body keeps its own black materials
+    // and its fire; the batch would draw him on the kit's own.
+    if (c.rig.scene.userData.charred) { c.batchTried = c.age; return false; }
     // His parts back from his merge, and every matrix brought up to date.
     botMerge.sync(c.vis, null);
     c.rig.scene.__bonesOnly = false;
@@ -1877,6 +1936,7 @@ export function createBotVisuals(page) {
       const perf = page.perfAdd;
       const at = perf ? performance.now() : 0;
       stepCorpses(dt);
+      if (droppedGuns.length) stepDroppedGuns(dt);
       if (perf) perf('v:corpses', performance.now() - at);
       if (page.bots.length) updateBots(dt);
     } finally { botMerge.end(); }
@@ -2068,8 +2128,8 @@ export function createBotVisuals(page) {
       // `c_AsmHideWeapon`: every lower swim state declares it, every lower
       // explosion state, and the parachute's fall and opening; the pose glb
       // welds the rifle to the hand whatever the clip does.
-      if (vis.rig.weaponNode) vis.rig.weaponNode.visible = !swimWant && !held?.stowed;
-      showSling(vis.rig.scene, !swimWant && !held?.stowed);   // features/slung-primary
+      if (vis.rig.weaponNode) vis.rig.weaponNode.visible = !swimWant && !held?.stowed && !vis.agony;
+      showSling(vis.rig.scene, !swimWant && !held?.stowed && !vis.agony);   // features/slung-primary
       if (vis.rig.anim) {
         // The stance changes the ticks caught, in order: each starts the
         // engine's transition on both halves.
@@ -2147,7 +2207,7 @@ export function createBotVisuals(page) {
           vis.aimBend = Object.assign(makeAimBend(), { rig: vis.rig, bone });
         }
         bendTorso(vis.aimBend.bone, vis.aimBend, vis.group, bot.aim,
-          Boolean(bot.aim) && stanceBends(stance) && !swimWant && !heldWant, dt);
+          Boolean(bot.aim) && stanceBends(stance) && !swimWant && !heldWant && !vis.agony, dt);
       } else if (BOT_AIM_BEND.on && !bot.vehicle && Number.isFinite(bot.pitch)) {
         // Local mod (the owner, 2026-11-14: "does the bots have this
         // ability?"): play's own bots bend to their look pitch the same way,
@@ -2157,7 +2217,7 @@ export function createBotVisuals(page) {
           vis.aimBend = Object.assign(makeAimBend(), { rig: vis.rig, bone, live: { pitch: 0, twist: 0 } });
         }
         bendTorso(vis.aimBend.bone, vis.aimBend, vis.group, aimOfPitch(bot.pitch, vis.aimBend.live),
-          stanceBends(stance) && !swimWant && !heldWant, dt);
+          stanceBends(stance) && !swimWant && !heldWant && !vis.agony, dt);
       }
       // Local mod: a wound's flinch over the pose (hit-flinch.js).
       if (vis.flinch?.active && vis.flinchScene === vis.rig.scene) vis.flinch.apply(dt);

@@ -507,6 +507,14 @@ import { shareTextures } from './shared-textures.js';
 import { createLoadOverlay } from './progress.js';
 import { createBriefingScreen } from './briefing-screen.js';
 import { createLensGrime } from './lens-grime.js';
+import { createFlameLens } from './flame-lens.js';
+import { createFlameStream } from './flame-stream.js';
+import { createFlameNozzle } from './flame-nozzle.js';
+import { createM2Sound } from './m2-flame-sound.js';
+import { createBurning, BURN, BURN_CLIPS } from './burning.js';
+import { createBurnBody } from './burn-body.js';
+import { createBurnView } from './burn-view.js';
+import { nozzleOf } from './m2-hose.js';
 import { createModernBriefing } from './ui/briefing-modern.js';
 import { modernUi } from './ui/stage.js';
 import { createModernDeploy } from './ui/deploy-modern.js';
@@ -826,7 +834,7 @@ import { createVehicleHits } from './vehicle-hits.js';
 import { createMotionSmoke } from './vehicle-motion-smoke.js';
 import { createBoatWakes, BOAT_WAKES } from './boat-wakes.js';
 import { createShockWaves, SHOCK_WAVES } from './shock-waves.js';
-import { BLAST_FX, TIERS as BLAST_TIERS, PLANE_WRECK_BURN, classifyBlast, createBlastFx, vehicleTier } from './blast-fx.js';
+import { FLAME_JET, BLAST_FX, TIERS as BLAST_TIERS, PLANE_WRECK_BURN, classifyBlast, createBlastFx, vehicleTier } from './blast-fx.js';
 import { createLevel } from './level-load.js';
 import { createLocalPlayer } from './local-player.js';
 import { createSeatCamera } from './seat-camera.js';
@@ -2067,9 +2075,12 @@ guns.viewOf = group => {
 const lensGrime = createLensGrime(document.getElementById('stage'));
 if (params.has('shots')) window.__lensGrime = lensGrime;
 guns.onImpact = record => {
+  // Local mod (features/m2-flamethrower): the M2's gel. Its splash burns
+  // (damage is billed elsewhere) but is drawn as a fire below, never a blast.
+  const gel = record.firerGroup?.stats?.projectile?.flameGel;
   // Local mod: a blast lights its surroundings (combat-light.js).
   // ...and throws its shrapnel (impact-sparks.js).
-  if (record.splashRadius > 0) {
+  if (record.splashRadius > 0 && !gel) {
     const at = record.splashPoint ?? record.point;
     // Local mod (blast-fx.js, features/blast-effects): the blast drawn by
     // what fired it, graded grenade to heavy bomb, with its own light; the
@@ -2120,6 +2131,33 @@ guns.onImpact = record => {
       destructibles.round(p, record.dir, kind, record.normal);
       fenceBreak?.round(p, record.dir, kind);
       sandbags?.round(p, record.dir, kind, record.owner);
+    }
+  }
+  // Local mod (features/m2-flamethrower): the M2's burning gel burns on where
+  // it lands (blast-fx.js `groundFire`), one fire to a spot; on a man, at his
+  // feet. A replayed round draws one too (it bills nothing: `fireContacts`).
+  if (gel && record.point && blastFx?.groundFire) {
+    let [x, y, z] = record.point;
+    // On a man, at his feet; a round out of time in the air, or one on a
+    // wall halfway up, falls: the gel burns where it comes down, on the
+    // first thing below (a carrier's deck), else the terrain.
+    const below = guns.collider?.cast?.(x, y - 0.1, z, 0, -1, 0, 80);
+    const ground = below ? below.y : level?.groundHeight?.(x, z);
+    if (Number.isFinite(ground) && (record.kind === 'soldier' || y - ground > 0.5)) y = ground;
+    const by = vehicles.firerOf(record.firerGroup) ?? record.firerGroup?.firer ?? null;
+    if (!blastFx.burningAt(x, y, z)) blastFx.groundFire([x, y + 0.05, z], gel.size, gel.seconds, { gel: true, attacker: by });
+    blastFx.flameSplash?.(x, y + 0.05, z);
+    // Local mod (burning.js): the man it struck is alight, and any man the
+    // splash reaches; not a replayed round's.
+    if (!record.firerGroup?.replay && level.world) {
+      if (record.kind === 'soldier' && record.target != null) ignite(record.target, by);
+      const r2 = BURN.splash * BURN.splash;
+      for (const id of level.world.players.keys()) {
+        const at = flameReach(id);
+        if (!at) continue;
+        const dx = at.x - x, dz = at.z - z, dy = at.y - y;
+        if (dx * dx + dz * dz < r2 && dy > -2 && dy < 1.5) ignite(id, by);
+      }
     }
   }
   if (record.firerGroup?.replay) return;
@@ -4039,6 +4077,73 @@ const blastFx = createBlastFx({
   timeScale: () => effects.timeScale ?? 1,
   light: (kind, at, scale) => combatLight.flash(kind, at, scale),
 });
+// Local mod (features/m2-flamethrower): the M2's stream through its gel
+// rounds (flame-stream.js, blast-fx.js `flameJet`), and its light on his own
+// lens (flame-lens.js).
+const flameLens = createFlameLens(document.getElementById('stage'));
+const flameStream = createFlameStream({
+  fx: blastFx, muzzleOf: group => groupMuzzle(group), lens: flameLens,
+  own: group => group === soldierKit.handWeapon?.group,
+});
+if (FLAME_JET.on) guns.onFlameRound = flameStream.round;
+// Its lighting and going out at the nozzle, and its sound (flame-ignite.js:
+// a pull lights for `FLAME_IGNITE.delay` s before the first round).
+const flameNozzle = createFlameNozzle({ fx: blastFx, muzzleOf: group => groupMuzzle(group) });
+guns.onIgnite = flameNozzle.event;
+const m2Sound = createM2Sound({
+  listener: () => { try { return pageAudio.AUDIO_OFF ? null : pageAudio.audioListener; } catch { return null; } },
+  buffer: rel => pageAudio.soundBuffer(level.currentDir, rel),
+  master: () => { try { return pageAudio.masterVolume(); } catch { return 0; } },
+});
+// Local mod (burning.js, burn-body.js, features/m2-flamethrower): a man the
+// gel touches burns to death, black, and his body burns on. Only in the
+// page's own game, as the fires' contacts (`fireContacts`).
+const burnBody = createBurnBody({ fx: blastFx });
+const burnView = createBurnView(document.getElementById('stage'));
+const burning = createBurning({
+  hpOf(id) {
+    const p = level.world?.players.get(id);
+    // In a seat only where the seat draws him (a tank's top gunner, a jeep's
+    // passengers): the same answer a bullet gets (bot-referee.js `bodyAt`).
+    if (!p || !p.armor || p.armor.destroyed || (p.occupancy && !flameReach(id))) return null;
+    return p.armor.hitPoints;
+  },
+  bill(id, hp, attacker) {
+    if (referee.bots.some(b => b.playerId === id)) {
+      referee.applyDamage(id, hp, attacker, null, { via: 'fire', environment: true, weapon: 'M2Flamethrower' });
+    } else if (id === LOCAL_PLAYER) {
+      level.world?.players.get(id)?.armor?.damage(hp);
+    }
+  },
+  // In a seat he burns where he sits, with no agony clip.
+  agony: id => (level.world?.players.get(id)?.occupancy ? 0
+    : id === LOCAL_PLAYER ? (burnView ? BURN.humanAgony : 0) : botBodies.agony?.(id, BURN_CLIPS) ?? 0),
+  lock(id, on) {
+    const p = level.world?.players.get(id);
+    if (p) p.agony = on;
+    if (id !== LOCAL_PLAYER) return;
+    // His own: the gun put away and the burning view, until he dies or is put out.
+    if (on) { soldierKit.holster?.(); burnView.start(BURN.humanAgony); return; }
+    burnView.stop();
+    if (p?.armor && !p.armor.destroyed && !p.occupancy) soldierKit.drawWeapon?.();
+  },
+  doused: id => !!level.world?.players.get(id)?.soldier?.swim?.swimming,
+});
+/** Where the gel can reach player `id` (his feet), or null: his soldier on
+ *  foot, his drawn body in an open seat, nothing in a closed one. */
+function flameReach(id) {
+  const p = level.world?.players.get(id);
+  if (!p) return null;
+  if (!p.occupancy) return p.soldier?.body?.position ?? p.soldier?.position ?? null;
+  try { return referee.bodyAt(id); } catch { return null; }
+}
+/** Set `id` alight (credited to `attacker`), and his drawn body with him. */
+function ignite(id, attacker) {
+  if (room.roomJoined || !burning.ignite(id, attacker)) return;
+  // A bot's: the human's own body is his again after he respawns.
+  if (id !== LOCAL_PLAYER) burnBody.char(botBodies.bodyScene?.(id));
+}
+if (params.has('shots')) window.__burning = { burning, burnBody, ignite, BURN, flameReach, flameHull: owner => vehicleHits.flameHullDamage(owner), hulls: () => wrecks.damageVisuals };
 if (params.has('shots')) {
   window.__blastFx = () => blastFx.stats();
   window.__blastConfig = { BLAST_FX, TIERS: BLAST_TIERS };
@@ -4130,6 +4235,12 @@ function groupMuzzle(group) {
     // sparks and the light come off the gun he is drawn with. Projected off
     // the camera they hung in front of the chase camera instead.
     if (!soldierView.footView3p?.firstPerson) {
+      // Local mod (features/m2-flamethrower): the M2 he is drawn with pours
+      // from its own nozzle. `bodyMuzzle` needs the weapon's glb, which only
+      // a bot carrying one loads: alone on the map there was none, and the
+      // stream started at his eye, metres out.
+      const nozzle = nozzleOf(footBodies.footBody?.scene);
+      if (nozzle) return nozzle;
       m = botRounds.bodyMuzzle(soldierKit.handWeapon.name, footBodies.footBody?.weaponNode, LOCAL_PLAYER);
       if (!m) return null;
     } else {
@@ -4164,7 +4275,7 @@ chainOnShot(guns, group => {
   // Local mod: a hull's or an emplacement's gun, heard from far off (combat-audio.js).
   if (group !== soldierKit.handWeapon?.group) {
     const far = groupMuzzle(group);
-    if (far) pageAudio.distantFire()?.gun(flashKindOf(group.stats) === 'cannon', far[0][0], far[0][1], far[0][2], group);
+    if (far && flashKindOf(group.stats) !== 'flame') pageAudio.distantFire()?.gun(flashKindOf(group.stats) === 'cannon', far[0][0], far[0][1], far[0][2], group);
   }
   // Local mod: the human's own bazooka: he is the closest man to it.
   if (group === soldierKit.handWeapon?.group && ROCKET_TUBE.test(soldierKit.handWeapon?.name ?? '')) {
@@ -5255,11 +5366,14 @@ if (!manifest.length) {
     pageConsole.logToConsole?.(`the server runs ${serverRunsMissing}, which is not in the viewer yet`);
   } else {
     select.value = first.name;
-    // Before the show, not after: the scene glb is one request on a link that
-    // this level's textures would otherwise leave idle once it has arrived.
-    assetPrefetch.open(MAPS_BASE, first);
+    // Started with the show (whose scene glb is one request), the bulk
+    // prefetch is held until the loading music plays, 2.5 s at most: opened
+    // first, its 64 downloads starved the music's stream and the track came
+    // in late in the load.
+    const showing = level.show(first);
+    overlay.musicReady(2500).then(() => assetPrefetch.open(MAPS_BASE, first));
     try {
-      await level.show(first);
+      await showing;
     } catch (err) {
       // The room reloads the page for the server's level or game type
       // (net-room.js); the load it cut short has nothing to report.
@@ -5912,11 +6026,17 @@ function fireContacts(step) {
     if (left - dt <= 0) fireBill.delete(id); else fireBill.set(id, left - dt);
   }
   if (!level.world || !blastFx?.burningAt || room.roomJoined) return;
+  // Local mod (burning.js): the men alight burn on, wherever they are.
+  burning.tick(dt);
+  burnBody.tick(dt);
   for (const [id, p] of level.world.players) {
-    if (fireBill.has(id) || p.occupancy || !p.armor || p.armor.destroyed) continue;
+    if (p.occupancy || !p.armor || p.armor.destroyed) continue;
     // The feet (walking-body.js keeps `body.position` with them).
     const at = p.soldier?.body?.position ?? p.soldier?.position;
-    if (!at || !blastFx.burningAt(at.x, at.y, at.z)) continue;
+    const fire = at && !burning.burning(id) ? blastFx.burningAt(at.x, at.y, at.z) : null;
+    // The M2's gel sets him alight; any other fire bills him while he stands in it.
+    if (fire?.gel) { ignite(id, fire.attacker ?? null); continue; }
+    if (fireBill.has(id) || !fire) continue;
     fireBill.set(id, FIRE_DAMAGE.every);
     if (referee.bots.some(b => b.playerId === id)) {
       referee.applyDamage(id, FIRE_DAMAGE.hp, comms.lastAttack(id)?.killerId ?? null, null,
@@ -6070,6 +6190,8 @@ function simulate(dt, input, look, wire) {
   boatWakes.tick(dt);
   shockWaves.tick(dt);
   battleSmoke.tick(dt);
+  flameNozzle.tick(dt);
+  { const g = soldierKit.handWeapon?.group; m2Sound.tick(g?.stats?.projectile?.flameGel && !localPlayer.soldierDead ? g : null); }
   blastFx.tick(dt);
   if (PERF_ON) { const now = performance.now(); perfAdd('bodies', now - visAt); perfAdd('fxTicks', now - fxAt); }
   const afterAt = PERF_ON ? performance.now() : 0;
@@ -6350,6 +6472,8 @@ function draw3d(dt) {
   const uncockpit = cockpitMotion.view(camera);
   const unmg = mgFeel.view(camera);
   const untank = tankSight.view(camera);
+  // Local mod (burn-view.js): his head bowing and shaking as he burns.
+  const unburn = burnView.view(camera, dt);
   camera.updateMatrixWorld();
   scopeFeel.frame();
   launcherSight.frame();
@@ -6358,6 +6482,7 @@ function draw3d(dt) {
   hurtVignette.frame();
   // The blast dust on the lens, decaying (lens-grime.js).
   lensGrime.tick(dt, camera);
+  flameLens.tick(dt, camera);
   modernHud?.frame();
   commandWheel?.frame();
   if (postFx) postFx.gLoad = cockpitMotion.load;
@@ -6440,6 +6565,7 @@ function draw3d(dt) {
   mgFeel.afterWorld(scene, camera);
   drawCockpitGlass();
   // Undone in reverse: the blast went on after the kick.
+  unburn?.();
   untank?.();
   unmg?.();
   uncockpit?.();

@@ -6,7 +6,7 @@
 // tables standing in where the file is absent. Lifted out of hand-weapon.js
 // (features/vehicle-instance-refactor).
 
-import { applyKitSwaps } from './kit-swaps.js';
+import { applyKitSwaps, missingModels } from './kit-swaps.js';
 import { packSpec } from './rocket-pack.js';
 import { kitRowLabel } from './kit-icon.js';
 import { heldItem, peekKit, resolveKitRow, rollKit } from './random-items.js';
@@ -108,7 +108,8 @@ export function createKitLoadout(page) {
   const loadoutsLoad = fetch(`${page.MAPS_BASE}/_shared/loadouts.json${page.bust()}`)
     .then(r => (r.ok ? r.json() : null))
     // Local mod (kit-swaps.js): the Soviet scout's M91 from Battlefield Vietnam.
-    .then(data => { loadoutsFile = applyKitSwaps(data); return loadoutsFile; })
+    // Only those whose model this tree serves (`missingModels`).
+    .then(async data => { loadoutsFile = applyKitSwaps(data, await missingModels()); return loadoutsFile; })
     .catch(err => { console.warn('loadouts unavailable', err); return null; });
   // The voice folder each soldier template speaks from, keyed lowercased
   // (`_shared/voices/languages.json`, extract_radio.py): its own
@@ -261,7 +262,7 @@ export function createKitLoadout(page) {
         .find(name => loadout.loadouts.kits?.[name]?.class === wanted) || kit;
     }
     // Local mod (kit-variants.js): the class's second kit where it is picked.
-    kit = variantKit(loadout.loadouts, kit, kitName);
+    kit = variantKit(loadout.loadouts, kit, kitName, page.currentDir);
     return {
       kit,
       primary: heldItem(loadout.loadouts.kits?.[kit]?.primary || null, rollsFor(kit)) || null,
@@ -385,7 +386,7 @@ export function createKitLoadout(page) {
     const base = names[Math.floor(Math.random() * names.length)];
     const key = `${team}|${base}`;
     if (!botVariantTally.has(key)) botVariantTally.set(key, { base: 0, variant: 0 });
-    const kitName = botVariantKit(loadout.loadouts, base, Math.random, botVariantTally.get(key));
+    const kitName = botVariantKit(loadout.loadouts, base, Math.random, botVariantTally.get(key), page.currentDir);
     const row = loadout.loadouts?.kits?.[kitName];
     if (!row) return null;
     const kit = resolveKitRow(row, rollKit(row));

@@ -109,7 +109,12 @@ export function impact(guns, group, spec, hit, velocity = null, travelled = 0, o
     // (no table loaded) leaves the base damage alone rather than zeroing it;
     // a table that *does* load and says 0.0 for this pairing means exactly
     // that, and the round bounces.
+    // Local mod (burning.js, features/m2-flamethrower): the M2's gel costs a
+    // man nothing on the touch; it sets him alight, and the fire kills him
+    // after his agony. Its rounds killed him outright, ten a second, before
+    // the agony could start.
     damage: base === null ? null
+      : hit.kind === 'soldier' && spec?.flameGel ? 0
       : base * (mod === null ? 1 : mod) * incidence * factor,
     played: false,
   };

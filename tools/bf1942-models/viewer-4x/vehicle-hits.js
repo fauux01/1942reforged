@@ -8,6 +8,8 @@
 import * as THREE from './vendor/three.module.js';
 import { findVehicle, findVehicles } from './vehicle-discovery.js';
 import { classifyRoot } from './seats.js';
+import { vehicleTier } from './blast-tiers.js';
+import { FLAME_HULL } from './burning.js';
 import { MAX_EXPOSURE, soldierExposure, worldBlocker } from './soldier-exposure.js';
 import { CHARACTER_HEIGHT } from './physics.js';
 import { BOT_BODY_RADIUS, BOT_BODY_HEIGHT, BOT_BODY_MATERIAL } from './bot-referee.js';
@@ -194,6 +196,21 @@ export function createVehicleHits(page) {
   function roundSource(record) {
     const at = record?.origin;
     return at ? { x: at[0], y: at[1], z: at[2] } : null;
+  }
+
+  const hullTiers = new WeakMap();
+  /** One gel round's damage to hull `owner` (burning.js `FLAME_HULL`). */
+  function flameHullDamage(owner) {
+    const node = page.damageVisuals.get(owner)?.node;
+    const vehicle = page.vehicleDamage.get(owner);
+    if (!node || !vehicle) return 0;
+    if (!hullTiers.has(node)) {
+      const name = String(node.userData?.control ?? node.name ?? '').replace(/_\d+$/, '');
+      let kind = null;
+      try { kind = classifyRoot(node); } catch { /* an odd hull: by its name */ }
+      hullTiers.set(node, vehicleTier(kind, name));
+    }
+    return (FLAME_HULL[hullTiers.get(node)] ?? 0) * (vehicle.maxHitPoints ?? 0);
   }
 
   /** Re-pick a just-damaged vehicle's tier on the frame the damage landed. */
@@ -427,6 +444,11 @@ export function createVehicleHits(page) {
       return;
     }
     if (record?.target != null) applyRoundToSoldier(record);
+    // Local mod (burning.js `FLAME_HULL`): the M2's gel on a hull, priced by
+    // what the hull is; the Thompson round it borrows did nothing to one.
+    else if (record?.firerGroup?.stats?.projectile?.flameGel && record.owner >= 0) {
+      record.damage = flameHullDamage(record.owner);
+    }
     // Whose round it is (`roundFirer`): the seat's holder, else the hand
     // weapon's own tag -- the human's, or a bot's rocket launcher
     // (`bot-rounds.js`) -- else the human's, as a round nobody can name has
@@ -856,6 +878,7 @@ export function createVehicleHits(page) {
     AIR_KEYS,
     HULL_BLAST,
     hullDeathBlast,
+    flameHullDamage,
     angleModOf,
     applyVehicleHit,
     botRoundDamage,

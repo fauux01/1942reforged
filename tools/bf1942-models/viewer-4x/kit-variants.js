@@ -44,12 +44,19 @@ export function pickVariant(role, id) {
   if (id) picked[role] = id; else delete picked[role];
 }
 
-/** The kit row `role` deploys: `kit`, or its picked variant where the
- *  loadouts have one. */
-export function variantKit(loadouts, kit, role) {
+/** A kit row's variants on level `level` (its folder name): those without
+ *  `levels`, and those whose `levels` list it (the M3 Grease Gun's maps). */
+export function levelVariants(row, level) {
+  const name = String(level ?? '').split('/').pop().toLowerCase();
+  return (row?.variants ?? []).filter(v => !v.levels || v.levels.includes(name));
+}
+
+/** The kit row `role` deploys on `level`: `kit`, or its picked variant
+ *  where the loadouts have one there. */
+export function variantKit(loadouts, kit, role, level) {
   const id = variantOf(role);
   if (!id || !kit) return kit;
-  const v = loadouts?.kits?.[kit]?.variants?.find(x => x.id === id);
+  const v = levelVariants(loadouts?.kits?.[kit], level).find(x => x.id === id);
   return v && loadouts.kits[v.kit] ? v.kit : kit;
 }
 
@@ -61,11 +68,12 @@ export function variantKit(loadouts, kit, role) {
  * mg42"): a variant is dealt only while one more would still leave the
  * base kit ahead, so a lone assault bot is a StG 44 man. Counted here.
  */
-export function botVariantKit(loadouts, kit, random = Math.random, tally = null) {
-  const variants = loadouts?.kits?.[kit]?.variants ?? [];
+export function botVariantKit(loadouts, kit, random = Math.random, tally = null, level = undefined) {
+  const variants = levelVariants(loadouts?.kits?.[kit], level);
   for (const v of variants) {
     if (!loadouts.kits[v.kit]) continue;
-    if (tally && tally.variant + 1 >= tally.base) continue;
+    // `even` (the M3): as common as the base kit, not held under it.
+    if (tally && !v.even && tally.variant + 1 >= tally.base) continue;
     if (random() < (v.botShare ?? 0)) {
       if (tally) tally.variant++;
       return v.kit;

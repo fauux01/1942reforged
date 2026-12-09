@@ -94,6 +94,9 @@ export function lightMuzzle(guns, group, muzzle, pullFlash = true) {
   // Local mod: a group whose flash another draws (the human's hidden rig in
   // the chase view, hand-fire.js `footTrigger`).
   if (group.flashOff) return;
+  // Local mod (features/m2-flamethrower): no powder, no muzzle flash; the
+  // stream's own fireball is the page's (`guns.onFlameRound`).
+  if (guns.onFlameRound && group.stats?.projectile?.flameGel) return;
   // An emitter with no declared `view` is drawn in both, which is 341 of
   // vanilla's 364 — and it is also what a glb baked before the flag was
   // exported looks like, so a stale asset behaves exactly as it used to.
@@ -787,6 +790,8 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
   // `restsOnContact` carries the rule, and why a point body is left out.
   const rests = restsOnContact(spec?.damage, spec?.hasPointPhysics);
   const entry = guns.projectileEntry(spec);
+  const flame = spec.flameGel && guns.onFlameRound ? {} : null;
+  if (flame) mesh.visible = false;
   const shot = {
     mesh,
     group,
@@ -868,7 +873,10 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
                                          spec?.hasPointPhysics),
     // Burst or vanish when that runs out (`onTimeEffectOf`, PROX-7).
     onTimeEffect: onTimeEffectOf(spec, entry),
-    trail: group.trailQuad ? spec.trail : null,
+    trail: group.trailQuad && !flame ? spec.trail : null,
+    // Local mod (features/m2-flamethrower): drawn by the page's stream, not
+    // as the gel blob and its puffs.
+    flame,
     // The proximity fuse (`proximity-fuse.js`), or null: the flak shells'
     // `explodeNearEnemyDistance 10` is what bursts them on the aircraft they
     // pass rather than in the sky behind it.

@@ -16,12 +16,22 @@
 // together. A hold node may also carry `reloadReach` (the M1 Carbine's,
 // features/m1-carbine): a span of the reload clip over which the hand is
 // moved across the gun by an offset and held short of the clip's pull, so a
-// cocking reach made for another gun's handle lands on this one's. Or
+// cocking reach made for another gun's handle lands on this one's. Or a list
+// of spans, blended where they overlap (the M3 Grease Gun's: the magazine
+// change moved onto its magazine, then `hold: true`, back on the hold node). Or
 // `holdShift` (the carbine's third-person poses): no fixed spot, the clip's
 // own palm moved by an offset in the gun's frame, so every stance and gait
 // keeps its hold, set onto a slimmer gun.
 // The right hand (`ppshHold: 'rightHand'`, the carbine's third-person
 // poses) is moved by `holdRight` below, with the gun put back.
+// A left hold node may also carry `hand` (the hand bone's turn in the gun's
+// frame, xyzw) and `fingers` (bone name -> its own turn): the M3 Grease
+// Gun's, taken from the MP40's clips, whose left hand stands upright on its
+// magazine. The wrist is then put where that turn leaves the palm on the
+// node, and the hand and fingers are turned, eased in with the hold.
+// Either hold node may carry `elbow` (a point in the gun's frame): the arm
+// is swung about its shoulder-to-wrist line toward it (the PPSh's third
+// person, whose clip elbows leave the wrists bent).
 // `?ppshhold=0` leaves the clips' hands alone.
 
 import * as THREE from './vendor/three.module.js';
@@ -37,7 +47,14 @@ export const PPSH_HOLD = {
    *  (features/m1-carbine), whose first-person rig carries its own hold node
    *  (`graft_m1carbine.py` `LEFT_HOLD`: the StG 44's left hand 1.5 cm lower,
    *  on the slimmer handguard). A rig without the node is left alone. */
-  weapons: ['PPSh41', 'M1Carbine'],
+  weapons: ['PPSh41', 'M1Carbine',
+    // The M3 Grease Gun (features/m3-grease-gun): the Thompson's clips, its
+    // left hand put on the magazine housing, its right on the grip, and its
+    // reload's reaches moved onto the M3's magazine and ejection port.
+    'M3GreaseGun',
+    // The M2 flamethrower (features/m2-flamethrower): the M3's hands, the
+    // left on the front grip.
+    'M2Flamethrower'],
   /** The palm's offset from the hold node, in the gun's frame (m). */
   palm: [0, 0, 0],
   /** How fast the hold comes on and lets go (1/s). */
@@ -45,6 +62,25 @@ export const PPSH_HOLD = {
   /** Bots farther than this from the camera (m) keep the clip's hand. */
   range: 50,
 };
+
+/** Bones of `root` by their Biped names (spaces, as the clips spell them). */
+function bonesNamed(root, names) {
+  const want = new Set(names);
+  const out = new Map();
+  root.traverse(o => {
+    const n = String(o.name ?? '').replace(/_/g, ' ');
+    if (want.has(n)) out.set(n, o);
+  });
+  return out;
+}
+
+/** `fingers` (bone name -> xyzw) as [bone, quaternion] pairs on `root`. */
+function fingerTurns(root, fingers) {
+  if (!fingers) return [];
+  const bones = bonesNamed(root, Object.keys(fingers));
+  return Object.entries(fingers).filter(([n]) => bones.has(n))
+    .map(([n, q]) => [bones.get(n), new THREE.Quaternion().fromArray(q)]);
+}
 
 const PARTS = new WeakMap();
 function partsOf(root) {
@@ -61,16 +97,29 @@ function partsOf(root) {
   });
   const parts = target && upper && fore && hand ? {
     target, upper, fore, hand, finger,
+    turn: target.userData?.hand ? new THREE.Quaternion().fromArray(target.userData.hand) : null,
+    // `handTurn` (with `holdShift`): degrees about the gun's x, y, z, a turn
+    // of the clip's own hand about its palm, as the right hand's `gripTurn`.
+    handTurn: target.userData?.handTurn ? new THREE.Quaternion().setFromEuler(new THREE.Euler(
+      ...target.userData.handTurn.map(v => v * Math.PI / 180), 'XYZ')) : null,
+    fingers: fingerTurns(root, target.userData?.fingers),
     weight: 1, error: null,
     // The arm as the clip left it and as this pass left it: a body whose
     // mixer skipped a frame (far bots step every second or fourth) still
     // holds the last pass's arm, and solving over it again would pile turn
     // on turn (as `mg42-hold.js`).
-    clip: [new THREE.Quaternion(), new THREE.Quaternion()],
+    clip: [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()],
     wrote: null,
   } : null;
   PARTS.set(root, parts);
   return parts;
+}
+
+/** Forget `root`'s hold parts, so edited hold-node extras are read again
+ *  (the Kit Inspector's `?shots=1` tuning). */
+export function forgetHold(root) {
+  PARTS.delete(root);
+  RIGHT.delete(root);
 }
 
 /** Whether `root` holds a PPSh-41 with a hold node. */
@@ -88,6 +137,8 @@ const _q = new THREE.Quaternion();
 const _pq = new THREE.Quaternion();
 const _inv = new THREE.Quaternion();
 const _d = new THREE.Quaternion();
+const _hw = new THREE.Quaternion();
+const _hc = new THREE.Quaternion();
 const arr = v => [v.x, v.y, v.z];
 
 /** A world rotation `q` (xyzw) onto `bone`, whose parent stays put. */
@@ -97,6 +148,31 @@ function turnWorld(bone, q) {
   _inv.copy(_pq).invert();
   _d.set(q[0], q[1], q[2], q[3]).premultiply(_inv).multiply(_pq);
   bone.quaternion.premultiply(_d);
+}
+
+const _ax = new THREE.Vector3();
+const _pe = new THREE.Vector3();
+const _pp = new THREE.Vector3();
+
+/** Swing a solved arm about its shoulder-to-wrist line, so the elbow goes
+ *  toward `pole` (a point in `frame`'s space: a hold node's `elbow`), by
+ *  `weight`. The wrist stays put. The two-bone solve keeps the clip's
+ *  elbow, which for a gun the clip was not made for leaves the forearm at
+ *  an angle no wrist can follow (the PPSh's third-person hands). */
+function swingElbow(upper, fore, wrist, frame, pole, weight) {
+  if (!pole || weight <= 0) return;
+  upper.getWorldPosition(_a);
+  fore.getWorldPosition(_pe).sub(_a);
+  _ax.copy(wrist).sub(_a).normalize();
+  _pp.fromArray(pole);
+  frame.localToWorld(_pp).sub(_a);
+  _pe.addScaledVector(_ax, -_pe.dot(_ax));
+  _pp.addScaledVector(_ax, -_pp.dot(_ax));
+  if (_pe.lengthSq() < 1e-8 || _pp.lengthSq() < 1e-8) return;
+  const angle = Math.atan2(_c.crossVectors(_pe, _pp).dot(_ax), _pe.dot(_pp)) * weight;
+  _q.setFromAxisAngle(_ax, angle);
+  turnWorld(upper, [_q.x, _q.y, _q.z, _q.w]);
+  upper.updateMatrixWorld(true);
 }
 
 /**
@@ -115,15 +191,21 @@ export function holdPpsh(root, { letGo = false, dt = 1 / 60, reloadAt = null } =
     p.upper.quaternion.copy(p.clip[0]);
     p.fore.quaternion.copy(p.clip[1]);
   }
+  if (p.wrote?.[2] && p.hand.quaternion.equals(p.wrote[2])) p.hand.quaternion.copy(p.clip[2]);
   p.clip[0].copy(p.upper.quaternion);
   p.clip[1].copy(p.fore.quaternion);
+  p.clip[2].copy(p.hand.quaternion);
   p.wrote = null;
   // The cocking reach of a reload clip made for another gun (the M1
   // Carbine's, `reloadReach` on the hold node: the StG 44's left hand
   // pulls a handle on the gun's left, the carbine's is on the right), as a
   // share eased in and out over its span of the clip (s).
-  const reach = p.target.userData?.reloadReach;
-  const r = letGo && reach && reloadAt != null ? reachShare(reach, reloadAt) : 0;
+  // One reach, or a list of them over the clip (the M3's: the magazine,
+  // then the cocking), blended where two overlap.
+  const reaches = [].concat(p.target.userData?.reloadReach ?? []);
+  const shares = letGo && reloadAt != null ? reaches.map(x => reachShare(x, reloadAt)) : [];
+  const total = shares.reduce((a, b) => a + b, 0);
+  const r = Math.min(1, total);
   if (p.weight < 1e-3 && r < 1e-3) { p.error = null; return null; }
   p.upper.updateWorldMatrix(true, true);
   p.target.updateWorldMatrix(true, false);
@@ -137,14 +219,22 @@ export function holdPpsh(root, { letGo = false, dt = 1 / 60, reloadAt = null } =
     // The clip's own palm in the gun's frame, moved across onto the handle
     // and held short of the clip's long pull, then back to the world.
     const gun = p.target.parent;
-    _t.copy(_palm);
-    gun.worldToLocal(_t);
-    _t.x += reach.offset?.[0] ?? 0;
-    _t.y += reach.offset?.[1] ?? 0;
-    _t.z += reach.offset?.[2] ?? 0;
-    if (reach.maxBack != null) _t.z = Math.min(_t.z, reach.maxBack);
+    _b.copy(_palm);
+    gun.worldToLocal(_b);
+    _t.copy(_b);
+    const norm = Math.max(1, total);
+    reaches.forEach((reach, i) => {
+      if (!shares[i]) return;
+      // `hold`: the hold node itself (the M3's: back on the housing after
+      // the magazine, where the Thompson's clip cocks its knob).
+      if (reach.hold) _off.copy(p.target.position);
+      else _off.set(_b.x + (reach.offset?.[0] ?? 0), _b.y + (reach.offset?.[1] ?? 0), _b.z + (reach.offset?.[2] ?? 0));
+      if (reach.maxBack != null) _off.z = Math.min(_off.z, reach.maxBack);
+      _t.addScaledVector(_off.sub(_b), shares[i] / norm);
+    });
     gun.localToWorld(_t);
-    _t.lerpVectors(_palm, _t, r);
+    // `_b` was borrowed for the palm in the gun's frame: the elbow again.
+    p.fore.getWorldPosition(_b);
   } else if (p.target.userData?.holdShift) {
     // A third-person pose's hold (the M1 Carbine's): the clip's own palm,
     // wherever the stance or the gait has it, moved in the gun's frame.
@@ -163,15 +253,45 @@ export function holdPpsh(root, { letGo = false, dt = 1 / 60, reloadAt = null } =
     }
   }
   // The wrist goes where the palm's offset from it leaves the palm there,
-  // eased from the clip's own wrist.
-  _t.sub(_off.copy(_palm).sub(_c));
+  // eased from the clip's own wrist. With a hand turn of its own (`hand`),
+  // the offset as that turn holds it.
+  const shifted = !!p.target.userData?.holdShift;
+  const turned = (shifted ? p.handTurn : p.turn) && r <= 0;
+  _off.copy(_palm).sub(_c);
+  if (turned) {
+    if (shifted) {
+      // The clip's hand turned in the gun's frame: G * turn * G^-1 * hand.
+      p.target.parent.getWorldQuaternion(_q);
+      p.hand.getWorldQuaternion(_hw).premultiply(_pq.copy(_q).invert()).premultiply(p.handTurn).premultiply(_q);
+    } else {
+      p.target.parent.getWorldQuaternion(_hw).multiply(p.turn);
+    }
+    p.hand.getWorldQuaternion(_hc);
+    _off.applyQuaternion(_hc.invert()).applyQuaternion(_hw);
+    // Eased: the clip's offset at no weight, the turned one at full.
+    _off.lerp(_b.copy(_palm).sub(_c), 1 - p.weight);
+    p.fore.getWorldPosition(_b);
+  }
+  _t.sub(_off);
   if (r <= 0) _t.lerpVectors(_c, _t, p.weight);
   const solve = solveTwoBone(arr(_a), arr(_b), arr(_c), arr(_t));
   if (!solve.degenerate) {
     turnWorld(p.fore, solve.bend);
     turnWorld(p.upper, solve.reach);
     p.upper.updateMatrixWorld(true);
-    p.wrote = [p.upper.quaternion.clone(), p.fore.quaternion.clone()];
+    swingElbow(p.upper, p.fore, _t, p.target.parent, p.target.userData?.elbow, r > 0 ? 0 : p.weight);
+    p.wrote = [p.upper.quaternion.clone(), p.fore.quaternion.clone(), null];
+  }
+  if (turned) {
+    p.hand.getWorldQuaternion(_hc).slerp(_hw, p.weight);
+    p.hand.parent.getWorldQuaternion(_pq);
+    p.hand.quaternion.copy(_pq.invert().multiply(_hc));
+    if (p.wrote) p.wrote[2] = p.hand.quaternion.clone();
+  }
+  // The fingers' own turns: with `hand`, or on the clip's hand (`holdShift`).
+  if ((turned || shifted) && r <= 0) {
+    for (const [bone, q] of p.fingers) bone.quaternion.slerp(q, p.weight);
+    p.hand.updateMatrixWorld(true);
   }
   p.hand.getWorldPosition(_c);
   p.error = _c.distanceTo(_t);
@@ -190,7 +310,7 @@ export function holdPpsh(root, { letGo = false, dt = 1 / 60, reloadAt = null } =
 // with the same two-bone solver, and the grip node rewritten so the gun hangs
 // from the moved hand exactly where it was. The StG 44's hand closes on a
 // pistol grip under the receiver; the carbine's is a slanted wrist behind its
-// trigger guard (features/m1-carbine).
+// trigger guard (features/m1-carbine). `carry` moves the gun itself first.
 
 const RIGHT = new WeakMap();
 function rightOf(root) {
@@ -216,7 +336,15 @@ function rightOf(root) {
     gun: target.parent,
     shift: new THREE.Vector3().fromArray(d.gripShift ?? [0, 0, 0]),
     turn: new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(turn[0], turn[1], turn[2], 'XYZ')),
+    // `carry`: `{ shift: [x, y, z] m, turn: [x, y, z] deg }`, the gun itself
+    // moved in its own frame about the right palm, the hand going with it
+    // (the M2 flamethrower carried at the hip, not at the shoulder).
+    carry: d.carry ? new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
+      ...(d.carry.turn ?? [0, 0, 0]).map(v => v * Math.PI / 180), 'XYZ')).setPosition(...(d.carry.shift ?? [0, 0, 0])) : null,
     lift: index && d.index ? new THREE.Quaternion().setFromEuler(new THREE.Euler(d.index[0], d.index[1], d.index[2], 'XYZ')) : null,
+    // `fingers`: the other fingers' own turns, closed on a slim grip (the
+    // M3's, from the MP40's clips).
+    fingers: ok ? fingerTurns(root, d.fingers) : [],
     // The bones and the grip as the clip left them and as this pass left
     // them (a body whose mixer skipped a frame still holds the last pass's).
     clip: null, wrote: null,
@@ -233,6 +361,7 @@ const _M = new THREE.Matrix4();
 const _C = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _hq = new THREE.Quaternion();
+const _K = new THREE.Matrix4();
 
 function rightState(r) {
   return [r.upper.quaternion, r.fore.quaternion, r.hand.quaternion, r.index?.quaternion ?? null,
@@ -263,6 +392,10 @@ function holdRight(root) {
   _H.multiplyMatrices(_Gi, r.hand.matrixWorld);
   r.hand.getWorldPosition(_c);
   r.finger.getWorldPosition(_palm).add(_c).multiplyScalar(0.5).applyMatrix4(_Gi);
+  if (r.carry) {
+    _G.multiply(_M.makeTranslation(_palm.x, _palm.y, _palm.z).multiply(r.carry)
+      .multiply(_K.makeTranslation(-_palm.x, -_palm.y, -_palm.z)));
+  }
   _D.makeTranslation(_palm.x + r.shift.x, _palm.y + r.shift.y, _palm.z + r.shift.z)
     .multiply(r.turn).multiply(_M.makeTranslation(-_palm.x, -_palm.y, -_palm.z));
   _M.multiplyMatrices(_G, _D).multiply(_H);
@@ -275,12 +408,14 @@ function holdRight(root) {
     turnWorld(r.upper, solve.reach);
   }
   r.upper.updateMatrixWorld(true);
+  if (!solve.degenerate) swingElbow(r.upper, r.fore, _t, r.gun, r.target.userData?.elbow, 1);
   r.hand.parent.getWorldQuaternion(_pq);
   r.hand.quaternion.copy(_pq.invert().multiply(_hq));
   r.hand.updateMatrixWorld(true);
   // The grip, so the gun hangs from the moved hand where the clip had it.
   _M.copy(r.hand.matrixWorld).invert().multiply(_G).multiply(_C.invert());
   _M.decompose(r.grip.position, r.grip.quaternion, _s);
+  for (const [bone, q] of r.fingers) bone.quaternion.copy(q);
   if (r.lift) r.index.quaternion.multiply(r.lift);
   r.hand.updateMatrixWorld(true);
   r.wrote = rightState(r).map(v => v?.clone() ?? null);
@@ -292,6 +427,15 @@ function holdRight(root) {
 export function releasePpsh(root) {
   const r = root ? RIGHT.get(root) : null;
   if (r) restoreRight(r);
+  // The left arm too, where this pass's turns still stand (the hand tuner
+  // rebuilds the hold from the clip with this).
+  const p = root ? PARTS.get(root) : null;
+  if (p?.wrote && p.upper.quaternion.equals(p.wrote[0]) && p.fore.quaternion.equals(p.wrote[1])) {
+    p.upper.quaternion.copy(p.clip[0]);
+    p.fore.quaternion.copy(p.clip[1]);
+    if (p.wrote[2] && p.hand.quaternion.equals(p.wrote[2])) p.hand.quaternion.copy(p.clip[2]);
+    p.wrote = null;
+  }
 }
 
 /** The cocking reach's share at `t` s into the reload: 0 outside

@@ -10,12 +10,9 @@ name: 1942 Reforged desktop app
 # A push that leaves the version alone only builds (a check). Neither build is
 # code signed: Windows SmartScreen warns, and macOS asks for Open Anyway.
 
+# Run by hand only (2026-12-09): the site no longer offers the apps, and
+# anyone can build them from this repository.
 on:
-  push:
-    branches: [main]
-    paths:
-      - tools/reforged-desktop/**
-      - .github/workflows/reforged-desktop.yml
   workflow_dispatch:
 
 permissions:

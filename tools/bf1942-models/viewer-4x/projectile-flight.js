@@ -1008,6 +1008,7 @@ export function advanceProjectiles(guns, dt) {
     active = true;
     // Local mod (smoke-ribbon.js): the rocket's trail follows it.
     if (shot.ribbon) (shot.ribbonSet ?? guns.ribbons)?.push(shot.ribbon, shot.mesh.position);
+    if (shot.flame) guns.onFlameRound(shot);
     if (shot.trail) {
       shot.sincePuff += step;
       while (shot.sincePuff >= TRAIL_PUFF_SPACING) {

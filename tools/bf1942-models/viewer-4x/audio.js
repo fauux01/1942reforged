@@ -260,6 +260,26 @@ export class LoadingAudioController {
   }
 
   /**
+   * Local mod: resolves once the music is playing, or will not play (muted,
+   * blocked until a click, stopped, failed), or after `ms`. The page holds
+   * its bulk asset prefetch on it (map.html): 64 downloads at once left the
+   * track's low-priority stream a sliver of the link, and the loading music
+   * came in late in the load.
+   * @param {number} [ms=2500]
+   * @returns {Promise<void>}
+   */
+  whenAudible(ms = 2500) {
+    return new Promise(resolve => {
+      const start = performance.now();
+      const check = () => {
+        if (this._state !== AudioState.LOADING || performance.now() - start >= ms) resolve();
+        else setTimeout(check, 50);
+      };
+      check();
+    });
+  }
+
+  /**
    * Smoothly fades out loading music over durationMs (default: 800ms).
    * @param {number} [durationMs=800] - Duration in milliseconds.
    * @returns {Promise<void>}

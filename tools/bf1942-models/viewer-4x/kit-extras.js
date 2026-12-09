@@ -12,6 +12,7 @@
 import { kitPartRotation, quatMul, slotRotation } from './kit-graft.js';
 import { baseKitName } from './kit-variants.js';
 import { ITEMS, LOADOUTS, MOUNTS, MOUNT_OVERRIDES } from './kit-gear-data.js';
+import { layHose, restHose } from './m2-hose.js';
 
 const params = (() => { try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(); } })();
 
@@ -28,6 +29,13 @@ export const KIT_EXTRAS = {
 function variantChange(kitName, row) {
   const variant = String(kitName ?? '').includes('__') ? String(kitName).split('__').pop() : null;
   return variant ? LOADOUTS[row?.nation]?.variants?.[variant] ?? null : null;
+}
+
+/** The game kit's worn slots a variant takes off (`hideWorn`: the BAR
+ *  gunner's pack under the M2's tanks), as `kit-graft.js` `wornGrafts` takes them. */
+export function hiddenWorn(kitName, row) {
+  const slots = variantChange(kitName, row)?.hideWorn;
+  return slots?.length ? new Set(slots) : null;
 }
 
 export function loadoutOf(kitName, row) {
@@ -55,7 +63,7 @@ export function itemGraft(id, { nation = null, theatre = null, move = null } = {
   if (mount.turn?.some(Boolean)) q = quatMul(q, kitPartRotation(mount.turn));
   if (item.rotation?.some(Boolean)) q = quatMul(q, kitPartRotation(item.rotation));
   return { glb, bone: mount.bone, slot: id, id, position: [at[0] + off[0], at[1] + off[1], at[2] + off[2]], quaternion: q,
-           slingBeside: !!item.slingBeside, hideNodes: item.hideNodes ?? null, skinned: !!item.skinned,
+           hideNodes: item.hideNodes ?? null, skinned: !!item.skinned,
            opaque: !!item.opaque, scale: item.scale ?? 1,
            // On the belt (not in the game's hip pack): hung on `beltFrame`.
            belt: /^belt\./.test(item.mount) };
@@ -155,6 +163,8 @@ function gearOf(root) {
 export function updateGear(root, { held = null, ammo = () => null } = {}) {
   if (!root || !(KIT_EXTRAS.canister || KIT_EXTRAS.gear)) return;
   const name = String(held ?? '');
+  // The M2's hose from his tanks to the gun in his hands (m2-hose.js).
+  if (/^M2Flamethrower$/i.test(name)) layHose(root); else restHose(root);
   for (const g of gearOf(root)) {
     let show = true;
     if (g.held) show = !g.held.test(name);

@@ -1324,6 +1324,11 @@ export function createLoadOverlay(host, {
 
   let settingsMuted = false, spokenMuted = false;
   return {
+    /** Resolves once the loading music plays or will not, or after `ms`
+     *  (audio.js `whenAudible`); at once with no music. */
+    musicReady(ms) {
+      try { return audio?.whenAudible ? audio.whenAudible(ms) : Promise.resolve(); } catch (_) { return Promise.resolve(); }
+    },
     /** OPTIONS > SOUND off (or master volume 0) mutes the loading music too:
      *  it is a voice of the game, not of the browser. */
     setMusicMuted(on) {

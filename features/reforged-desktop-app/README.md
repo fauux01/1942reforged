@@ -64,3 +64,7 @@ updates reach the apps with each site deploy.
   Apple developer account.
 - There is no icon yet, so it uses Electron's default.
 - No offline play: the app needs the site.
+
+## Off the site (2026-12-09)
+
+The welcome page no longer offers the Windows and Mac downloads; anyone can build the apps from the public repository. The `reforged-desktop` workflow runs by hand only (`workflow_dispatch`) instead of on pushes to the app folder.

@@ -189,6 +189,15 @@ export function turretCanPoint(bot, dir) {
 
 /** A tick's input starts cleared, all but the pose: the soldier holds the
  *  pose `pollRequestedSoldierPose` last gave him (bot-pose.js). */
+/** Local mod (features/m2-flamethrower): a close-only weapon's target (the
+ *  M2's) farther than 0.9 of its reach: the trigger stays off. */
+export function outOfReach(bot) {
+  const w = bot.weapons?.[bot.weaponIndex];
+  const t = bot.targetPosition, p = bot.position;
+  if (!w?.closeOnly || !t || !p) return false;
+  return Math.hypot(t[0] - p[0], t[1] - p[1], t[2] - p[2]) > 0.9 * (w.maxRange ?? 0);
+}
+
 export function resetInput(bot) {
   bot.moveForward = 0;
   bot.moveStrafe = 0;
@@ -287,7 +296,7 @@ export function writeInput(bot) {
     crouch: bot.stanceInput === 'crouch',
     prone: bot.stanceInput === 'prone',
     jump: bot.jumpRequest === true,
-    fire: bot.isFiring && !alt,
+    fire: bot.isFiring && !alt && !outOfReach(bot),
     altFire: bot.isFiring && !!alt,
     // Local mod (stamina.js `LOADS`): a heavy gun in his kit slows him on his
     // feet, as it slows the human; 1 for the rest, so a body never keeps a

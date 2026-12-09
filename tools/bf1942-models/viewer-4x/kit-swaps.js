@@ -59,6 +59,12 @@ export const KIT_SWAPS = {
     // The owner's unscoped M91 (2026-11-16, graft_ads_glb.py): the Soviet
     // engineer's rifle, aimed down its iron sights.
     Rus_Engineer: { No4: 'M91Iron' },
+    // The M1 Garand for the US Army engineer's No. 4 (2026-12-08,
+    // features/m3-grease-gun), as the Marine engineer carries it: vanilla,
+    // Secret Weapons and Road to Rome's Italian-front kit. The Marine's rig
+    // over the US soldier's sleeves (`graft_us_garand.py`). `?garand=0`
+    // keeps the No. 4.
+    ...(params.get('garand') === '0' ? {} : { US_Engineer: { No4: 'M1Garand' }, It_US_Engineer: { No4: 'M1Garand' } }),
   },
   /** Kit -> items taken out of it (its slot, its bar icon). */
   removes: {},
@@ -92,15 +98,42 @@ export const KIT_SWAPS = {
     // kit stays. No class picture of its own yet. `?carbine=0` leaves the
     // engineers with their rifles alone.
     ...(params.get('carbine') === '0' ? {} : {
-      ...Object.fromEntries(['US_Engineer', 'It_US_Engineer'].map(base => [base, {
-        id: 'carbine', base: 'No. 4', label: 'M1 Carbine', swaps: { No4: 'M1Carbine' }, botShare: 0.4,
-      }])),
+      // Made from the base as it stands: the Garand, unless `?garand=0`.
+      ...Object.fromEntries(['US_Engineer', 'It_US_Engineer'].map(base => [base, params.get('garand') === '0'
+        ? { id: 'carbine', base: 'No. 4', label: 'M1 Carbine', swaps: { No4: 'M1Carbine' }, botShare: 0.4 }
+        : { id: 'carbine', base: 'M1 Garand', label: 'M1 Carbine', swaps: { M1Garand: 'M1Carbine' }, botShare: 0.4 }])),
       USMarine_Engineer: { id: 'carbine', base: 'M1 Garand', label: 'M1 Carbine', swaps: { M1Garand: 'M1Carbine' }, botShare: 0.4 },
     }),
+    // The M3 Grease Gun (2026-12-08, `graft_m3greasegun.py`,
+    // features/m3-grease-gun): the US medics' second gun in place of the
+    // Thompson, on the late-war maps only (`levels`, the levels' folder
+    // names; kit-variants.js `levelVariants`). `?m3=0` leaves the medics
+    // with their Thompsons alone.
+    ...(params.get('m3') === '0' ? {} : Object.fromEntries(['US_Medic', 'USMarine_Medic'].map(base => [base, {
+      // As common among the medic bots as the Thompson (`even`: not held
+      // under the base kit's count, kit-variants.js).
+      id: 'm3', base: 'Thompson', label: 'M3 Grease Gun', swaps: { Thompson: 'M3GreaseGun' }, botShare: 0.5, even: true,
+      levels: ['bocage', 'market_garden', 'battle_of_the_bulge', 'iwo_jima', 'gothic_line', 'eagles_nest',
+        'mimoyecques', 'peenemunde'],
+    }]))),
+    // The M2 flamethrower (2026-12-09, `graft_m2flamethrower.py`,
+    // features/m2-flamethrower): the US assault's second kit in place of the
+    // BAR, its tanks for his pack (`kit-gear-data.js` `m2Tanks`), on the
+    // Pacific maps only (asked for on 2026-12-09: the Marines' weapon there).
+    // Few bots take it, always fewer than the BAR (kit-variants.js).
+    // `?m2=0` leaves the assault with its BAR alone.
+    ...(params.get('m2') === '0' ? {} : Object.fromEntries(['Us_Assault', 'UsMarine_Assault'].map(base => [base, {
+      id: 'm2', base: 'BAR', label: 'M2 Flamethrower', swaps: { Bar1918: 'M2Flamethrower' }, botShare: 0.2,
+      levels: ['guadalcanal', 'iwo_jima', 'wake', 'midway', 'coral_sea', 'invasion_of_the_philippines'],
+    }]))),
   },
   /** A stand-in whose bots handle it as another weapon than the one it
    *  replaced (the AI tables' row): the MG 42 as the Bren, not the StG 44. */
   aiLike: { MG42LMG: 'BrenLMG' },
+  /** Over a stand-in's borrowed AI row (`aiLike`): the M2 flamethrower is
+   *  used from 25 m in (a bot walks in to 22 m, and never fires farther:
+   *  `closeOnly`), on men and light hulls (features/m2-flamethrower). */
+  aiOver: { M2Flamethrower: { maxRange: 25, closeOnly: true, strength: { Infantry: 6, LightArmour: 2, HeavyArmour: 0, NavalArmour: 0, Submarine: 0, Air: 0 } } },
 };
 
 /** Each stand-in's own icon in the weapon bar (the owner's renders,
@@ -118,6 +151,9 @@ export const ICONS = params.get('weaponicons') === '0' ? {} : {
   SmokeGrenade: 'Weapon/Icon_smokegrenade.tga',
   // The owner's render, 2026-11-27 (graft_weapon_icons.py).
   MG42LMG: 'Weapon/Icon_mg42lmg.tga',
+  // The Marine kits' own Garand icon, for the US Army engineer's Garand,
+  // which takes the No. 4's slot and icon (`kits`).
+  M1Garand: 'Weapon/icon_m1_garand.tga',
 };
 
 /** A stand-in's name where the game shows one (the kill line, `comms.js`):
@@ -131,6 +167,8 @@ export const DISPLAY_NAMES = {
   MG42LMG: 'MG 42',
   PPSh41: 'PPSh-41',
   M1Carbine: 'M1 Carbine',
+  M3GreaseGun: 'M3 Grease Gun',
+  M2Flamethrower: 'M2 flamethrower',
 };
 
 /** Words a stand-in takes from the BF1942 weapon it stands in for, over its
@@ -159,20 +197,46 @@ export function weaponWords(name, data) {
 }
 
 /** Patch a loadouts file (`_shared/loadouts.json`) in place; returns it. */
-export function applyKitSwaps(data) {
+/** Every model a swap, an added item or a second kit brings in. */
+export function swapModels() {
+  const out = new Set();
+  for (const swaps of [...Object.values(KIT_SWAPS.nations), ...Object.values(KIT_SWAPS.kits)]) {
+    for (const to of Object.values(swaps)) out.add(to);
+  }
+  for (const add of KIT_SWAPS.adds) for (const w of Object.values(add.weapon)) out.add(w);
+  for (const v of Object.values(KIT_SWAPS.variants ?? {})) for (const to of Object.values(v.swaps)) out.add(to);
+  return out;
+}
+
+/**
+ * The swap models this tree does not serve (`models/<name>.glb` answers 404).
+ * They are built by hand from other games and the owner's own models, so a
+ * tree extracted from the retail game alone has none of them; their swaps
+ * are then left out and the kit keeps its retail weapon. Anything but a 404
+ * counts as there.
+ */
+export async function missingModels(base = 'models') {
+  const names = [...swapModels()];
+  const gone = await Promise.all(names.map(name => fetch(`${base}/${name}.glb`, { method: 'HEAD' })
+    .then(r => r.status === 404, () => false)));
+  return new Set(names.filter((_, i) => gone[i]));
+}
+
+export function applyKitSwaps(data, missing = new Set()) {
   if (!KIT_SWAPS.on || !data?.kits) return data;
+  const have = swaps => Object.fromEntries(Object.entries(swaps).filter(([, to]) => !missing.has(to)));
   // A nation's swaps go to each of its kits, under the kit's own.
-  const perKit = new Map(Object.entries(KIT_SWAPS.kits));
+  const perKit = new Map(Object.entries(KIT_SWAPS.kits).map(([k, s]) => [k, have(s)]));
   for (const [kitName, kit] of Object.entries(data.kits)) {
     const own = KIT_SWAPS.nations[kit?.nation];
-    if (own) perKit.set(kitName, { ...own, ...(perKit.get(kitName) ?? {}) });
+    if (own) perKit.set(kitName, { ...have(own), ...(perKit.get(kitName) ?? {}) });
   }
   // The added items, each in the kit's next free slot.
   for (const kit of Object.values(data.kits)) {
     for (const add of KIT_SWAPS.adds) {
       if (kit?.class !== add.cls) continue;
       const weapon = add.weapon[kit.nation] ?? add.weapon['*'];
-      if (!weapon || kit.items?.includes(weapon)) continue;
+      if (!weapon || missing.has(weapon) || kit.items?.includes(weapon)) continue;
       // In the place of the first item it replaces, else in the next slot.
       const old = (add.replaces ?? []).find(r => kit.items?.includes(r));
       const like = (add.iconLike ?? []).map(n => kit.weapons?.find?.(w => w?.weapon === n)?.icon).find(Boolean);
@@ -227,7 +291,7 @@ export function applyKitSwaps(data) {
   // stands (`variants`), before the icons below give the stand-ins theirs.
   for (const [baseName, v] of Object.entries(KIT_SWAPS.variants ?? {})) {
     const base = data.kits[baseName];
-    if (!base) continue;
+    if (!base || Object.values(v.swaps).some(to => missing.has(to))) continue;
     const name = `${baseName}__${v.id}`;
     const kit = JSON.parse(JSON.stringify(base));
     const swap = n => v.swaps[n] ?? n;
@@ -242,11 +306,14 @@ export function applyKitSwaps(data) {
     kit.variant = v.id;
     data.kits[name] = kit;
     base.variants = [...(base.variants ?? []).filter(x => x.id !== v.id),
-      { id: v.id, kit: name, label: v.label, base: v.base, botShare: v.botShare ?? 0 }];
+      { id: v.id, kit: name, label: v.label, base: v.base, botShare: v.botShare ?? 0, ...(v.even ? { even: true } : {}), ...(v.levels ? { levels: v.levels } : {}) }];
     for (const [from, to] of Object.entries(v.swaps)) {
       const like = KIT_SWAPS.aiLike?.[to] ?? from;
       if (data.aiWeapons?.[like] && !data.aiWeapons[to]) data.aiWeapons[to] = data.aiWeapons[like];
     }
+  }
+  for (const [w, over] of Object.entries(KIT_SWAPS.aiOver ?? {})) {
+    if (data.aiWeapons?.[w]) data.aiWeapons[w] = { ...data.aiWeapons[w], ...over };
   }
   // The stand-ins' own icons. `weaponIcons` is the kit's icons in slot order
   // with the icon-less items (the Detonator) left out: the bar's list.

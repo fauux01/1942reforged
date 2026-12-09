@@ -39,6 +39,48 @@ export const BLAST_FX = {
   lingerShade: 0.28,
 };
 
+// Local mod (features/m2-flamethrower): the M2's stream, drawn by blast-fx.js
+// `flameJet` along each gel round's flight (map.html `guns.onFlameRound`).
+// Cards, not a volume: a white-hot rod off the nozzle, rolling fuel balls that
+// open out and slow, black smoke rising out of them. `?m2flame=0` puts the
+// plain gel blob and its puffs back.
+export const FLAME_JET = {
+  on: urlParams?.get('m2flame') !== '0',
+  /** `?m2jet=streaks`: the streaks alone, no fuel balls or smoke, to see them in game. */
+  only: urlParams?.get('m2jet') ?? null,
+  /** Metres of stream a slice covers, a slice's mean life (s), and how many
+   *  times over the stream is covered (flame-stream.js `slicesFor`). */
+  spacing: 0.4, slice: 0.65, cover: 3.5,
+  /** Most slices one round draws a frame. */
+  maxSlices: 12,
+  /** Seconds over which a first-person round's stream closes from the drawn
+   *  nozzle onto its flight, and how long the newest round still pours from
+   *  the nozzle (a little over the 0.1 s between rounds). */
+  join: 0.3, pour: 0.14,
+  /** The first `until` s off the nozzle (about 6 m) are thin streaks along
+   *  the flight, as the bazooka's trail shows its speed: `n` a slice, their
+   *  width (m) from the nozzle to the end, how far each is drawn out along
+   *  its way, life (s), brightness and scatter (m/s). Fuel balls start at
+   *  `balls` of the way: early, small, so a gunner looking down his own
+   *  stream sees a rope of fire off the nozzle, not end-on streaks. */
+  streak: { until: 0.2, balls: 0.12, n: 2, size: [0.05, 0.12], stretch: [5, 8], life: [0.06, 0.12], glow: 2.6, spread: 0.8 },
+  /** Seconds past the streaks' start of the balls until the stream is fully open. */
+  open: 0.5,
+  /** A slice's fuel ball: size (m) where it lights and once open, its growth,
+   *  how much of the round's speed it keeps, its drag and lift, its life (s). */
+  ball: { heat: [1.4, 1.05], flip: 0.5, flipHeat: 1.3, s0: 0.2, s1: 2.4, grow: [2.2, 3.0], keep: [0.35, 0.6], stretch: [2.4, 0.5], drag: 2.8, lift: 2.4, life: [0.55, 0.9] },
+  /** Chance a slice leaves smoke, its shade (near black), size, life (s), and
+   *  how long after the slice it starts (where its fire has got to). */
+  /** The pale puff at the nozzle as it lights and goes out (blast-fx.js
+   *  `flameNozzle`): its shade, against the gel smoke's 0.05. */
+  nozzleSmoke: 1.3,
+  smoke: { chance: 0.4, shade: 0.05, s0: 0.9, s1: [4.5, 7.5], life: [4, 6.5], after: 0.4, rise: 1.6 },
+  /** Most particles the stream starts a frame, all shooters together. */
+  perFrame: 180,
+  /** Past these distances (m) the stream thins, and is not drawn. */
+  thin: 120, far: 400,
+};
+
 /**
  * Retail emitters dropped while this is on: the explosion bundles' `e_fire4`
  * glow (`*_flash`) and their pale `e_smoke5` / `e_muzs*` clouds. Their

@@ -163,3 +163,7 @@ the same integration as before (drag `dv/dt = -k |v| v`, 9.81 m/s^2).
   (`GermanElite_RocketPack`); both are now in `NOT_A_GUN` with the knives.
   Bazooka, Panzerschreck, rifle grenade, grenades, knives, mines and charges
   keep their own flight, as before. Published 2026-11-23 (version `94c64ece`).
+
+## A tree without the brought-in models (2026-12-09)
+
+A tester's tree, extracted from the retail game alone, 404'd on `models/NVAShovel.glb`: the swapped-in weapons (`kit-swaps.js`) come from other games and the owner's own models, not the retail archives. `kit-swaps.js` `missingModels` now asks the server for each swap's `models/<name>.glb` (HEAD) before the loadouts are built (`kit-loadout.js`). A swap, added item or second kit whose model answers 404 is left out, so the kit keeps its retail weapon. Anything other than a 404 counts as present. In our tree and on the live site all thirteen are present.

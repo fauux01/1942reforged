@@ -37,12 +37,10 @@ export const SLUNG = 'slungWeapon';
  *  - `bare`: diagonally across the middle of his back, muzzle over his right
  *    shoulder and stock toward his left hip, the gun's top face on his coat
  *    (0.11-0.14 m behind the bone, the German assault's skinned body on
- *    Berlin). At least `lean`, more for a long item.
- *  - `beside`: with a pack, a gun up to `besideMax` long stands upright
- *    `gap` to the right of the pack's own box, raised if it would hang below
- *    his belt.
- *  - `over`: with a pack, a longer item (the bazooka, the Panzerschreck) lies
- *    diagonally across the back of the pack, resting on it.
+ *    Berlin). At least `lean`, more for a longer gun. A tube past
+ *    `besideMax` stands upright there instead, foot at his belt.
+ *  - `beside`: with a pack, anything stands upright `gap` to the right of
+ *    the pack's own box, raised if it would hang below his belt.
  *
  *  The first build put every man beside a pack and a man with no pack wore
  *  his gun beside his arm (the owner, 2026-11-28: "the gun is kinda
@@ -55,7 +53,6 @@ export const SLING = {
   bare: { at: [-0.05, -0.11, -0.03], lean: 0.45 },
   beside: { x: -0.12, y: -0.1, gap: 0.05, lean: 0.1 },
   besideMax: 1.3,
-  over: { x: -0.05, z: -0.03, lean: 0.45, gap: 0.01 },
 };
 
 /** Items that are never slung: the primary is one of these on kits whose
@@ -122,16 +119,26 @@ export function leanFor(length, x, least, sling = SLING) {
 
 /** Where `entry`'s item goes for a man wearing `pack` (his pack's box in the
  *  bone's frame) or none: `{ at, tilt }`. Exported for the node test. */
-export function slingSpot(length, pack, sling = SLING, { standBeside = false } = {}) {
+export function slingSpot(length, pack, sling = SLING) {
   if (!pack) {
     const at = sling.bare.at;
+    // A tube (past `besideMax`) stands up his back as it stands beside a
+    // pack, its foot at his belt and its muzzle over his head: laid
+    // diagonally between belt and head it leaned 50 degrees, and its ends
+    // stood half a metre out past his sides (reported as floating on the
+    // US, Marine and Soviet men, 2026-12-09; the upright German and British
+    // ones looked right).
+    if (length > sling.besideMax) {
+      const tilt = sling.beside.lean;
+      return { at: [Math.max(at[0], sling.waist + (length / 2) * Math.cos(tilt)), at[1], at[2]], tilt, upright: true };
+    }
     return { at: [...at], tilt: leanFor(length, at[0], sling.bare.lean, sling) };
   }
-  // Local mod (kit-gear-data.js `slingBeside`): a pack that long items stand
-  // beside rather than lie over (the Panzerschreck's rocket frame, the owner,
-  // 2026-11-30: "maybe vertical alongside the rocket holder? it stacks too
-  // much outside atm").
-  if (length <= sling.besideMax || standBeside) {
+  // Every item stands beside a pack (the Panzerschreck's rocket frame first,
+  // 2026-11-30, when lying across it stuck out too far). A tube laid diagonally over the pack
+  // touched it in the middle alone, its ends 0.15 to 0.3 m off his
+  // shoulder and hip (2026-12-09).
+  {
     const b = sling.beside;
     const tilt = b.lean;
     // Raised until its foot is at his belt.
@@ -141,16 +148,11 @@ export function slingSpot(length, pack, sling = SLING, { standBeside = false } =
     const z = pack.min.z - b.gap;
     return { at: [x, b.y, z], tilt, beside: true };
   }
-  const o = sling.over;
-  // Resting on the back of the pack (its far face is its least Y).
-  return { at: [o.x, Math.min(sling.bare.at[1], pack.min.y - o.gap), o.z],
-           tilt: leanFor(length, o.x, o.lean, sling), over: true };
 }
 
 /** Put `entry`'s holder where its item goes for the pack he wears now. */
 function place(entry, parts, sling = SLING) {
-  const spot = slingSpot(entry.length, packBox(entry.holder.parent ?? entry.spine, parts), sling,
-    { standBeside: parts.some(p => p.userData?.slingBeside) });
+  const spot = slingSpot(entry.length, packBox(entry.holder.parent ?? entry.spine, parts), sling);
   const q = slingQuaternion(spot);
   entry.holder.quaternion.copy(q);
   // The box's middle (and its top face) at the sling point.

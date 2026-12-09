@@ -39,6 +39,22 @@ export function createPlayerCorpse(page) {
       fb.scene.updateMatrixWorld(true);
       const root = skeletonClone(fb.scene);
       root.name = 'player corpse';
+      // A skin whose bones were not in the figure (a part bound to a cached
+      // source's bones) comes out of the copy with empty slots, and anything
+      // measuring the corpse then reads a bone that is not there: bound to
+      // the copy's bones of the same name, or left out.
+      const named = new Map();
+      root.traverse(o => { if (o.name && !named.has(o.name)) named.set(o.name, o); });
+      const broken = [];
+      root.traverse(o => {
+        if (!o.isSkinnedMesh || o.skeleton.bones.every(Boolean)) return;
+        const src = fb.scene.getObjectByName(o.name);
+        const want = (src?.isSkinnedMesh ? src.skeleton.bones : []).map(b => (b ? named.get(b.name) : null));
+        if (want.length === o.skeleton.bones.length && want.every(Boolean)) {
+          o.bind(new THREE.Skeleton(want, o.skeleton.boneInverses), o.bindMatrix);
+        } else broken.push(o);
+      });
+      for (const o of broken) o.parent?.remove(o);
       // The weapon goes from his hands, as a bot's does (`c_AsmHideWeapon`).
       if (fb.weaponNode) root.traverse(o => { if (o.name === fb.weaponNode.name) o.visible = false; });
       root.traverse(o => { if (o.isMesh) o.frustumCulled = false; });

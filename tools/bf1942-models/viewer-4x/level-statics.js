@@ -143,7 +143,7 @@ function cameraFovModifier(camera) {
   return fovCache.value;
 }
 
-export function liftLods(root, spawnersRoot, meshCull = null) {
+export function liftLods(root, spawnersRoot, meshCull = null, mainCamera = null) {
   // Candidates are collected before any mutation: `traverse` walks a live
   // snapshot of `children`, and `parent.add(lod)` (or an `addLevel` that
   // re-parents a rung) inside the walk would revisit nodes and nest LODs
@@ -238,6 +238,14 @@ export function liftLods(root, spawnersRoot, meshCull = null) {
     // default 0 — nothing here sets one.
     const part = obj;
     lod.update = function (camera) {
+      // The player's camera alone picks the rung. three asks again for every
+      // camera it renders with, and the water's mirror camera renders first:
+      // its pick (the far rung) was the visibility the main pass met at the
+      // part, which three reaches before the LOD beside it, so the near pole
+      // stood hidden while the LOD then hid the far rung too. A flag pole
+      // drawn as nothing but its shadow (Iwo Jima, 2026-12-09).
+      const main = mainCamera?.();
+      if (main && camera !== main) return;
       v1.setFromMatrixPosition(camera.matrixWorld);
       v2.setFromMatrixPosition(this.matrixWorld);
       if (spec) {
@@ -624,7 +632,7 @@ export function createLevelStatics(page) {
     // .setFromObject` walks invisible children too, so the vehicle roots'
     // hidden rungs do not distort their spheres. The swap itself must happen
     // inside the frozen subtree the same pass builds.
-    const lods = liftLods(root, statics.spawnersRoot, page.extras?.meshCull ?? null);
+    const lods = liftLods(root, statics.spawnersRoot, page.extras?.meshCull ?? null, () => page.camera);
     statics.lodCount = lods.length;
     for (const child of root.children) {
       if (child === statics.spawnersRoot) {

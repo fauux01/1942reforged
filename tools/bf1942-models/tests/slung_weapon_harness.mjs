@@ -160,7 +160,7 @@ out.wanted = {
   const pack = new THREE.Box3(new THREE.Vector3(-0.21, -0.32, -0.2), new THREE.Vector3(0.34, -0.05, 0.17));
   out.spots = {
     bare094: slingSpot(0.94, null), bare122: slingSpot(1.22, null), bare154: slingSpot(1.54, null),
-    beside110: slingSpot(1.1, pack), beside122: slingSpot(1.22, pack), over154: slingSpot(1.54, pack),
+    beside110: slingSpot(1.1, pack), beside122: slingSpot(1.22, pack), tube154: slingSpot(1.54, pack),
   };
   out.leanShort = leanFor(0.5, -0.05, 0.45);
 }

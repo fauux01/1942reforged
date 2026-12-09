@@ -211,10 +211,19 @@ export const ADS = {
     // and its reworked two-aperture sight (features/patch-1-6-content).
     JohnsonLMG: { notch: -0.0115, rearX: 0, up: 0.0065, right: -0.0025, eye: 0.31 },
     Thompson: { notch: 0.014, eye: 0.54, flash: [0.005, -0.005, -0.015] },
+    // The M2's stream starts here in first person (flame-stream.js reads the
+    // 1P emitter under this bundle): the owner's tuner reading, 2026-12-09.
+    M2Flamethrower: { flash: [0.01, -0.01, 0.435] },
     M1Garand: { notch: 0.01575, up: -0.0095, eye: 0.36, rearX: 0.00025, right: 0, flash: [-0.01, 0, 0.02] },
     // The owner's, set with the tuner on 2026-12-04 for the owner's M1 Carbine
     // (`graft_m1carbine.py`, features/m1-carbine).
     M1Carbine: { notch: 0.00125, up: 0.0005, right: 0, eye: 0.18, flash: [0, 0, 0.6] },
+    // The owner's, set with the tuner on 2026-12-08 for the M3 Grease Gun
+    // (`graft_m3greasegun.py`, features/m3-grease-gun).
+    M3GreaseGun: { notch: 0.009, eye: 0.36, flash: [0.01, -0.01, 0.01] },
+    // The owner's, set with the tuner on 2026-12-08 for the PPSh-41 rebuilt
+    // from the Sketchfab model (features/ppsh41, "The new model").
+    PPSh41: { notch: -0.00525, up: 0.0085, eye: 0.43, flash: [0.015, -0.015, -0.025] },
     // `focus`: how far along from the rear sight to the detected post the sharp
     // part starts (default 0.6). The finder takes this gun's muzzle (z -0.626)
     // for the post; the real post stands at z -0.39, which 0.6 left blurred.
@@ -814,7 +823,9 @@ const IRON_SIGHT_GUNS = ['M91Iron', 'Mp40', 'Mp18', 'Sg44', 'K98', 'No4', 'DP', 
   // The owner's PPSh-41 (`graft_ppsh41.py`, features/ppsh41).
   'PPSh41',
   // The owner's M1 Carbine (`graft_m1carbine.py`, features/m1-carbine).
-  'M1Carbine'];
+  'M1Carbine',
+  // The M3 Grease Gun (`graft_m3greasegun.py`, features/m3-grease-gun).
+  'M3GreaseGun'];
 /** The expansion packs' own iron-sight guns (2026-11-12, the owner: "I wanna
  *  start adjusting the new weapons"), read off each pack's export reports: a
  *  `zoom` with a `fov` and no `scope`. Their vanilla guns load under vanilla's

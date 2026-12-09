@@ -87,6 +87,7 @@ export const MUZZLE = [
   [/ppsh/i, 488, 0.00178],                      // PPSh-41, 269 mm; 7.62x25 Tokarev 5.5 g (the owner's, features/ppsh41)
   [/sten/i, 365, 0.00171],                      // Sten, 196 mm; 9x19
   [/thompson/i, 285, 0.00149],                  // Thompson, 267 mm; .45 ACP 14.9 g
+  [/m3 ?grease|greasegun/i, 280, 0.00149],      // M3 Grease Gun, 203 mm; .45 ACP (features/m3-grease-gun)
   // Pistols
   [/colt|m1911/i, 253, 0.00149],                // M1911, 127 mm; .45 ACP
   [/walther|p38|luger/i, 365, 0.00171],         // P38, 125 mm; 9x19
@@ -115,7 +116,7 @@ export const DRAG = {
 const NOT_A_GUN = /knife|^bayonet$|shovel|rocketpack|jetpack|grenade|medpack|medikit|wrench|repair|bazooka|panzers?c?hreck|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|exppack|flame|molotov|smoke|kit$/i;
 const MG = /^(mg\d|dp($|28)|bar|bren|browning|m1919|type ?9[69]|lewis|fg42|japmg)/i;
 const PISTOL = /colt|walther|p38|luger|tt33|nambu|webley|pistol|revolver|m1911/i;
-const SMG = /mp40|mp18|sten|thompson|ppsh|mp ?38|sg44|stg44/i;
+const SMG = /mp40|mp18|sten|thompson|greasegun|ppsh|mp ?38|sg44|stg44/i;
 
 function kindOf(name) {
   if (MG.test(name)) return 'mg';

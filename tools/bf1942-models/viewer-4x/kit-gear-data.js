@@ -82,8 +82,6 @@ export const MOUNT_OVERRIDES = {
  * that carries another (Road to Rome's British assault has a BAR);
  * `onlyIfNone: 'hip'`: hung only on a kit that wears nothing in that slot
  * (a hip pack for the holster, on a class whose kit has none);
- * and `slingBeside`: on a pack, long slung items (`slung-weapon.js`) stand
- * upright beside it instead of lying across it (the rocket frame);
  * and inside a model, pieces marked by `split_field_gear.py` go by
  * themselves: the knife while a knife is drawn, the drums and rockets as
  * the MG 42's spare drums and the Panzerschreck's spare rockets run out.
@@ -125,7 +123,7 @@ export const ITEMS = {
   binocularCase: { glb: 'gear/German_binocular_case.kit.glb', mount: 'chest', offset: [-0.12, 0, 0.03], rotation: [-90, -90, 0] },
   // On his back, rockets up, its foot at the belt. Offsets are in the pack
   // bone's own frame (the `back` slot's half-turn turns the item only).
-  rocketFrame: { glb: 'gear/German_rocket_frame.kit.glb', mount: 'pack', offset: [-0.1, 0, 0.22], rotation: [90, 0, -90], slingBeside: true },
+  rocketFrame: { glb: 'gear/German_rocket_frame.kit.glb', mount: 'pack', offset: [-0.1, 0, 0.22], rotation: [90, 0, -90] },
   // The gunner's ammunition belt over his left shoulder and across his
   // chest (the owner's, 2026-11-30, modelled by Codex on our skeleton).
   mg42AmmoBelt: { glb: 'gear/German_mg42_ammo_belt.kit.glb', mount: 'body', offset: [0, 0, 0], rotation: [0, 0, 0], skinned: true },
@@ -207,6 +205,11 @@ export const ITEMS = {
   // to their packs (`packMine`), gone once he has laid them all.
   haversackMine: { glb: 'Landmine.glb', mount: 'pack', offset: [-0.272, -0.01, 0.03], rotation: [0, 0, -90], onlyIfNone: 'back',
     hideNodes: /projectile|trail/i, behaviour: { count: { weapon: 'Landmine', index: 0 } } },
+  // The M2 flamethrower's tanks (features/m2-flamethrower), on the pack frame
+  // in place of the assault's own pack (its variant's `hideWorn`), and the
+  // hose in the same file, laid to the gun each frame (`m2-hose.js`). The
+  // model: y up, his back -z, the origin on the harness's middle.
+  m2Tanks: { glb: 'gear/US_m2_flamethrower_tanks.kit.glb', mount: 'pack', offset: [0.07, 0, 0.1], rotation: [90, 0, -90] },
   // British, Canadian and the Secret Weapons commandos.
   brWaterBottle: { glb: 'gear/British_water_bottle.kit.glb', mount: 'belt.rightBack', offset: [0, -0.23, 0.02], rotation: [-50, 0, 0] },
   // Hung upright behind him, its head in the carrier at the belt and the
@@ -221,7 +224,7 @@ export const ITEMS = {
   // small pack (over it, its ends stood 8 to 20 cm off him). Not left hip to
   // right shoulder: that ran through the slung respirator and the e-tool.
   brBrenBarrelBag: { glb: 'gear/British_bren_spare_barrel_bag.kit.glb', mount: 'back', offset: [-0.28, 0, -0.27], rotation: [-135, -90, 0], onlyIfPrimary: /^Bren/i },
-  piatCarrier: { glb: 'gear/British_piat_bomb_carrier.kit.glb', mount: 'pack', offset: [-0.055, 0, 0.22], rotation: [90, 0, -90], onlyIfNone: 'back', slingBeside: true },
+  piatCarrier: { glb: 'gear/British_piat_bomb_carrier.kit.glb', mount: 'pack', offset: [-0.055, 0, 0.22], rotation: [90, 0, -90], onlyIfNone: 'back' },
   // At the back of his belt, its face to the rear (at his left rear it
   // covered the knife frog).
   brEngineerSatchel: { glb: 'gear/British_engineer_satchel.kit.glb', mount: 'belt.back', offset: [-0.02, -0.24, -0.05], rotation: [-90, 0, 0] },
@@ -304,6 +307,9 @@ const US = {
   Medic: ['usFirstAid'],
   Scout: ['usScoutRadio'],
 };
+// The flamethrower (`kit-swaps.js` `variants`, id `m2`): the tanks for the
+// BAR gunner's pack and belt.
+const US_FLAMER = { m2: { add: ['m2Tanks'], remove: ['usBarBelt'], hideWorn: ['back'] } };
 const US_MARINES = { ...US, all: [...US.all, 'usFirstAid'], Medic: [] };
 const BRITISH = {
   all: ['brWaterBottle'],
@@ -378,8 +384,8 @@ export const LOADOUTS = {
   Canadian: belt({ ...ALLIED, hipPack: 'britishHipPack' }, BRITISH),
   // Secret Weapons' British commandos: the British set.
   'British Commandos': belt({ ...ALLIED, hipPack: 'britishHipPack' }, BRITISH),
-  US: belt(ALLIED, US),
-  'US Marines': belt(ALLIED, US_MARINES),
+  US: { ...belt(ALLIED, US), variants: US_FLAMER },
+  'US Marines': { ...belt(ALLIED, US_MARINES), variants: US_FLAMER },
   // The shovel is the Soviets' melee (`kit-swaps.js`), so no knife frog: the
   // spade's carrier is on every Soviet's belt instead.
   Soviet: belt({ ...ALLIED, pistol: 'holsteredTT33', knife: false,

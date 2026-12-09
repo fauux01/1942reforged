@@ -93,3 +93,7 @@ been checked against there (`features/capture-progress-rings`).
 - A neutral point is a bare pole, as in retail. The owner pictured a white
   flag there; the game ships no white cloth, so that would be a new asset or a
   plain sheet.
+
+## Poles that vanished at some angles (2026-12-09)
+
+Reported on Iwo Jima: a flag pole gone from view while its cloth still flew, at some angles and distances. Reproduced 3 m from Mount Suribachi's pole: only its shadow was on the ground. It was not the flag code. A placed mesh with LOD rungs is a part with a `THREE.LOD` beside it (`level-statics.js` `liftLods`), and three asks the LOD to pick a rung for every camera it renders with. The water's mirror camera renders before the player's and, from under the sea, picked the far rung: the part hidden. The main pass reached the part (hidden) before the LOD beside it, which then picked the part and hid the far rung, so neither drew. The pick is now the player's camera's alone (`liftLods`' `mainCamera`). Every lifted mesh had the same fault wherever the water reflects. Checked in game on Iwo Jima after the fix; `tests/test_lod_main_camera.py` covers it.

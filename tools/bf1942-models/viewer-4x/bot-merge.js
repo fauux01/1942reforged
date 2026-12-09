@@ -80,6 +80,14 @@ function texOf(mat) {
   return t?.isTexture && t.image ? t : null;
 }
 
+/** Has the picture arrived? An image still loading draws nothing into the
+ *  atlas, and the man then wore a blank, shiny-grey coat at range for good
+ *  (the Marines on Iwo Jima, right again within the merge range). */
+function pictureReady(t) {
+  const img = t.image;
+  return (img.width ?? img.videoWidth ?? 0) > 0 && img.complete !== false;
+}
+
 export function createBotMerge() {
   const atlases = new Map();     // texture-set key -> { texture, rects: Map(texture -> [u, v, su, sv]) }
   const materials = new Map();   // atlas + program key -> material
@@ -172,6 +180,7 @@ export function createBotMerge() {
   function build(vis) {
     const scene = vis.rig.scene;
     const parts = [];
+    let loading = false;
     scene.traverse(o => {
       if (!o.isMesh || o.userData?.botMerged) return;
       if (!shown(o, scene)) return;
@@ -182,8 +191,10 @@ export function createBotMerge() {
         lastWhy = `left out ${o.name}`;
         return;
       }
-      parts.push({ mesh: o, material: mat });
+      if (!pictureReady(texOf(mat))) { lastWhy = `picture loading ${o.name}`; loading = true; return; }
+      parts.push({ mesh: o, material: mat, map: mat.map });
     });
+    if (loading) return null;
     if (parts.length < 2) { lastWhy = 'parts ' + parts.length; return null; }
     // Local mod (60 fps): a man the same parts make (a respawn, the next
     // man in the same kit) takes the geometry built for the first, and only
@@ -334,7 +345,8 @@ export function createBotMerge() {
   function intact(rec) {
     if (rec.rig !== rec.vis.rig) return false;
     for (const p of rec.parts) {
-      if (p.mesh.material !== p.material || !shown(p.mesh, rec.scene)) return false;
+      // A level skin hands his material another picture after the merge.
+      if (p.mesh.material !== p.material || p.material.map !== p.map || !shown(p.mesh, rec.scene)) return false;
     }
     return true;
   }

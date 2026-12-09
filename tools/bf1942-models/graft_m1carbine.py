@@ -547,15 +547,16 @@ def marine_donor(poses: Path) -> Path | None:
     return donor
 
 
-def share_images(doc: dict, binary: bytearray, poses: Path, soldier: str) -> bytearray:
+def share_images(doc: dict, binary: bytearray, poses: Path, soldier: str,
+                 donor: str = DONOR, skip: str = NAME) -> bytearray:
     """A freshly extracted pose's embedded images, by name, for the store
     copies this soldier's and the StG 44's shipped poses already use (the
     extractor's own decode of a texture is not always the tree's byte for
     byte, and `optimise_mesh.py` refuses a key that holds other pixels).
     Returns the binary without the images' bytes."""
     uris = {}
-    for path in sorted(poses.glob(f"{soldier}__*.pose.glb")) + sorted(poses.glob(f"*__{DONOR}.pose.glb")):
-        if NAME in path.name:
+    for path in sorted(poses.glob(f"{soldier}__*.pose.glb")) + sorted(poses.glob(f"*__{donor}.pose.glb")):
+        if skip in path.name:
             continue
         other, _ = read_glb(path)
         for img in other.get("images", []):

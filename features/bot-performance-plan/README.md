@@ -546,3 +546,7 @@ Nothing measurable in the owner's run nor in the pane: taken out of rest-batch.j
 ### Published (2026-11-20, the owner's request): version fe578201
 
 Rounds 10-16 live on 1942reforged.com (`npm run build && npm run deploy` in `tools/bf1942-models/deploy`): the rest batch (bodies, severed parts and kits at rest), bodies batched once they lie still, the whole-body shadows of seated and unmerged men, the ragdoll fixes, particle culling, the diagnostics' breakdowns and the A/B run; the driven hull merge and the batched-tree hiding gone. 14 files uploaded; rest-batch.js, vehicle-detail.js, bot-visuals.js and map.html read back from the live site byte for byte. A live Berlin round with 64 bots ran 35 s with no error, the batch drawing (`at rest` in `draws by`).
+
+## Far men in a wrong, shiny coat (2026-12-09)
+
+Reported: US Marines sometimes drawn with a metallic-looking texture, right again up close. The merged far men (`bot-merge.js`, past 15 m) paint one atlas from the parts' pictures and keep it. Two ways it went stale: a picture still loading drew nothing into the atlas, and a level skin (`level-skin.js`) hands the material another `map` after the merge, which `intact` did not notice. Now a man whose pictures have not arrived is drawn unmerged and tried again 3 s later, and a part whose `map` changed since the merge rebuilds it. Not seen in the game by Claude; the owner checks. `?botmerge=0` turns the merge off, to tell whether it is the cause.

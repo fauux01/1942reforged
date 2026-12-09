@@ -249,3 +249,10 @@ changes.
   hung directly rather than through a switch. The switch path is unchanged from
   the first pass.
 
+
+## The Kit Inspector slings the primary; tubes stand upright (2026-12-09)
+
+- `kits.html` now hangs the kit's primary on his back while he holds anything else, through the game's own `slingPrimary`. Its dresser (`kit-worn.js`) marks its parts `kitPart` as `soldier-dress.js` does, so the sling finds his pack the same way.
+- Reported: the bazooka and Panzerschreck floating off the back for the Japanese, Soviet, US and Marine anti-tank classes (and the French, Italians, British commandos and German elites), while the German and British ones, standing upright beside the rocket frame or PIAT carrier, looked right. Measured along the tube: laid diagonally over a pack it touched the pack's middle alone and stood 0.15 to 0.3 m off his shoulder and hip, and to stay between belt and head it leaned about 50 degrees, its ends 0.5 to 0.6 m out past his sides.
+- Now every slung item stands upright beside a pack (the `over` placement and the `slingBeside` mark are gone), and a tube (past `besideMax`) on a man with no pack stands upright up his back, foot at his belt, muzzle over his head. Rifles and guns without a pack keep the diagonal.
+- Checked in the Kit Inspector, every anti-tank class of the three packs: the tube spans the same envelope as the German one (0.10 to 0.36 m behind his spine, its foot at his belt).

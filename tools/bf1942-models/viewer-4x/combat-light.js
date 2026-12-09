@@ -32,6 +32,9 @@ export const FLASH = {
     // flicker, re-lit a few times a second by blast-fx.js while it burns.
     // Low: it must not outbid the muzzle flashes for the slots.
     fire: { radius: 13, power: 1.5, color: [1.0, 0.48, 0.16], life: 0.32 },
+    // Local mod (features/m2-flamethrower): the M2's stream, re-lit on every
+    // gel round (ten a second), so it reads as one warm, flickering light.
+    flame: { radius: 15, power: 2.1, color: [1.0, 0.56, 0.22], life: 0.18 },
   },
   /** Farther than this from the camera a flash is not lit (m). */
   range: 260,
@@ -149,6 +152,8 @@ export function flashKindOf(stats) {
   // from a plane, there's no reason for this to happen").
   if (stats.velocity === 0) return null;
   const p = stats.projectile ?? stats.round ?? null;
+  // The M2: burning gel, no powder (features/m2-flamethrower).
+  if (p?.flameGel) return 'flame';
   const kind = String(p?.kind ?? '').toLowerCase();
   if (/grenade|mine|charge/.test(kind)) return null;
   // A blade: the knife's stab is a FireArms like any gun, its round a

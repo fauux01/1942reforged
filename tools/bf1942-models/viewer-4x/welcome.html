@@ -129,8 +129,6 @@
     <p class="wl-lead">An unofficial, heavily modified remake of Battlefield 1942, the 2002 classic, with its maps, vehicles and bots, running in a web page. Nothing to install: pick a battlefield and play.</p>
     <div class="wl-cta">
       <a class="wl-btn" href="play/index.html" data-play>Play now<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg></a>
-      <a class="wl-btn2" href="https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.exe" data-act="windows" title="Beta: new and not fully tested. Windows may warn on first run (More info, then Run anyway).">Download for Windows (beta)</a>
-      <a class="wl-btn2" href="https://github.com/fauux01/1942reforged/releases/latest/download/1942Reforged.dmg" data-act="mac" title="Beta: new and not fully tested. On first open macOS refuses it: open System Settings, Privacy &amp; Security, and choose Open Anyway.">Download for Mac (beta)</a>
     </div>
     <div class="wl-facts">
       <div><small>First battle</small><b>about 250 MB to download</b></div>
@@ -194,8 +192,6 @@ const rights = createRightsDialog(document.body);
 for (const b of document.querySelectorAll('[data-act="contact"]')) b.addEventListener('click', () => rights.open());
 const gh = document.querySelector('[data-act="github"]');
 if (PROJECT_LINKS.github) { gh.hidden = false; gh.href = PROJECT_LINKS.github; gh.target = '_blank'; gh.rel = 'noopener'; }
-// Already in the desktop app (tools/reforged-desktop): no download offer.
-if (navigator.userAgent.includes('Electron')) for (const a of document.querySelectorAll('[data-act="windows"], [data-act="mac"]')) a.style.display = 'none';
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && rights.isOpen) rights.close(); });
 </script>
 </body>

@@ -8,6 +8,7 @@ import * as THREE from './vendor/three.module.js';
 import { sampleCurve } from './round-visuals.js';
 import { syncLoadedRounds } from './loaded-rounds.js';
 import { firePeriod } from './fire-timer.js';
+import { flameRelease, flameTrigger } from './flame-ignite.js';
 
 // The round's timer and the tick it runs on (`fire-timer.js`), for the
 // modules that already import them from here.
@@ -160,13 +161,18 @@ export function advanceGroups(guns, dt) {
       group.markHeld = !!group.firing;
       continue;
     }
+    // Local mod (flame-ignite.js): the M2 lights before its first round.
+    const gel = !!guns.onIgnite && !!group.stats?.projectile?.flameGel;
+    if (gel && !group.firing) flameRelease(guns, group);
     if (group.firing) {
       active = true;
       // `handleMessage` marks the trigger held (`+0x225`) on every tick the
       // fire message passes the reload and overheat gates, round or no round
       // (`0x08289907`): a held trigger never releases between its rounds.
       group.soundHeld = true;
-      if (group.cooldown <= 0 && hasRound(guns, group)) {
+      if (gel && flameTrigger(guns, group, dt, hasRound(guns, group))) {
+        // Lighting: no round yet.
+      } else if (group.cooldown <= 0 && hasRound(guns, group)) {
         guns.fireShot(group);
         group.cooldown = firePeriod(group.stats.roundOfFire);
       }

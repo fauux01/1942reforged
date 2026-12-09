@@ -24,7 +24,7 @@ import { esc, fitStage, useTheme } from './stage.js';
 import { CLASS_NAMES, nationInfo, loadoutLine, titleCase } from './map-copy.js';
 import { kitClassKey } from '../scoreboard.js';
 import { flagSide } from '../spawn-flags.js';
-import { pickVariant } from '../kit-variants.js';
+import { levelVariants, pickVariant } from '../kit-variants.js';
 import { SPECTATOR, startSpectating } from '../spectator.js';
 
 const ARROW = '<svg class="ui-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>';
@@ -165,7 +165,7 @@ export function createModernDeploy(page) {
       // Local mod (kit-variants.js): a class with a second kit gets a switch
       // between the two, the base's weapon and the variant's.
       const base = row?.variantOf ? kits[row.variantOf] : row;
-      const variants = (base?.variants ?? []).filter(v => kits[v.kit]);
+      const variants = levelVariants(base, page.currentDir).filter(v => kits[v.kit]);
       const options = variants.length
         ? [{ id: '', label: variants[0].base ?? 'Standard' }, ...variants.map(v => ({ id: v.id, label: v.label }))] : null;
       rows.push({

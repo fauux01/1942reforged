@@ -49,6 +49,18 @@ cd tools/bf1942-models && python3 serve_viewer.py 5290 viewer-4x
 
 then open http://localhost:5290/play/index.html.
 
+The level extraction leaves out the menu and weapon-change sounds; write them
+with:
+
+```bash
+cd tools/bf1942-models && python3 extract_menu_sounds.py --out viewer-4x/maps/_shared/sounds
+```
+
+A few weapons are brought in from other games or made by hand (the Soviet
+shovel, TT-33 and PPSh-41, the M91, the mines, the smoke grenade, the M1
+Carbine, M3 and M2). They are not in the retail archives. A tree without
+their models keeps the retail weapon in their place.
+
 ## License
 
 The code is [MIT](LICENSE), as the bfstats.io code it started from.

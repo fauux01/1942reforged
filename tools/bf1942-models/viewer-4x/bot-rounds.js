@@ -138,7 +138,10 @@ export function createBotRounds(page) {
    */
   botRounds.noteWeapon = (name, fireArms) => {
     if (!name || templates.has(name) || !fireArms) return;
-    const entry = { fireArms, launches: launchesDrawnRound(fireArms), throws: throwsRound(fireArms),
+    // The M2's gel (features/m2-flamethrower) is lobbed on the arc that
+    // lands it, as a throw is, not fired down the eye.
+    const entry = { fireArms, launches: launchesDrawnRound(fireArms),
+                    throws: throwsRound(fireArms) || !!fireArms.projectile?.flameGel,
                     scene: null, failed: false };
     // Local mod (ballistics.js): a firearm's bullet flies too, as the human's
     // does, so it takes time to arrive and drops; not a stab or a pellet

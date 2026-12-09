@@ -35,9 +35,14 @@ export function creditSections({ owner = PROJECT_LINKS.owner } = {}) {
     ]],
     ['Sound', [
       ['Distant gunfire reference', 'superphat, on Freesound', 'Recording #417690, used to tune the distant combat sound'],
+      ['M2 flamethrower fire', 'AslakHostaker, on Freesound', 'freesound.org/people/AslakHostaker/sounds/395039  ·  CC0. Cut into the stream\'s start, loop and end.'],
+      ['M2 flamethrower gas hiss', 'HunteR4708, on Freesound', 'freesound.org/people/HunteR4708/sounds/256511  ·  CC0. Cut into the hiss before the stream lights.'],
     ]],
     ['Models and effects', [
       ['M1 Carbine', 'roelandvermeulen, on Sketchfab', 'sketchfab.com/3d-models/m1-carbine-d9edbccc56fe4b6db765ebc494dc2ceb  ·  CC Attribution (CC BY 4.0). Changed: sights reworked and fitted to the game\'s hands and animations.'],
+      ['PPSh-41', 'Michael Egorov, on Sketchfab', 'sketchfab.com/3d-models/ppsh-41-4b17940cceeb4e5da0bc4f4631d6d719  ·  CC Attribution (CC BY 4.0). Changed: reduced for the game, the jacket vents and drum detail baked into the texture, fitted to the game\'s hands and animations.'],
+      ['M3 Grease Gun', 'FPReloads, on Sketchfab', 'sketchfab.com/3d-models/m3-grease-gun-58ff75f71cc04ecda241915e042917ff  ·  CC Attribution (CC BY 4.0). Changed: reduced for the game, fitted to the game\'s hands and animations.'],
+      ['M2-2 flamethrower', 'Lorenzo Dragotto, on Sketchfab', 'sketchfab.com/3d-models/flamethrower-m2-2-daa437671b3e48379b198489fe795fb9  ·  CC Attribution (CC BY 4.0). Changed: reduced and retextured for the game, split into gun, tanks and hose, the hose rigged to hang between them.'],
       ['Explosion flipbooks', 'Unity Technologies, Unity Labs', 'Explosion01 and Explosion02 from the free Unity Labs VFX assets, packed into the fireball sheet.'],
       ['Close-up flame idea', '@wolffo/three-fire', 'MIT License. A flame drawn as a box raymarched through noise; the shader here is written for this game.'],
     ]],

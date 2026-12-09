@@ -35,9 +35,10 @@ import { createBlastVolume } from './blast-volume.js';
 import { createBlastFlames } from './blast-flame.js';
 
 import {
-  BLAST_FX, TIERS, BURN_AFTER,
+  BLAST_FX, TIERS, BURN_AFTER, FLAME_JET,
 } from './blast-tiers.js';
 
+export { FLAME_JET } from './blast-tiers.js';
 export { BLAST_FX, RETAIL_SKIP, TIERS, PLANE_WRECK_BURN, classifyBlast, vehicleTier } from './blast-tiers.js';
 
 // The atlas: 4 x 4 cells (make_blast_atlas.py).
@@ -169,7 +170,11 @@ void main() {
   vec3 ax = right, ay = up;
   if ( aF.z > 0.0 ) {
     vec3 vv = ( viewMatrix * vec4( vel, 0.0 ) ).xyz;
-    vec2 d = vv.xy;
+    // Its motion as the eye sees it: across, and toward the vanishing point
+    // as it goes away (a stream seen from behind its gunner is not a row
+    // of dots).
+    vec3 c = ( viewMatrix * vec4( pos, 1.0 ) ).xyz;
+    vec2 d = vv.xy + c.xy * vv.z / max( - c.z, 0.5 );
     float sp = length( d );
     if ( sp > 0.5 ) {
       d /= sp;
@@ -595,6 +600,137 @@ export function createBlastFx(page) {
     return { tier: tierName, env };
   }
 
+  // Local mod (features/m2-flamethrower): the M2's stream (FLAME_JET).
+  let jetBudget = FLAME_JET.perFrame;
+  function jetLod(x, y, z) {
+    const c = page.camera?.position;
+    const d = c ? Math.hypot(c.x - x, c.y - y, c.z - z) : 0;
+    return d > FLAME_JET.far ? 0 : d > FLAME_JET.thin ? 0.4 : 1;
+  }
+  /** Where a particle born at `p` with velocity `v` is `d` s later, by the
+   *  shader's own drag and lift (no wind): for smoke started where it is. */
+  function ahead(p, v, k, g, d) {
+    const e = (1 - Math.exp(-k * d)) / k, ty = -g / k;
+    return [p[0] + v[0] * e, p[1] + ty * d + (v[1] - ty) * e, p[2] + v[2] * e];
+  }
+  /** One slice of the stream at `(x, y, z)`, its round flying at `v`, `age`
+   *  seconds off the nozzle. */
+  function flameJet(x, y, z, vx, vy, vz, age) {
+    if (!FLAME_JET.on || jetBudget <= 0 || !attach()) return;
+    const lod = jetLod(x, y, z);
+    if (!lod || Math.random() > lod) return;
+    // The first metres: thin streaks along the flight, white-hot to orange,
+    // that show its speed before it balls up.
+    const st = FLAME_JET.streak;
+    if (age < st.until) {
+      const w = age / st.until;
+      for (let i = 0; i < st.n; i++) {
+        const j = st.spread * (0.3 + w);
+        emit(MODE_GLOW, CELL_GLOW, x + rand(-0.05, 0.05), y + rand(-0.05, 0.05), z + rand(-0.05, 0.05),
+          vx * rand(0.8, 0.95) + rand(-j, j), vy * rand(0.8, 0.95) + rand(-j, j), vz * rand(0.8, 0.95) + rand(-j, j),
+          rand(st.life[0], st.life[1]), st.size[0] + (st.size[1] - st.size[0]) * w, st.size[1] * (1 + w), 1.5, 0,
+          1, 0.85 - 0.35 * w, 0.55 - 0.4 * w, 1, st.glow, rand(st.stretch[0], st.stretch[1]));
+      }
+      jetBudget -= st.n;
+      if (age < st.until * st.balls || FLAME_JET.only === 'streaks') return;
+    }
+    if (FLAME_JET.only === 'streaks') return;
+    const b = FLAME_JET.ball;
+    const open = Math.min(1, Math.max(0, age - st.until * st.balls) / FLAME_JET.open);
+    const s0 = b.s0 + (b.s1 - b.s0) * open;
+    const keep = rand(b.keep[0], b.keep[1]);
+    const j = 0.5 + 2.4 * open;
+    const v = [vx * keep + rand(-j, j), vy * keep + rand(-j, j) * 0.6 + 0.4, vz * keep + rand(-j, j)];
+    const p = [x + rand(-0.1, 0.1) * s0, y + rand(-0.1, 0.1) * s0, z + rand(-0.1, 0.1) * s0];
+    // Hotter close in, cooler and sootier as it opens. The body of the
+    // stream is the procedural ball, which holds its heat; some slices are a
+    // rendered fuel ball, for the roll and the soot it turns to.
+    const heat = b.heat[0] + (b.heat[1] - b.heat[0]) * open;
+    const life = rand(b.life[0], b.life[1]) * (0.75 + 0.5 * open);
+    // Drawn out along their way while they are fast, rounder as the drag
+    // slows them (the shader stretches by the speed on screen).
+    const stretch = b.stretch[0] + (b.stretch[1] - b.stretch[0]) * open;
+    if (BLAST_FX.flipbook && Math.random() < b.flip * open) {
+      emit(MODE_FLIP, FLIP_SHEET[1], p[0], p[1], p[2], v[0], v[1], v[2],
+        life * 1.3, s0 * 1.2, s0 * rand(b.grow[0], b.grow[1]) * 1.2, b.drag, -b.lift,
+        b.flipHeat, 0.8, 0.5, 1, 0, stretch * 0.6, 0.15);
+    } else {
+      emit(MODE_FIREBALL, CELL_FIREBALL, p[0], p[1], p[2], v[0], v[1], v[2],
+        life, s0, s0 * rand(b.grow[0], b.grow[1]), b.drag, -b.lift,
+        heat, 1, 1, 1, 0, stretch, 0.15);
+    }
+    jetBudget--;
+    // A white-hot heart in the young part of the stream.
+    if (open < 0.35) {
+      emit(MODE_GLOW, CELL_GLOW, p[0], p[1], p[2], v[0], v[1], v[2], 0.09, s0 * 0.5, s0 * 0.9, b.drag, 0,
+        1, 0.7, 0.35, 0.8, 1.6, 0.6);
+      jetBudget--;
+    }
+    // Black smoke, started where its fire will be when it has cooled.
+    const sm = FLAME_JET.smoke;
+    if (open > 0.15 && Math.random() < sm.chance * lod) {
+      const d = sm.after * rand(0.8, 1.3);
+      const q = ahead(p, v, b.drag, -b.lift, d);
+      const sh = sm.shade * rand(0.8, 1.25);
+      emit(MODE_SMOKE, CELL_SMOKE + ((Math.random() * 4) | 0), q[0], q[1], q[2],
+        rand(-0.4, 0.4), sm.rise * rand(0.8, 1.4), rand(-0.4, 0.4),
+        rand(sm.life[0], sm.life[1]), sm.s0 + s0 * 0.6, rand(sm.s1[0], sm.s1[1]), 0.5, -0.8,
+        sh, sh * 0.95, sh * 0.9, 0.92, 0.5, 0, 1, d);
+      jetBudget--;
+    }
+  }
+  /** The fireball off the nozzle as a round leaves it: out fast, slowed hard. */
+  function flameBurst(x, y, z, vx, vy, vz) {
+    if (!FLAME_JET.on || jetBudget <= 0 || !attach() || !jetLod(x, y, z)) return;
+    emit(MODE_FIREBALL, CELL_FIREBALL, x, y, z, vx * 0.7, vy * 0.7 + 0.5, vz * 0.7,
+      rand(0.18, 0.26), 0.12, rand(0.6, 0.85), 7, -1, 1.3, 1, 1, 1, 0, 0, 0);
+    emit(MODE_GLOW, CELL_GLOW, x, y, z, vx * 0.2, vy * 0.2, vz * 0.2, 0.05, 0.18, 0.4, 4, 0,
+      1, 0.8, 0.5, 1, 2.2);
+    jetBudget -= 2;
+  }
+  /** Local mod (flame-nozzle.js): at the M2's nozzle, along `d` (a unit
+   *  vector), `n` sparks thrown out and falling, a pilot flame's lick if
+   *  `pilot`, and `smoke` puffs of pale smoke. */
+  function flameNozzle(x, y, z, dx, dy, dz, n = 0, pilot = false, smoke = 0) {
+    // Not held to `jetBudget`: the stream spends it all, and these are a few.
+    if (!FLAME_JET.on || !attach() || !jetLod(x, y, z)) return;
+    for (let i = 0; i < n; i++) {
+      const v = rand(2.5, 6);
+      emit(MODE_GLOW, CELL_GLOW, x, y, z,
+        dx * v + rand(-1.2, 1.2), dy * v + rand(-0.4, 1.4), dz * v + rand(-1.2, 1.2),
+        rand(0.15, 0.45), rand(0.025, 0.04), 0.01, 1, 9.8, 1, 0.62, 0.25, 1, 3, 1.5);
+    }
+    if (pilot) {
+      emit(MODE_FIREBALL, CELL_FIREBALL, x + dx * 0.03, y + dy * 0.03, z + dz * 0.03,
+        dx * 0.8, dy * 0.8 + 0.3, dz * 0.8, rand(0.1, 0.18), 0.035, rand(0.07, 0.11), 3, -0.6,
+        1, 1, 1, 1, 1.2);
+    }
+    for (let i = 0; i < smoke; i++) {
+      const sh = FLAME_JET.nozzleSmoke * rand(0.92, 1.05);
+      emit(MODE_SMOKE, CELL_SMOKE + ((Math.random() * 4) | 0), x + dx * 0.1, y + dy * 0.1, z + dz * 0.1,
+        dx * rand(0.3, 0.8) + rand(-0.15, 0.15), dy * 0.5 + rand(0.25, 0.5), dz * rand(0.3, 0.8) + rand(-0.15, 0.15),
+        rand(1.2, 2), 0.08, rand(0.45, 0.7), 0.8, -0.25, sh, sh, sh, 0.45, 0, 0, 1, i * 0.05);
+    }
+    jetBudget -= n + (pilot ? 1 : 0) + smoke;
+  }
+  /** Burning gel striking something: it splashes and balls up, then smokes. */
+  function flameSplash(x, y, z) {
+    if (!FLAME_JET.on || !attach() || !jetLod(x, y, z)) return;
+    const sm = FLAME_JET.smoke;
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * 6.283, o = rand(1, 2.5);
+      emit(BLAST_FX.flipbook ? MODE_FLIP : MODE_FIREBALL, BLAST_FX.flipbook ? FLIP_SHEET[1] : CELL_FIREBALL,
+        x, y + 0.3, z, Math.cos(a) * o, rand(1, 2.2), Math.sin(a) * o,
+        rand(0.7, 1), rand(0.5, 0.8), rand(1.8, 2.6), 2.2, -1.6, 1, 1, 0.5, 1, 0, 0, 0.15, i * rand(0.02, 0.08));
+    }
+    const sh = sm.shade * rand(0.9, 1.2);
+    emit(MODE_SMOKE, CELL_SMOKE + ((Math.random() * 4) | 0), x, y + 1, z,
+      rand(-0.3, 0.3), sm.rise * rand(1, 1.5), rand(-0.3, 0.3),
+      rand(sm.life[0], sm.life[1]), 1.2, rand(sm.s1[0], sm.s1[1]), 0.5, -0.8,
+      sh, sh * 0.95, sh * 0.9, 0.9, 0.9, 0, 1, rand(0.25, 0.45));
+    page.light?.('flame', [x, y + 0.8, z], 0.8);
+  }
+
   function addSource(src) {
     if (sources.length >= BLAST_FX.maxSources) {
       // The oldest ground fire gives way; a wreck's fire is kept.
@@ -618,7 +754,7 @@ export function createBlastFx(page) {
     // flash term turned every lit surface black (2026-12-04).
     if (!(spec?.flames > 0) || !(spec.smoke >= 0) || !attach()) return null;
     const x = at?.[0] ?? at?.x ?? 0, y = at?.[1] ?? at?.y ?? 0, z = at?.[2] ?? at?.z ?? 0;
-    const src = addSource({ x, y, z, node, life: spec.life * rand(0.9, 1.15), flames: spec.flames, smoke: spec.smoke, ground: false, offsetY: 0.6 });
+    const src = addSource({ x, y, z, node, life: spec.life * rand(0.9, 1.15), flames: spec.flames, smoke: spec.smoke, ground: false, offsetY: spec.offsetY ?? 0.6 });
     if (!src) return null;
     return {
       /** The wreck is gone: its fuel burns on where it lay, lower, and dies. */
@@ -673,9 +809,10 @@ export function createBlastFx(page) {
       if (dx * dx + dz * dz > r * r) continue;
       const base = s.y;
       const h = fl * (s.ground ? 2 : 3) * (0.55 + 0.45 * k);
-      if (y < base + h && y + 1.7 > base - 0.3) return true;
+      // The fire itself (truthy): map.html's burning asks whether it is gel.
+      if (y < base + h && y + 1.7 > base - 0.3) return s;
     }
-    return false;
+    return null;
   }
 
   /** The fires whose flames are volumes now: the nearest few, in range. */
@@ -767,7 +904,8 @@ export function createBlastFx(page) {
           1, 0.5, 0.15, 1, 3, 0.8, 1);
       }
       // Its flicker on what is round it, a few times a second (combat-light.js).
-      if (!s.ground || fl > 0.9) {
+      // Local mod (features/m2-flamethrower): the gel's small fires too.
+      if (!s.ground || fl > 0.9 || s.gel) {
         s.carryL += dt * 7;
         if (s.carryL >= 1) {
           s.carryL = 0;
@@ -793,6 +931,10 @@ export function createBlastFx(page) {
     blast,
     burn,
     burningAt,
+    flameJet,
+    flameBurst,
+    flameSplash,
+    flameNozzle,
     /** The meshes built now, for the warm-up to compile. */
     /** A flame or fireball volume is drawn this frame: it wants the world's
      *  depth (map.html `drawLateFx`, post-fx.js `lateDepth`). */
@@ -810,17 +952,22 @@ export function createBlastFx(page) {
       }
     },
     prewarm() { return attach() ? [smokeMesh, fireMesh, ...(volume?.prewarm() ?? []), ...(flames?.prewarm() ?? [])] : []; },
-    /** A ground fire at `at` of `size` (m) for `seconds`. */
-    groundFire(at, size = 1.5, seconds = 12) {
+    /** A ground fire at `at` of `size` (m) for `seconds`; `extra` rides on
+     *  the fire (the M2's gel: `{ gel: true, attacker }`, burning.js). */
+    groundFire(at, size = 1.5, seconds = 12, extra = null) {
       if (!attach()) return null;
-      return addSource({ x: at[0], y: at[1], z: at[2], life: seconds, flames: size / 2, smoke: size / 3.2, ground: true });
+      return addSource({ x: at[0], y: at[1], z: at[2], life: seconds, flames: size / 2, smoke: size / 3.2, ground: true, ...extra });
     },
+    /** Local mod (features/m2-flamethrower): the stream's warm light on what
+     *  is round it, at a point along it (flame-stream.js). */
+    glow(x, y, z, k = 1) { page.light?.('flame', [x, y, z], k); },
     tick(dt) {
       if (!geo || !BLAST_FX.on) {
         if (smokeMesh) smokeMesh.visible = fireMesh.visible = BLAST_FX.on;
         return;
       }
       smokeMesh.visible = fireMesh.visible = true;
+      jetBudget = FLAME_JET.perFrame;
       const scaled = dt * (page.timeScale?.() ?? 1);
       time += scaled;
       if (sources.length && scaled > 0) stepSources(scaled);

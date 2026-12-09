@@ -291,3 +291,7 @@ none with it. `tests/test_asset_retry.py` covers the contract.
   above.
 - Touching the texture codec. That is item 4, and it changes every glb's
   bytes.
+
+## The loading music came in late (2026-12-09)
+
+Reported: the loading screen's music started late in the load. The prefetch opened its 64 concurrent downloads in the same instant the music started. The music is a 6 MB mp3 streamed by an audio element at low priority, and it got a sliver of the link until the bulk was through. map.html now starts the level's show first, which begins the music and the scene glb, and opens the prefetch once the music plays or will not (muted, blocked until a click, failed). It waits 2.5 s at most (`overlay.musicReady`, audio.js `whenAudible`). With sound off it opens at once. Measured on the live site before the change: the music started about 1.7 s after the page opened, once the 245 modules had loaded. That part is unchanged.

@@ -18,6 +18,7 @@ import { VIEW_MOTION, viewMotion } from './view-motion.js';
 import { meetSoldier } from './skeleton-hit.js';
 import { friendlyDamage, roundPasses } from './friendly-fire.js';
 import { calcRecoil } from './recoil.js';
+import { FLAME_IGNITE } from './flame-ignite.js';
 import { CameraShake } from './fire-shake.js';
 import { stepAlt, altBusy } from './hand-alt-fire.js';
 import { wantsSwitch } from './kit-select.js';
@@ -742,7 +743,10 @@ export function createHandFire(page) {
       // less again (on top of the weapon's own `deviation.mod`, which pistols
       // do not have). The owner: "encourage the player to lay down or crouch".
       const steady = recoilShare(hw, page.soldier.stance);
-      page.soldier.recoil.pitch *= steady;
+      // Local mod (flame-ignite.js): the M2 shoves back as its stream lights.
+      const kick = hw.group?.flameKick ? FLAME_IGNITE.kick : 1;
+      if (hw.group) hw.group.flameKick = false;
+      page.soldier.recoil.pitch *= steady * kick;
       page.soldier.recoil.yaw *= steady;
     }
   };

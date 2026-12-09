@@ -30,6 +30,7 @@ import { TORSO_ROOT_BONE, aimOfPitch, bendTorso, makeAimBend, stanceBends, unben
 import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
 import { GFX, SHADOW_ONLY_LAYER } from './gfx-lab.js';
+import { BURN_CLIPS } from './burning.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -224,7 +225,10 @@ export function createFootBody(page) {
     // Local mod: the strafes, Mixamo's retargeted onto the biped's legs
     // (`STRAFE_FAMILIES`). A tree without the file strafes on the forward clip.
     const strafe = await footBundle(STRAFE_BUNDLE);
-    return [...lower, ...upper, ...chute, ...swim, ...climb, ...die, ...hit, ...blast, ...strafe];
+    // Local mod (burning.js): the burn agony, the owner's Mixamo clip on the
+    // whole body. A tree without the file burns men to death standing.
+    const burn = await footBundle(BURN_CLIPS.bundle);
+    return [...lower, ...upper, ...chute, ...swim, ...climb, ...die, ...hit, ...blast, ...strafe, ...burn];
   }
 
   /** The death bundle's clips (`gaits/die.gait.glb`), for a body that is not
@@ -405,6 +409,10 @@ export function createFootBody(page) {
         : kind === 'reload' ? body.reloads : body.stabs;
     const action = set?.[page.soldier?.stance === 'prone' ? 'prone' : 'stand'];
     if (!action) return false;
+    // Local mod (features/m2-flamethrower): the M2 is held at the hip
+    // (ppsh-hold.js `carry`); the Thompson's torso fire, the gun put up to
+    // the cheek and restarted each second, threw it down at every restart.
+    if (kind === 'fire' && page.handWeapon?.group?.stats?.projectile?.flameGel) return true;
     if (kind === 'fire' && body.stab?.action === action && body.stab.left > 0) return true;
     // A reload is not cut short by the round that emptied the magazine.
     if (kind === 'fire' && body.stab?.kind === 'reload' && body.stab.left > 0) return false;
