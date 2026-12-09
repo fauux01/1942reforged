@@ -934,8 +934,15 @@ const postFxOpts = postFxOptions(renderQuery);
 // address asks for them (`?fx=`).
 if (window.BF_GFX_DEFAULT === false && !renderQuery.has('fx')) postFxOpts.enabled = false;
 const dprOverride = Number(renderQuery.get('dpr'));
-const retinaRatio = (dprOverride > 0 && dprOverride <= 4 ? dprOverride : Math.min(devicePixelRatio, 2)) >= 1.75;
-const postMsaa = msaa.antialias && (!retinaRatio || renderQuery.get('postaa') === '1');
+const drawRatio = dprOverride > 0 && dprOverride <= 4 ? dprOverride : Math.min(devicePixelRatio, 2);
+const retinaRatio = drawRatio >= 1.75;
+// Local mod (features/performance-60fps): a 4K-class screen at a lower ratio
+// (a Windows 4K monitor at 100-150 % scaling) draws as many pixels as a
+// retina one, and the same 4x half-float target took Wake from 60 fps to 34
+// at 3840x2160 on the M1 Max, no bots. Seven megapixels and up go without it
+// too; 2560x1440 and 3440x1440 keep it.
+const bigScreen = screen.width * screen.height * drawRatio * drawRatio >= 7e6;
+const postMsaa = msaa.antialias && ((!retinaRatio && !bigScreen) || renderQuery.get('postaa') === '1');
 // Local mod (60 fps): every material draws in ONE pass. three.js draws a
 // see-through, double-sided material twice, back faces then front, and flags
 // it changed (`material.needsUpdate = true`) before each pass, so every such
@@ -6545,7 +6552,12 @@ function draw3d(dt) {
   // Local mod: aimed down a stationary gun's sights, its near parts out of
   // the world's pass, drawn blurred after it (mg-feel.js).
   mgFeel.beforeWorld(camera);
-  renderer.render(scene, camera);
+  // Local mod (features/performance-60fps): on a frame the sea's reflection
+  // was drawn, its pass walked the whole scene a moment ago and nothing has
+  // moved since; a second walk of its 26,000 nodes was 1.7-2 ms on Wake.
+  const walkWorld = scene.matrixWorldAutoUpdate;
+  if (WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
+  try { renderer.render(scene, camera); } finally { scene.matrixWorldAutoUpdate = walkWorld; }
   // The name tags off this very camera, the view motions still on it, so a
   // tag stays over the head it names while the view bobs and shakes (the
   // owner, 2026-11-17: they were projected after the motions were undone).

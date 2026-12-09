@@ -51,6 +51,13 @@ export const WATER_REFLECT = {
   gate: PARAMS.get('watergate') !== '0',
   /** The mirrored view's far plane, at most (m). */
   far: 3000,
+  /** Local mod (features/performance-60fps): drawn every `every`-th frame;
+   *  between, the sea keeps the last one with the camera it was drawn from
+   *  (`uReflectVP`), so the still world stays where it was. The pass cost
+   *  5.5-5.7 ms of CPU a frame on Wake with 64 bots, the sea in view, at
+   *  1920x1080 (44 fps against 59 without). `?waterreflectevery=1` every frame. */
+  every: Math.max(1, Number(PARAMS.get('waterreflectevery')) || 2),
+
   /** The last frame: drawn or not, and its cost (ms). */
   stats: { drawn: false, ms: 0, w: 0, h: 0, seaSeen: null },
 };
@@ -74,6 +81,8 @@ export const REFLECTION_HIDDEN = new Set();
 
 export function createWaterReflection(page) {
   let target = null;
+  let skipped = 0;           // frames the last reflection has stood for
+  let fresh = false;         // a reflection drawn since the sea came into view
   const cam = new THREE.PerspectiveCamera();
   cam.name = 'water reflection camera';
   const plane = new THREE.Plane();
@@ -174,7 +183,12 @@ export function createWaterReflection(page) {
       const sea = !WATER_REFLECT.gate || !want || seaSeen();
       WATER_REFLECT.stats.seaSeen = WATER_REFLECT.gate && want ? sea : null;
       u.uReflectOn.value = want && sea ? 1 : 0;
-      if (!want || !sea) return;
+      // The last one stands for this frame while it is fresh (drawn on the
+      // frame before, not before the sea went out of view).
+      if (!want || !sea) { fresh = false; return; }
+      if (fresh && ++skipped < WATER_REFLECT.every) return;
+      skipped = 0;
+      fresh = true;
       const renderer = page.renderer;
       renderer.getDrawingBufferSize(size);
       const w = Math.max(64, Math.round(size.x * WATER_REFLECT.scale));

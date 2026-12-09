@@ -330,6 +330,7 @@ folder answers.
 | [mesh-viewer-performance](mesh-viewer-performance/README.md) | build | Why does the map page stutter while firing, and which hot-path rules prevent it? |
 | [bot-fight-performance](bot-fight-performance/README.md) | build | Where does frame time go in a 16-bot fight, and what is left? |
 | [benchmark-63-bots](benchmark-63-bots/README.md) | build | How fast is a 63-bot match, measured the same way on every machine, and what did the first pass cut? |
+| [performance-60fps](performance-60fps/README.md) | fix | Why did 64-bot matches sit at 30 fps, what costs the frame, and what was cut? |
 | [webgpu-feasibility](webgpu-feasibility/README.md) | research | Would moving the map page to three.js's WebGPURenderer make it faster, what would the port and the r169 -> current upgrade cost, and should we do it? |
 | [twelve-bot-performance-sweep](twelve-bot-performance-sweep/README.md) | build | Why did twelve bots on Bocage cut sound, show black squares and stutter? |
 | [webgl-context-restore](webgl-context-restore/README.md) | fix | How does the map page keep playing when the GPU takes its WebGL context, without a reload? |

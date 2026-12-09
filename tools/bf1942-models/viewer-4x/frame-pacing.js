@@ -66,6 +66,15 @@ const LATE_SHARE = 0.5;
  *  (map.html `?pacehold=0`) keeps the 75th percentile there too. */
 const HOLD_QUANTILE = 0.5;
 
+/** Local mod (features/performance-60fps): a beat that would cost frames
+ *  is not held. Unpaced, a frame of mean cost m is shown about every
+ *  max(m, refresh) ms; a beat more than LOOSE_ENTER times that draws every
+ *  callback instead, till the beat comes back under LOOSE_LEAVE times it.
+ *  A 60 Hz screen with 16.5 ms frames was held at 30 fps where unpaced it
+ *  ran 54; a 144 Hz one with 7.5 ms frames at 72 where unpaced ran 87. */
+const LOOSE_ENTER = 1.2;
+const LOOSE_LEAVE = 1.08;
+
 export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdPreferred = true } = {}) {
   const p = String(param ?? 'auto').toLowerCase();
   const offParam = p === '0' || p === 'off';
@@ -74,7 +83,8 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
   let off = offParam;
   let benchOff = false;
   let userOff = false;
-  const reset = () => { resetWindows(); beat = 0; shown = 0; probe = null; };
+  const reset = () => { resetWindows(); beat = 0; shown = 0; probe = null; loose = false; };
+  let loose = false;          // the beat would cost frames: every callback draws
   const fixed = !off && p !== 'auto' && Number(p) > 0 ? 1000 / Number(p) : 0;
 
   let refresh = 1000 / 60;   // the screen's refresh interval, measured
@@ -231,7 +241,7 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
     due(now) {
       if (off) return true;
       measureRefresh(now);
-      if (!beat || !shown) return true;
+      if (!beat || !shown || loose) return true;
       // A little slack for the time stamp; never a whole refresh (the refresh
       // read can be a multiple of the screen's own while the beat holds).
       return now - shown >= beat - Math.min(2, refresh * 0.5);
@@ -254,6 +264,13 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
       costs.push(cost);
       if (costs.length > WINDOW) costs.shift();
       choose(at);
+      if (!fixed && beat && costs.length >= 10) {
+        let sum = 0;
+        for (const c of costs) sum += c;
+        const ratio = beat / Math.max(refresh, sum / costs.length);
+        if (ratio > LOOSE_ENTER) loose = true;
+        else if (ratio < LOOSE_LEAVE) loose = false;
+      }
     },
     /** Local mod (bench.js): draw every callback while `on`, then back to
      *  the mode the page asked for, its windows started afresh. */
@@ -270,7 +287,7 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
       off = offParam || benchOff || userOff;
       if (!off) reset();
     },
-    stats: () => ({ refresh: +refresh.toFixed(2), beat: +beat.toFixed(2), fps: beat ? +(1000 / beat).toFixed(1) : null, mode: off ? 'off' : fixed ? 'fixed' : 'auto',
+    stats: () => ({ refresh: +refresh.toFixed(2), beat: +beat.toFixed(2), fps: beat ? +(1000 / beat).toFixed(1) : null, mode: off ? 'off' : fixed ? 'fixed' : loose ? 'loose' : 'auto',
                     probing: !!probe, probeWait, tryPreferred,
                     upBlockedMs: upBlock ? Math.max(0, Math.round(upBlock.until - (lastCall || 0))) : 0, upWait }),
     /** The GPU's time on a frame drawn a little earlier (ms), when the
@@ -287,7 +304,7 @@ export function createFramePacing(param, { preferMs = 0, gpuPaces = false, holdP
       while (drawn.length > 2 && now - drawn[0] > 1100) drawn.shift();
       const span = drawn.length > 1 ? (drawn[drawn.length - 1] - drawn[0]) / 1000 : 0;
       return { fps: span > 0 ? (drawn.length - 1) / span : 0, screenHz: 1000 / refresh,
-               target: !off && beat ? 1000 / beat : null, frameMs: lastCost,
+               target: !off && !loose && beat ? 1000 / beat : null, frameMs: lastCost,
                gpuMs: gpuCosts.length ? lastGpu : null };
     },
   };

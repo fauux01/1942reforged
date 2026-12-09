@@ -83,10 +83,13 @@ export const DEFAULT_VIDEO = Object.freeze({
   // (combat-light.js). Off is the original game's look. Live.
   dynamicLight: true,
   // Local mod (2026-12-08, features/graphics-presets): FRAME PACING
-  // (frame-pacing.js). On, the frames are held to an even beat, which drops
-  // to 30 fps when a typical frame does not fit 60. Off draws every refresh
-  // the screen gives, unevenly. Live; `?pace=` in the address wins.
-  framePacing: true,
+  // (frame-pacing.js). On, the frames are held to an even beat where that
+  // costs no frames. Off (the default since 2026-12-09,
+  // features/performance-60fps: the beat held 64-bot matches at 30 fps)
+  // draws every refresh the screen gives. Stored as `paceFrames`: the old
+  // `framePacing` key held `true` for everyone who ever saved a setting, so
+  // it is not read. Live; `?pace=` in the address wins.
+  paceFrames: false,
 });
 
 /** `Settings/Default/Video{Low,Medium,High}.con`, the files VIDEO
@@ -175,7 +178,7 @@ export function normalizeVideo(value = {}) {
     // and every page drew High whatever the row said.
     detail: clampInt(v.detail, 0, 2, DEFAULT_VIDEO.detail),
     dynamicLight: bool(v.dynamicLight, DEFAULT_VIDEO.dynamicLight),
-    framePacing: bool(v.framePacing, DEFAULT_VIDEO.framePacing),
+    paceFrames: bool(v.paceFrames, DEFAULT_VIDEO.paceFrames),
     // The last mix that matched no preset, which CUSTOM brings back (the
     // game's CUSTOM runs the profile's VideoCustom.con, 0x006af3ba).
     custom: v.custom && typeof v.custom === 'object' ? stripCustom(v.custom) : null,

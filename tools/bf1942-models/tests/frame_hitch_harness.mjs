@@ -40,6 +40,28 @@ out.limited = {
 const free = run(60, 0);
 out.free = { changes: free.length, final: free.at(-1)?.[1] ?? null };
 
+// features/performance-60fps: a beat that costs frames is not held. A
+// 144 Hz screen and frames of 7 ms +- noise: the old pacer drew 73.8 fps
+// where drawing every callback gave 94.6. Each drawn frame keeps the main thread
+// for its cost; the next callback is the first refresh after that.
+function drawn(paced, hz, base, secs = 40) {
+  let seed = 1;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const pacing = createFramePacing(paced ? 'auto' : 'off', { preferMs: 1000 / 60 });
+  const refresh = 1000 / hz;
+  let busy = 0, n = 0;
+  for (let t = 0; t < secs * 1000; t += refresh) {
+    if (t < busy || !pacing.due(t)) continue;
+    let g = 0; for (let i = 0; i < 6; i++) g += rnd();
+    const cost = base + 1.2 * (g - 3);
+    busy = t + cost;
+    pacing.drew(t, cost);
+    if (t > 10000) n++;
+  }
+  return n / (secs - 10);
+}
+out.loose = { paced: drawn(true, 144, 7), unpaced: drawn(false, 144, 7) };
+
 // The keeper: a stand-in for three.js's program list, with its release.
 {
   const programs = [];

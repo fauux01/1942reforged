@@ -95,7 +95,7 @@ export function createVideoApply({ renderer, basePixelRatio, resize, level, root
     }
     FLASH.on = settings.dynamicLight;
     if (!paceForced) {
-      try { pacer()?.setPaced?.(settings.framePacing); } catch { /* before the pacer */ }
+      try { pacer()?.setPaced?.(settings.paceFrames); } catch { /* before the pacer */ }
     }
     if (prev && prev.viewDistance !== settings.viewDistance) {
       try { level()?.applyViewDistance?.(); } catch (error) { console.warn('view distance', error); }

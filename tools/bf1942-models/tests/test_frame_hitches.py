@@ -75,6 +75,11 @@ class FrameHitchTests(unittest.TestCase):
         self.assertAlmostEqual(1000 / 120, free["final"], places=1)
         self.assertLessEqual(free["changes"], 3)
 
+    def test_pacing_never_costs_frames(self) -> None:
+        # features/performance-60fps: the old pacer drew 73.8 here against 94.6 unpaced.
+        loose = self.out["loose"]
+        self.assertGreaterEqual(loose["paced"], loose["unpaced"] * 0.97, loose)
+
 
 if __name__ == "__main__":
     unittest.main()

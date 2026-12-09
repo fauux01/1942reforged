@@ -15,9 +15,10 @@ VIEWER = Path(__file__).resolve().parent.parent / "viewer-4x"
 SCRIPT = """
 import { PRESETS, RETAIL, PERFORMANCE, performanceOf, applyPreset, normalizeVideo, DEFAULT_VIDEO } from './video-settings.js';
 const classic = applyPreset(DEFAULT_VIDEO, PERFORMANCE.classic);
-const kept = normalizeVideo({ ...DEFAULT_VIDEO, detail: 0, dynamicLight: false, framePacing: false });
+const kept = normalizeVideo({ ...DEFAULT_VIDEO, detail: 0, dynamicLight: false, paceFrames: true });
+const oldOn = normalizeVideo({ framePacing: true });
 console.log(JSON.stringify({ PRESETS, RETAIL, PERFORMANCE, classic, classicOf: performanceOf(classic),
-  levels: [1, 2, 3].map(l => performanceOf(applyPreset(DEFAULT_VIDEO, l))), kept }));
+  levels: [1, 2, 3].map(l => performanceOf(applyPreset(DEFAULT_VIDEO, l))), kept, oldOn, DEFAULT_VIDEO }));
 """
 
 
@@ -45,7 +46,12 @@ class GraphicsPresets(unittest.TestCase):
 
     def test_new_rows_survive_a_save(self):
         k = self.r["kept"]
-        self.assertEqual((k["detail"], k["dynamicLight"], k["framePacing"]), (0, False, False))
+        self.assertEqual((k["detail"], k["dynamicLight"], k["paceFrames"]), (0, False, True))
+
+    def test_frame_pacing_is_off_by_default_and_an_old_stored_on_is_ignored(self):
+        # features/performance-60fps: the old key held true for every saved profile.
+        self.assertFalse(self.r["DEFAULT_VIDEO"]["paceFrames"])
+        self.assertFalse(self.r["oldOn"]["paceFrames"])
 
 
 if __name__ == "__main__":
