@@ -86,6 +86,12 @@ export function createModernHudFeed(page) {
   if (hud?.parentNode) hud.parentNode.insertBefore(view.el, hud); else document.body.append(view.el);
   let up = false, kitShownUntil = 0, lastActive = null, lastModel = null;
   let pushTop = 0, pushRight = 0;
+  // Local mod (features/performance-60fps): the minimap's box, read at most
+  // every `MM_RECT_MS` or on a change of window or canvas size. Read every
+  // frame, after the HUD had written its text, it made the browser lay the
+  // page out again each frame (about 4 % of a 64-bot frame).
+  const MM_RECT_MS = 250;
+  let mmRect = null, mmAt = 0, mmKey = '';
   const root = document.documentElement;
   const sprite = path => {
     for (const key of spriteKeys(path)) {
@@ -169,7 +175,10 @@ export function createModernHudFeed(page) {
     const canvas = page.minimap?.();
     const box = canvas?.parentElement;
     if (!canvas || !box || box.hidden) return null;
-    const r = canvas.getBoundingClientRect();
+    const now = performance.now();
+    const key = `${innerWidth}x${innerHeight}|${canvas.width}x${canvas.height}`;
+    if (!mmRect || now - mmAt > MM_RECT_MS || key !== mmKey) { mmRect = canvas.getBoundingClientRect(); mmAt = now; mmKey = key; }
+    const r = mmRect;
     // The open (M) map is not the minimap: no panel round it.
     if (!(r.width > 0) || r.width > innerWidth * 0.4) return null;
     // On the stage's 40 px margins: the panel's top 40 from the top, the
@@ -179,8 +188,8 @@ export function createModernHudFeed(page) {
     const wantRight = (MODERN_HUD.margin + 9) * s;
     const natTop = r.top - pushTop, natRight = innerWidth - r.right - pushRight;
     const nextTop = Math.max(0, Math.round(wantTop - natTop)), nextRight = Math.max(0, Math.round(wantRight - natRight));
-    if (nextTop !== pushTop) { pushTop = nextTop; root.style.setProperty('--hm-mm-push', `${pushTop}px`); }
-    if (nextRight !== pushRight) { pushRight = nextRight; root.style.setProperty('--hm-mm-push-r', `${pushRight}px`); }
+    if (nextTop !== pushTop) { pushTop = nextTop; mmRect = null; root.style.setProperty('--hm-mm-push', `${pushTop}px`); }
+    if (nextRight !== pushRight) { pushRight = nextRight; mmRect = null; root.style.setProperty('--hm-mm-push-r', `${pushRight}px`); }
     const mine = page.localTeam?.() === 2 ? 2 : 1;
     const side = team => ({
       team,
@@ -301,8 +310,17 @@ export function createModernHudFeed(page) {
       // whether or not his soldier exists yet; the retail parts stay away
       // the whole battle, the class screen included.
       const active = !deploying && !!(page.alive?.() || page.dead?.() || page.seated?.() || sawDeploy);
-      putRetailAway(active || sawDeploy);
-      setUp(active);
+      // The class screen too (the owner, 2026-12): the new message log runs
+      // behind it, the retail one never shows.
+      const feedOnly = deploying && !!page.comms?.();
+      putRetailAway(active || sawDeploy || feedOnly);
+      setUp(active || feedOnly);
+      if (feedOnly) {
+        const { feed, chat } = feedRows(page.comms());
+        lastModel = { logKey: `${page.comms().version?.() ?? 0}`, feed, chat, say: null, killed: null, capture: null, map: null, status: null, ammo: null, kit: null, vehicle: null };
+        view.update(lastModel);
+        return;
+      }
       if (!active) return;
       const v = page.gameHud?.()?.vars ?? {};
       const comms = page.comms?.();

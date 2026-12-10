@@ -217,23 +217,39 @@ function streakTexture() {
   // smoke and never as straight lines.
   const billows = [];
   for (let i = 0; i < 26; i++) billows.push({ u: rnd(), v: 0.3 + rnd() * 0.4, r: 0.04 + rnd() * 0.07, a: 0.25 + rnd() * 0.35 });
+  // Local mod (features/performance-60fps): what depends on U alone is
+  // worked out once a column, and a billow too far off along U to add a
+  // thousandth of a step of alpha is skipped. The whole picture took about
+  // 0.4 s on the main thread at the first contrail of a match.
+  const centres = new Float64Array(strands.length);
+  const near = [];
+  const BILLOW_CUT = 14;   // exp(-14): under a millionth of the strength
   for (let x = 0; x < W; x++) {
     const u = x / W;
+    for (let k = 0; k < strands.length; k++) {
+      const st = strands[k];
+      centres[k] = st.v + st.amp * Math.sin(2 * Math.PI * st.f1 * u + st.p1)
+        + st.amp * 0.5 * Math.sin(2 * Math.PI * st.f2 * u + st.p2);
+    }
+    near.length = 0;
+    for (const b of billows) {
+      // Wrapped along U so the texture tiles.
+      let du = Math.abs(u - b.u); du = Math.min(du, 1 - du);
+      const ddu = (du * du * 4) / (b.r * b.r);
+      if (ddu < BILLOW_CUT) near.push(b, ddu);
+    }
     for (let y = 0; y < H; y++) {
       const v = y / (H - 1);
       // Soft edges across the ribbon.
       const edge = Math.pow(Math.sin(Math.PI * v), 1.4);
       let s = 0.45;
-      for (const b of billows) {
-        // Wrapped along U so the texture tiles.
-        let du = Math.abs(u - b.u); du = Math.min(du, 1 - du);
-        const dd = (du * du * 4 + (v - b.v) * (v - b.v)) / (b.r * b.r);
-        s += b.a * Math.exp(-dd);
+      for (let k = 0; k < near.length; k += 2) {
+        const b = near[k];
+        s += b.a * Math.exp(-(near[k + 1] + ((v - b.v) * (v - b.v)) / (b.r * b.r)));
       }
-      for (const st of strands) {
-        const centre = st.v + st.amp * Math.sin(2 * Math.PI * st.f1 * u + st.p1)
-          + st.amp * 0.5 * Math.sin(2 * Math.PI * st.f2 * u + st.p2);
-        const d = (v - centre) / st.w;
+      for (let k = 0; k < strands.length; k++) {
+        const st = strands[k];
+        const d = (v - centres[k]) / st.w;
         s += st.a * Math.exp(-d * d);
       }
       // Body: slow lumps along the flight, so it is smoke and not a cable.
@@ -258,6 +274,10 @@ function streakTexture() {
 /** The page's rocket trails. `page`: `scene`, `camera`, read live. */
 export function createSmokeRibbons(page, params = RIBBON) {
   const RIBBON_ = params;  // this set's own settings (`RIBBON`, `JET_SMOKE`)
+  // Local mod (features/performance-60fps): the streak picture made now, as
+  // the page is set up behind the loading screen, not at the first trail of
+  // the match, where it froze the game for a moment.
+  if (typeof document !== 'undefined') streakTexture();
   const trails = [];
   const spare = [];   // `pool`: retired trails' meshes, kept for the next
   const _side = new THREE.Vector3(), _tan = new THREE.Vector3(), _toCam = new THREE.Vector3();

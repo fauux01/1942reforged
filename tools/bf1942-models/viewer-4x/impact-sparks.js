@@ -18,6 +18,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { ricochetChance, WATER_SKIP } from './tracers.js';
+import { GPU } from './gpu-renderer.js';
+import { createDustQuads } from './impact-sparks-tsl.js';
 
 export const SPARKS = {
   /** Per surface family (collision-materials.js `materialFamily`): the
@@ -116,7 +118,7 @@ function kill(p, i) {
 export const GEAR_SPARK = { chance: 0.12, scale: 0.35 };
 
 export function createImpactSparks(page) {
-  let sparks = null, dust = null, streaks = null;
+  let sparks = null, dust = null, streaks = null, dustQuads = null;
   const _m4 = new THREE.Matrix4(), _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3();
   const _mid = new THREE.Vector3(), _toCam = new THREE.Vector3(), _sc = new THREE.Color();
   const _r = new THREE.Vector3(), _n = new THREE.Vector3(), _d = new THREE.Vector3(), _v = new THREE.Vector3();
@@ -144,9 +146,11 @@ export function createImpactSparks(page) {
         size: 1, sizeAttenuation: true, vertexColors: true, transparent: true, depthWrite: false, map: tex,
       }));
       dust.points.name = 'impact-dust';
+      if (GPU) { dust.points.visible = false; dustQuads = createDustQuads(dust, tex); }
     }
     for (const p of [sparks, dust]) if (p.points.parent !== page.scene) page.scene.add(p.points);
     if (streaks.parent !== page.scene) page.scene.add(streaks);
+    if (dustQuads && dustQuads.parent !== page.scene) page.scene.add(dustQuads);
     return true;
   }
   function near(p, range = SPARKS.range) {
@@ -287,7 +291,7 @@ export function createImpactSparks(page) {
     hit,
     /** Local mod: the pools built now, for the warm-up to compile (map.html
      *  `warmLateFx`): built on the first impact, they compiled mid-fight. */
-    prewarm() { return attach() ? [streaks, sparks.points, dust.points] : []; },
+    prewarm() { return attach() ? [streaks, sparks.points, dust.points, ...(dustQuads ? [dustQuads] : [])] : []; },
     /**
      * A streak of sparks out of a gun's muzzle at `at` [x, y, z] along `dir`
      * (burnt powder and bits of the bore: the owner, "just sometimes"). The
@@ -413,6 +417,7 @@ export function createImpactSparks(page) {
         pl.points.geometry.attributes.position.needsUpdate = true;
         pl.points.geometry.attributes.color.needsUpdate = true;
       }
+      dustQuads?.sync(dust.n);
     },
     get count() { return sparks?.n ?? 0; },
     get dust() { return dust?.n ?? 0; },

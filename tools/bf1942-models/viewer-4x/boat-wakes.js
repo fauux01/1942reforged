@@ -13,6 +13,7 @@
 // world space, so it stays put on the water as the hull draws away.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU, gpuStub } from './gpu-renderer.js';
 
 export const BOAT_WAKES = {
   on: typeof location === 'undefined' || new URLSearchParams(location.search).get('wakes') !== '0',
@@ -94,6 +95,7 @@ const FRAG = /* glsl */`
 /** `page`: `scene`, `camera`, `world` (getters), `vehicles` (the registry),
  *  `damageVisuals` (owner -> { node, wrecked }). */
 export function createBoatWakes(page) {
+  if (GPU) return gpuStub('boat-wakes');
   const trails = new Map();          // hull node -> trail
   const _p = new THREE.Vector3();
   const _q = new THREE.Quaternion();

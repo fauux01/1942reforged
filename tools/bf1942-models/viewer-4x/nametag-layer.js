@@ -210,6 +210,9 @@ export function createNametagLayer(page) {
     return c;
   }
 
+  let stageSize = null;
+  if (typeof addEventListener === 'function') addEventListener('resize', () => { stageSize = null; });
+
   function clear() {
     if (painted && ctx) ctx.clearRect(0, 0, canvas.width, canvas.height);
     painted = false;
@@ -242,9 +245,13 @@ export function createNametagLayer(page) {
     }
     for (const key of aimed(list, dist.scope)) markAimed(states.get(key), dt);
 
+    // Local mod (features/performance-60fps): the stage's size kept until the
+    // window is resized; read each frame, it made the browser lay the page
+    // out again every frame.
     const stage = page.stage;
-    const W = stage.clientWidth || 0;
-    const H = stage.clientHeight || 0;
+    if (!stageSize || stageSize.of !== stage || !stageSize.w || !stageSize.h) stageSize = { of: stage, w: stage.clientWidth || 0, h: stage.clientHeight || 0 };
+    const W = stageSize.w;
+    const H = stageSize.h;
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
     const cw = Math.round(W * dpr);
     const ch = Math.round(H * dpr);

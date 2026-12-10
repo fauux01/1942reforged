@@ -154,6 +154,7 @@ import { outfitCandidates } from './kit-graft.js';
 import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
 import { createBotMerge } from './bot-merge.js';
+import { GFX, SHADOW_ONLY_LAYER } from './gfx-lab.js';
 
 /** Local mod: metres from the camera within which a seated bot's hands are
  *  pinned to his controls (`repinSeatBodies`); farther, the seat clip's own
@@ -170,6 +171,35 @@ export const BOT_AIM_BEND = { on: true };
 const BOT_CULL_UP = 1.0;
 const BOT_CULL_RADIUS = 3.5;
 const _cullFrustum = new THREE.Frustum();
+/** Local mod (features/performance-60fps): a seated man's cull sphere, a
+ *  little wider than one on foot's: his seat moves with a fast hull (a plane
+ *  at 100 m/s, about 2 m a frame) before the next cull. */
+const SEAT_CULL_RADIUS = 5;
+/** Local mod (features/performance-60fps): a man on foot out of the view but
+ *  this near (m) is drawn into the sun's shadow map alone (gfx-lab.js
+ *  `SHADOW_ONLY_LAYER`), so the man just behind you still throws his shadow
+ *  past you. The view's cull took his shadow with his body. `?botbehindshadow=0`
+ *  leaves him undrawn. */
+const BEHIND_SHADOW_RANGE = typeof location !== 'undefined'
+  && new URLSearchParams(location.search).get('botbehindshadow') === '0' ? 0 : 15;
+/** `?seatcull=0` (or `__seatCull.on = false` with `?shots`) draws every
+ *  seated man at any range again, for an A/B. */
+export const SEAT_CULL = {
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('seatcull') !== '0',
+};
+if (typeof window !== 'undefined' && typeof location !== 'undefined' && new URLSearchParams(location.search).has('shots')) window.__seatCull = SEAT_CULL;
+/** The unzoomed vertical field of view the bots' ranges were tuned at
+ *  (OPTIONS > VIDEO > FIELD OF VIEW's default, video-settings.js). */
+const LOD_FOV = 57;
+/** Distance squared, scaled down while the view is zoomed (a scope, a tank's
+ *  sight, binoculars): a man 200 m off through 4x reads as 50 m. Never
+ *  scaled up, so a wide field of view leaves the ranges as they were. */
+export function zoomScale2(cam) {
+  const fov = Number(cam?.fov);
+  if (!(fov > 0) || fov >= LOD_FOV) return 1;
+  const k = Math.tan((fov * Math.PI) / 360) / Math.tan((LOD_FOV * Math.PI) / 360);
+  return k * k;
+}
 /** Local mod: no bot body is drawn farther than this (m) from the camera. */
 const BOT_DRAW_RANGE = 600;
 /** Local mod (60 fps): past this many metres a man's small rigid parts
@@ -829,9 +859,40 @@ export function createBotVisuals(page) {
 
   const disposeSeat = seat => seatBodies.dispose(seat);
 
+  /** Local mod (features/performance-60fps): a seated body's parts under one
+   *  group of their own, `seat.draw`, so the body can go undrawn while
+   *  `seat.scene.visible` keeps meaning "he is drawn in his seat" to its
+   *  readers (hits, the spectator). Every seated man was drawn and walked
+   *  every frame at any range and behind the camera: on Wake with 64 bots
+   *  about 23 men in boats and planes, 3,400 of the 3,500 nodes the bots
+   *  drew. */
+  function wrapSeatDraw(seat) {
+    const draw = new THREE.Group();
+    draw.name = 'seat-draw';
+    while (seat.scene.children.length) draw.add(seat.scene.children[0]);
+    seat.scene.add(draw);
+    seat.draw = draw;
+    lodMatrices(draw);
+  }
+
+  /** Whether a seated body is drawn: in the view (last frame's frustum,
+   *  `updateBots`) and within the draw range, as a man on foot. */
+  function seatInSight(seat, view) {
+    if (!view) return true;
+    const p = seat.scene.position;
+    _cullSphere.center.set(p.x, p.y + BOT_CULL_UP, p.z);
+    _cullSphere.radius = SEAT_CULL_RADIUS;
+    const cam = page.camera.position;
+    const dx = p.x - cam.x, dz = p.z - cam.z;
+    const shown = dx * dx + dz * dz < view.drawRange * view.drawRange && _cullFrustum.intersectsSphere(_cullSphere);
+    _cullSphere.radius = BOT_CULL_RADIUS;
+    return shown;
+  }
+
   /** The seated body for the bot's seat this frame, loading it on a change of
-   *  seat. False while there is none to draw (yet). */
-  function syncSeated(vis, bot, dt) {
+   *  seat. False while there is none to draw (yet). `view`: the frame's
+   *  `{ drawRange }` when the frustum is set, else null (draw him). */
+  function syncSeated(vis, bot, dt, view = null) {
     const held = seatOfBot(bot);
     if (!held) { disposeSeat(vis.seat); vis.seat = null; return false; }
     if (vis.seat?.anchor !== held.anchor) {
@@ -849,15 +910,26 @@ export function createBotVisuals(page) {
           vis.seatLoading = null;
           // Local mod (60 fps): vehicle-detail.js culls a seated body's parts
           // too small to see, as it does a hull's.
-          if (seat.scene) seat.scene.userData.seatBody = true;
+          if (seat.scene) { seat.scene.userData.seatBody = true; wrapSeatDraw(seat); }
         });
       }
       return false;
     }
     vis.seat.scene.visible = true;
+    // Local mod (features/performance-60fps): out of sight, his parts are not
+    // drawn or walked (`wrapSeatDraw`) and his pose steps every fourth frame,
+    // as a man on foot out of sight; he is put on his seat every frame, so
+    // his stand-in and his hit capsules (`capsulesOf`) stay where he is.
+    const shown = !SEAT_CULL.on || !vis.seat.draw || seatInSight(vis.seat, view);
+    if (vis.seat.draw) vis.seat.draw.visible = shown;
+    vis._seatAnimDt = (vis._seatAnimDt ?? 0) + dt;
+    vis._seatAnimN = (vis._seatAnimN ?? 0) + 1;
+    const animate = shown || vis._seatAnimN >= 4;
     // The arms are pinned by `repinSeatBodies`, which every drawn seat gets
     // later this frame.
-    seatBodies.step(vis.seat, dt, BOT_BODY_HEIGHT, { ik: false });
+    seatBodies.step(vis.seat, vis._seatAnimDt, BOT_BODY_HEIGHT, { ik: false, animate });
+    if (animate) { vis._seatAnimDt = 0; vis._seatAnimN = 0; }
+    if (!shown) return true;
     // Local mod (round 7, features/bot-performance-plan): a seated man's sun
     // shadow by the same ranges as a man on foot, and never more than his
     // body's: most of it falls inside his hull's. Every seated man used to
@@ -884,7 +956,7 @@ export function createBotVisuals(page) {
     const cam = page.camera?.position;
     const r2 = SEAT_IK_RANGE * SEAT_IK_RANGE;
     for (const vis of botVisuals.values()) {
-      if (!vis.seat?.scene.visible) continue;
+      if (!vis.seat?.scene.visible || vis.seat.draw?.visible === false) continue;
       // Local mod: hands pinned to the wheel or the gun only where they can
       // be seen; past `SEAT_IK_RANGE` the seat clip's own grip stands.
       const p = vis.seat.scene.position;
@@ -912,6 +984,12 @@ export function createBotVisuals(page) {
     const table = page.soldierBody?.collisionBones;
     if (vis.bot?.vehicle) {
       if (!vis.seat || !vis.seat.scene.visible) return null;
+      // An undrawn seated body's parts skip the matrix pass (`wrapSeatDraw`):
+      // brought up to date here, on his seat as it stands now.
+      if (vis.seat.draw?.__staleMatrices) {
+        vis.seat.scene.updateWorldMatrix(true, false);
+        freshMatrices(vis.seat.draw);
+      }
       // Local mod: a man standing in a hatch (a tank's MG, half his body
       // drawn) is hit where he shows: the upper body's capsules. He was out
       // of reach altogether, and a sniper could not kill a gunner standing
@@ -1942,6 +2020,32 @@ export function createBotVisuals(page) {
     } finally { botMerge.end(); }
   }
 
+  /** Whether the sun's shadow map is being drawn (ENHANCED GRAPHICS). */
+  function sunShadows() {
+    return GFX.on && GFX.enabled !== false && GFX.shadow !== false;
+  }
+
+  /** A rig's meshes on the shadow-only layer (`on`), or back on their own.
+   *  Switched only on a change; a new body (a weapon swap) starts on its own. */
+  function shadowOnlyRig(vis, on, force = false) {
+    const scene = vis.rig.scene;
+    if (vis._shadowOnlyScene !== scene) { vis._shadowOnlyScene = scene; vis._shadowOnly = false; }
+    if (vis._shadowOnly === on && !force) return;
+    vis._shadowOnly = on;
+    scene.traverse(o => {
+      if (!o.isMesh) return;
+      // A merge change just set the parts' masks itself (bot-merge.js `showParts`): a saved one is stale.
+      if (force && !on) { delete o.userData.__shadowMask; return; }
+      if (on) {
+        o.userData.__shadowMask = o.layers.mask;
+        o.layers.set(SHADOW_ONLY_LAYER);
+      } else if (o.userData.__shadowMask !== undefined) {
+        o.layers.mask = o.userData.__shadowMask;
+        delete o.userData.__shadowMask;
+      }
+    });
+  }
+
   function updateBots(dt) {
     // The camera's frustum as it stood last frame (the cameras are placed
     // after the simulation this runs in); `BOT_CULL_RADIUS` carries the margin.
@@ -1963,6 +2067,7 @@ export function createBotVisuals(page) {
       _cullFrustum.setFromProjectionMatrix(_cullMatrix);
       _cullSphere.radius = BOT_CULL_RADIUS;
     }
+    const zoom2 = zoomScale2(cam);
     // Local mod (round 15): each man's stages timed apart under `?diag`.
     const perf = page.perfAdd;
     let mark = 0;
@@ -1984,6 +2089,11 @@ export function createBotVisuals(page) {
       // A downed bot is his corpse until his respawn timer puts him back; a
       // seated one is drawn in his seat, where the seat draws anybody.
       if (page.world?.armorOf(bot.playerId)?.destroyed) {
+        // Local mod (features/performance-60fps): his hidden rig out of the
+        // frame's matrix walk too (`lodMatrices`, `HIDDEN_RIGS`). It was
+        // installed only once a man had been drawn on foot, so a man dead or
+        // seated since he loaded had his whole rig walked every frame.
+        lodMatrices(vis.rig.scene);
         vis.group.visible = false;
         if (vis.canopy) vis.canopy.scene.visible = false;
         vis.wasDead = true;
@@ -2006,10 +2116,11 @@ export function createBotVisuals(page) {
         }
       }
       if (bot.vehicle || page.world?.airlift?.seatOf?.(bot.playerId)) {
+        lodMatrices(vis.rig.scene);
         vis.group.visible = false;
         if (vis.canopy) vis.canopy.scene.visible = false;
         vis.stanceEvents.length = 0;
-        syncSeated(vis, bot, dt);
+        syncSeated(vis, bot, dt, cull ? { drawRange } : null);
         continue;
       }
       if (vis.seat) { disposeSeat(vis.seat); vis.seat = null; }
@@ -2038,14 +2149,20 @@ export function createBotVisuals(page) {
       _yawEuler.y = yaw;
       q.setFromEuler(_yawEuler);
       leanOnto(vis.group, vis.up);
+      let shadowBehind = false;
       if (cull) {
         _cullSphere.center.set(vis.group.position.x, vis.group.position.y + BOT_CULL_UP, vis.group.position.z);
         // Local mod (big battles): past BOT_DRAW_RANGE a man is two pixels tall; not
         // drawing him also lets `lodMatrices` skip his bones.
         const ddx = _cullSphere.center.x - cam.position.x, ddz = _cullSphere.center.z - cam.position.z;
-        vis.rig.scene.visible = ddx * ddx + ddz * ddz < drawRange * drawRange
+        const inSight = ddx * ddx + ddz * ddz < drawRange * drawRange
           && _cullFrustum.intersectsSphere(_cullSphere);
-        vis._camD2 = ddx * ddx + ddz * ddz;
+        shadowBehind = !inSight && ddx * ddx + ddz * ddz < BEHIND_SHADOW_RANGE * BEHIND_SHADOW_RANGE && sunShadows();
+        vis.rig.scene.visible = inSight || shadowBehind;
+        // Local mod (features/performance-60fps): the ranges that thin a man
+        // out (merged, detail, half-rate pose, shadow) go by how big he looks:
+        // through a scope or a tank's sight he is as near as he looks.
+        vis._camD2 = (ddx * ddx + ddz * ddz) * zoom2;
       } else if (!vis.rig.scene.visible) {
         vis.rig.scene.visible = true;
       }
@@ -2055,6 +2172,9 @@ export function createBotVisuals(page) {
       vis._merged = false;
       if (vis.rig.scene.visible && !(vis._merged = botMerge.sync(vis, vis.group.parent))) detailLod(vis);
       else if (!vis.rig.scene.visible) botMerge.sync(vis, null);
+      // After `detailLod`, which settles his small parts' layers first.
+      shadowOnlyRig(vis, shadowBehind, vis._merged !== !!vis._mergedPrev);
+      vis._mergedPrev = vis._merged;
       // Merged, his matrix pass is the bones' alone (`lodMatrices`).
       vis.rig.scene.__bonesOnly = !!vis._merged;
       // His sun shadow only within `BOT_SHADOW_RANGE` (switched on a change).

@@ -17,6 +17,8 @@
 // hand or rifle grenade's (the grenades' 6 m splash would pass the radius).
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createAirWaveMaterial, createSkirtMaterial } from './shock-waves-tsl.js';
 
 export const SHOCK_WAVES = {
   on: true,
@@ -117,10 +119,10 @@ export function createShockWaves(page) {
     geometry();
     while (live.length >= SHOCK_WAVES.max) drop(live.shift());
     const x = at[0] ?? at.x, y = at[1] ?? at.y, z = at[2] ?? at.z;
-    const airMat = freeAir.pop() ?? new THREE.ShaderMaterial({
-      vertexShader: AIR_VERT, fragmentShader: AIR_FRAG, transparent: true, depthWrite: false,
-      uniforms: { uAlpha: { value: 0 }, uColor: { value: new THREE.Color() } },
-    });
+    const airU = { uAlpha: { value: 0 }, uColor: { value: new THREE.Color() } };
+    const airMat = freeAir.pop() ?? (GPU ? createAirWaveMaterial(airU) : new THREE.ShaderMaterial({
+      vertexShader: AIR_VERT, fragmentShader: AIR_FRAG, transparent: true, depthWrite: false, uniforms: airU,
+    }));
     airMat.uniforms.uAlpha.value = 0;
     hazeColor(airMat.uniforms.uColor.value, 1.35);
     const air = new THREE.Mesh(airGeo, airMat);
@@ -133,14 +135,14 @@ export function createShockWaves(page) {
     const sea = page.world?.collider?.waterLevel ?? -Infinity;
     if (floor != null && y - floor < SHOCK_WAVES.groundGap) {
       const fog = page.scene?.fog;
-      const skirtMat = freeSkirt.pop() ?? new THREE.ShaderMaterial({
+      const skirtU = {
+        uAlpha: { value: 0 }, uSeed: { value: 0 }, uColor: { value: new THREE.Color() },
+        uFogColor: { value: new THREE.Color() }, uFog: { value: new THREE.Vector2() },
+      };
+      const skirtMat = freeSkirt.pop() ?? (GPU ? createSkirtMaterial(skirtU) : new THREE.ShaderMaterial({
         vertexShader: SKIRT_VERT, fragmentShader: SKIRT_FRAG, transparent: true, depthWrite: false,
-        side: THREE.DoubleSide,
-        uniforms: {
-          uAlpha: { value: 0 }, uSeed: { value: 0 }, uColor: { value: new THREE.Color() },
-          uFogColor: { value: new THREE.Color() }, uFog: { value: new THREE.Vector2() },
-        },
-      });
+        side: THREE.DoubleSide, uniforms: skirtU,
+      }));
       const u = skirtMat.uniforms;
       u.uAlpha.value = 0;
       u.uSeed.value = Math.random() * 100;

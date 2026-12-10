@@ -48,6 +48,8 @@
  * (`applyVisibility`) keeps the final say on the node.
  */
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createSpriteNode, createImpostorNode } from './tree-foliage-tsl.js';
 
 const SPRITE_MATERIAL = /^sprite_\d+$/;
 const BRANCH_MATERIAL = /^branch_\d+$/;
@@ -352,6 +354,7 @@ function impostorGeometry(entry) {
 }
 
 function impostorMaterial(texture, frames) {
+  if (GPU) return createImpostorNode(texture, frames, EIGHTH_TURN, CARD_ALPHA_TEST);
   // Billboard.pso (retail): two adjacent strip frames blended by the
   // fractional azimuth, rgb = strip * tint, alpha-blended with Z write off.
   const material = new THREE.MeshBasicMaterial({
@@ -508,6 +511,7 @@ function setGeometryOpacity(tree, opacity) {
 }
 
 const camPos = new THREE.Vector3();
+const spriteNodes = new WeakMap();
 
 function installHook(scene, state) {
   if (scene.userData.treeFoliage) {
@@ -556,7 +560,8 @@ function installHook(scene, state) {
  *  its own. Wake drew 394 cards a frame, one call each. `?treebatch=0`
  *  draws them one by one again. */
 export const TREE_BATCH = {
-  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('treebatch') !== '0',
+  // WebGPU: the card's own matrix is read per object, so no instancing (tree-foliage-tsl.js).
+  on: !GPU && (typeof location === 'undefined' || new URLSearchParams(location.search).get('treebatch') !== '0'),
 };
 const _inst = new THREE.Matrix4();
 
@@ -668,12 +673,17 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
       else if (TRUNK_MATERIAL.test(m.name || '')) opaqueTrunk(m);
       if (!SPRITE_MATERIAL.test(m.name || '')) continue;
       if (attachSpriteAttributes(obj.geometry)) {
-        patchSpriteMaterial(m);
+        if (!GPU) patchSpriteMaterial(m);
+        else if (!m.userData?.treeSprite) {
+          let node = spriteNodes.get(m);
+          if (!node) spriteNodes.set(m, node = createSpriteNode(m, { ...LEAF_SHARP, boost: LEAF_MIP_BOOST }));
+          obj.material = Array.isArray(obj.material) ? obj.material.map(x => (x === m ? node : x)) : node;
+        }
         sprites++;
       }
     }
     // Local mod (TREE_DEPTH): after the patches above, so the copy carries them.
-    if (TREE_DEPTH.on) {
+    if (TREE_DEPTH.on && !GPU) {
       const depth = addDepthChild(obj, depthCache);
       if (depth) rec.depth.push(depth);
     }

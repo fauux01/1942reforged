@@ -1228,9 +1228,9 @@ export function createGfxLab(page) {
       const eyeSpeed = _lastEyeAt ? _shadowEye.distanceTo(_lastEye) / Math.max(1e-3, (nowMs - _lastEyeAt) / 1000) : 0;
       _lastEye.copy(_shadowEye);
       _lastEyeAt = nowMs;
-      let riding = false;
-      try { riding = !!page.ownMotion?.(); } catch { riding = false; }
-      const ownFast = riding && eyeSpeed > GFX.ownMotionSpeed;
+      // On foot too (2026-12: the player's own hands and the bots near him flickered
+      // light/dark with the sun behind him; a map one frame stale self-shadows them).
+      const ownFast = eyeSpeed > GFX.ownMotionSpeed;
       // Local mod (60 fps): on the lighter of the two kinds of frame between
       // world ticks (`page.lightFrame`, map.html `frameBalance`), and never
       // more than `shadowEvery` frames apart. A plain frame count locked onto

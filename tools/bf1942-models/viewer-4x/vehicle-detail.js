@@ -79,6 +79,7 @@ export const VEHICLE_DETAIL = {
 const _c = new THREE.Vector3();
 
 /** A cheap fingerprint of a world matrix: changes whenever it moves or turns. */
+const _size = new THREE.Vector2();
 function matrixSum(m) {
   const e = m.elements;
   return e[0] + 3 * e[1] + 5 * e[2] + 7 * e[4] + 11 * e[5] + 13 * e[6]
@@ -500,7 +501,10 @@ export function createVehicleDetail(page) {
       else if (stats.merged) for (const h of hulls) unmerge(h);
       if (!parts.length) return;
       const cam = page.camera();
-      const height = page.renderer().domElement.clientHeight || 720;
+      // Local mod (features/performance-60fps): the size three keeps (CSS px),
+      // not `clientHeight`, which made the browser lay the page out again
+      // every frame.
+      const height = page.renderer().getSize?.(_size).y || page.renderer().domElement.clientHeight || 720;
       // Diameter on screen in CSS px of a sphere of radius r at distance d:
       // 2 r / d * (height / 2) / tan(fov / 2).
       const k = height / Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2) * (cam.zoom || 1);

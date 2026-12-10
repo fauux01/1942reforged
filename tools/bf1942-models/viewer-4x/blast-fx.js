@@ -28,6 +28,8 @@
 // `?blastfx=0` turns all of it off, and retail's sprites come back whole.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createBlastMaterials } from './blast-fx-tsl.js';
 import { blastFogUniforms, blastDepthUniforms, BLAST_FOG_DEFINES, BLAST_FOG_VERTEX, BLAST_FOG_FRAGMENT } from './blast-fog.js';
 import { LIGHT_RATIO } from './gfx-lab.js';
 import { FLASH } from './combat-light.js';
@@ -80,6 +82,7 @@ varying vec4 vTint;
 varying float vEmit;
 varying float vDepth;
 varying float vSeed;
+varying vec2 vQuad;
 #include <fog_pars_vertex>
 
 vec2 flipUv( float cell, vec2 uv ) {
@@ -203,6 +206,7 @@ void main() {
     ? aE : vec4( pow( max( aE.rgb, vec3( 0.0 ) ), vec3( 2.2 ) ), aE.a );
   vEmit = aF.x;
   vSeed = aF.y;
+  vQuad = uv;
   vUv = cellUv( cell, uv );
   if ( mode == ${MODE_FIREBALL}.0 ) vUv2 = cellUv( cell + 1.0, uv );
   if ( mode == ${MODE_FLIP}.0 ) {
@@ -215,6 +219,7 @@ void main() {
 const FRAG = /* glsl */`
 uniform sampler2D map;
 uniform sampler2D flip;
+uniform sampler2D flameTex;
 uniform vec3 uLight;
 uniform float uGlow;
 ${BLAST_FOG_FRAGMENT}
@@ -228,6 +233,26 @@ varying vec4 vTint;
 varying float vEmit;
 varying float vDepth;
 varying float vSeed;
+
+varying vec2 vQuad;
+uniform float uTime;
+
+// Flames are drawn here, not read from the atlas: each tongue is a jagged
+// teardrop torn by noise rising through it, seeded per tongue.
+float bfHash( vec2 p ) {
+  p = fract( p * vec2( 123.34, 456.21 ) );
+  p += dot( p, p + 45.32 );
+  return fract( p.x * p.y );
+}
+float bfNoise( vec2 p ) {
+  vec2 i = floor( p ), f = fract( p );
+  f = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( bfHash( i ), bfHash( i + vec2( 1.0, 0.0 ) ), f.x ),
+              mix( bfHash( i + vec2( 0.0, 1.0 ) ), bfHash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
+}
+float bfFbm( vec2 p ) {
+  return bfNoise( p ) * 0.55 + bfNoise( p * 2.1 + 7.3 ) * 0.3 + bfNoise( p * 4.3 + 3.1 ) * 0.15;
+}
 
 // Black body, roughly: soot, deep red, orange, yellow, white.
 vec3 fireRamp( float h ) {
@@ -266,9 +291,23 @@ void main() {
     emit += sootCol * soot;
     occ = soot;
   } else if ( vMode == ${MODE_FLAME}.0 ) {
-    float dens = tx.r * vAlpha;
-    emit = fireRamp( tx.g * 0.95 + 0.05 ) * dens * vTint.rgb * uGlow;
-    occ = dens * 0.15;
+    // A looping flame flipbook (16 frames, 4 x 4), each fire sprite at its own
+    // phase and mirrored at random, so a bed of them never flickers in step.
+    float qx = vSeed > 0.5 ? 1.0 - vQuad.x : vQuad.x;
+    float qy = clamp( vQuad.y, 0.0, 1.0 );
+    float fr = fract( uTime * 2.6 + vSeed * 7.3 ) * 16.0;
+    float f0 = floor( fr );
+    float f1 = mod( f0 + 1.0, 16.0 );
+    vec2 c0 = vec2( mod( f0, 4.0 ), floor( f0 / 4.0 ) );
+    vec2 c1 = vec2( mod( f1, 4.0 ), floor( f1 / 4.0 ) );
+    vec2 q = vec2( qx, qy );
+    vec4 fa = texture2D( flameTex, vec2( c0.x + q.x, 4.0 - c0.y - 1.0 + q.y ) * 0.25 );
+    vec4 fb = texture2D( flameTex, vec2( c1.x + q.x, 4.0 - c1.y - 1.0 + q.y ) * 0.25 );
+    vec4 ft = mix( fa, fb, fr - f0 );
+    float dens = ft.r * vAlpha;
+    float heat = clamp( 0.05 + 0.68 * ft.g, 0.0, 1.0 );
+    emit = fireRamp( heat ) * dens * vTint.rgb * uGlow * 1.3;
+    occ = dens * 0.1;
   } else {
     float dens = tx.r * vAlpha;
     emit = vTint.rgb * dens * vEmit * uGlow;
@@ -310,7 +349,8 @@ export function createBlastFx(page) {
     aA: new Float32Array(N * 4), aB: new Float32Array(N * 4), aC: new Float32Array(N * 4),
     aD: new Float32Array(N * 4), aE: new Float32Array(N * 4), aF: new Float32Array(N * 4),
   };
-  let geo = null, smokeMesh = null, fireMesh = null, texture = null, flipTexture = null, volume = null, flames = null;
+  let tslMaterials = null;
+  let geo = null, smokeMesh = null, fireMesh = null, texture = null, flipTexture = null, flameTexture = null, volume = null, flames = null;
   let flameList = [];
   let head = 0;          // next slot to write
   let high = 0;          // highest slot ever written + 1 (the draw's instance count)
@@ -343,15 +383,23 @@ export function createBlastFx(page) {
     flipTexture.generateMipmaps = true;
     flipTexture.minFilter = THREE.LinearMipmapLinearFilter;
     flipTexture.anisotropy = 1;
+    // The aftermath fires' flame flipbook (tools/bf1942-models/make_flame_flipbook.py).
+    flameTexture = new THREE.TextureLoader().load(BLAST_FX.flameTex, sendTexture);
+    flameTexture.colorSpace = THREE.NoColorSpace;
+    flameTexture.generateMipmaps = true;
+    flameTexture.minFilter = THREE.LinearMipmapLinearFilter;
     const uniforms = {
-      map: { value: texture }, flip: { value: flipTexture }, uTime: { value: 0 }, uWind: { value: new THREE.Vector3(0.4, 0, 0.2) },
+      map: { value: texture }, flip: { value: flipTexture }, flameTex: { value: flameTexture }, uTime: { value: 0 }, uWind: { value: new THREE.Vector3(0.4, 0, 0.2) },
       uLight: { value: new THREE.Color(0.4, 0.39, 0.37) }, uFogColor: { value: new THREE.Color(0.5, 0.5, 0.5) },
       uFog: { value: new THREE.Vector2(0, 0) }, uGlow: { value: 1 },
       ...blastFogUniforms(),
     };
     volume = createBlastVolume(page, uniforms, BLAST_FX.volume);
     flames = createBlastFlames(page, uniforms, BLAST_FX.flames);
-    const make = (fire) => new THREE.ShaderMaterial({
+    // WebGPU: the same two passes as TSL node materials (blast-fx-tsl.js).
+    if (GPU && !tslMaterials) tslMaterials = createBlastMaterials(uniforms,
+      { SMOKE: MODE_SMOKE, DIRT: MODE_DIRT, FIREBALL: MODE_FIREBALL, FLAME: MODE_FLAME, DEBRIS: MODE_DEBRIS, GLOW: MODE_GLOW, FLIP: MODE_FLIP }, FLIP_FRAMES);
+    const make = (fire) => GPU ? (fire ? tslMaterials.fire : tslMaterials.smoke) : new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false,
       defines: fire ? { PASS_FIRE: 1, ...BLAST_FOG_DEFINES } : { ...BLAST_FOG_DEFINES }, fog: true,
       // Premultiplied: smoke covers by its alpha, fire adds its light and
@@ -602,6 +650,8 @@ export function createBlastFx(page) {
 
   // Local mod (features/m2-flamethrower): the M2's stream (FLAME_JET).
   let jetBudget = FLAME_JET.perFrame;
+  /** Most particles the fires start a frame, all of them together. */
+  let fireBudget = 30;
   function jetLod(x, y, z) {
     const c = page.camera?.position;
     const d = c ? Math.hypot(c.x - x, c.y - y, c.z - z) : 0;
@@ -867,21 +917,42 @@ export function createBlastFx(page) {
           k: k * s.vol, seed: s.seed,
         });
       }
-      // Flames as sprite tongues, only under `?blastflame=0`: a still
-      // picture scaling up and down, which the owner did not want (2026-12-04);
-      // otherwise every drawn fire is a volume (`BLAST_FX.flames`).
-      // A big fire is more tongues, not bigger ones (the owner: it looked like
-      // "a small flame effect scaled up"): their number grows with its size,
-      // their height only with its square root.
-      s.carryF += BLAST_FX.flames.on ? 0 : dt * (s.ground ? 9 : 16) * fl * k;
-      while (s.carryF >= 1) {
-        s.carryF -= 1;
-        const r = (s.ground ? 0.8 : 1.45) * fl;
-        const a = Math.random() * 6.283, d = Math.sqrt(Math.random()) * r;
-        const h = rand(0.9, 1.7) * Math.sqrt(fl) * (s.ground ? 1.2 : 2.3) * (0.5 + 0.5 * k);
-        emit(MODE_FLAME, CELL_FLAME + (Math.random() < 0.5 ? 1 : 0), s.x + Math.cos(a) * d, s.y - 0.1, s.z + Math.sin(a) * d,
-          0, rand(0.4, 1.2), 0, rand(0.45, 0.9), h * 0.6, h, 1.5, -1.5,
-          1, rand(0.85, 1), rand(0.7, 0.9), 0.95, 0, 0, 0.2);
+      // Local mod (the owner, 2026-12-10: the first tongues were "ghost
+      // flames"): a fire is many overlapping procedural tongues (the shader's
+      // MODE_FLAME) over a white-hot glow, the middle taller than the rim.
+      // Thinned with distance and held to a per-frame budget (`fireBudget`).
+      // Full rate within 30 m, thinning to a tenth by 150 m (the pool is 8192
+      // particles and the smoke columns hold theirs for ten seconds).
+      const cam = page.camera?.position;
+      const dist = cam ? Math.hypot(cam.x - s.x, cam.y - s.y, cam.z - s.z) : 0;
+      const lod = dist > 300 ? 0 : dist > 150 ? 0.1 : dist > 60 ? 0.3 : dist > 30 ? 0.6 : 1;
+      if (lod > 0 && !BLAST_FX.flames.on) {
+        s.carryF += dt * (s.ground ? 10 : 16) * fl * k * lod;
+        while (s.carryF >= 1) {
+          s.carryF -= 1;
+          if (fireBudget <= 0) { s.carryF = 0; break; }
+          fireBudget--;
+          // Many overlapping tongues of every size, standing across the
+          // fire's foot: the middle taller than the rim, so the mass tapers.
+          const R = (s.ground ? 0.8 : 1.3) * fl;
+          const a = Math.random() * 6.283, d = Math.pow(Math.random(), 0.8) * R;
+          const mid = 1 - d / Math.max(R, 1e-3);
+          const h = rand(0.8, 1.5) * Math.sqrt(fl) * (s.ground ? 2.1 : 3.4) * (0.5 + 0.5 * k) * (0.6 + 0.5 * mid);
+          emit(MODE_FLAME, CELL_FLAME, s.x + Math.cos(a) * d, s.y - 0.05, s.z + Math.sin(a) * d,
+            0, 0, 0, rand(0.8, 1.6), h, h * 0.85, 1.5, 0,
+            1, 1, 1, 0.95, 0, 0, 0.3);
+        }
+        // A white-hot heart at the foot.
+        s.carryG = (s.carryG ?? 0) + dt * (s.ground ? 12 : 18) * fl * k * lod;
+        while (s.carryG >= 1) {
+          s.carryG -= 1;
+          if (fireBudget <= 0) { s.carryG = 0; break; }
+          fireBudget--;
+          const a = Math.random() * 6.283, d = Math.random() * 0.35 * fl;
+          emit(MODE_GLOW, CELL_GLOW, s.x + Math.cos(a) * d, s.y + 0.25 * fl, s.z + Math.sin(a) * d,
+            0, rand(0.6, 1.4), 0, rand(0.12, 0.22), 0.55 * fl, 0.85 * fl, 2, 0,
+            1, 0.62, 0.25, 0.7, 1.4, 0, 0.3);
+        }
       }
       // Black smoke, thick and rising, leaning on the wind.
       s.carryS += dt * (s.ground ? 1.4 : 3.2) * sm * (0.4 + 0.6 * k);
@@ -968,6 +1039,7 @@ export function createBlastFx(page) {
       }
       smokeMesh.visible = fireMesh.visible = true;
       jetBudget = FLAME_JET.perFrame;
+      fireBudget = 30;
       const scaled = dt * (page.timeScale?.() ?? 1);
       time += scaled;
       if (sources.length && scaled > 0) stepSources(scaled);

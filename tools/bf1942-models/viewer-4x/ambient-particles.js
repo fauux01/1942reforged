@@ -23,6 +23,8 @@
 
 import * as THREE from './vendor/three.module.js';
 import { isBerlin } from './post-fx.js';
+import { GPU } from './gpu-renderer.js';
+import { createAmbientLayer } from './ambient-particles-tsl.js';
 
 export const AMBIENT = {
   /** The most of each a rate of 1 draws; the box about the camera (m); the
@@ -166,18 +168,25 @@ function layer(spec, frag, blending, ember) {
   const n = spec.max;
   const seed = new Float32Array(n * 4);
   for (let i = 0; i < n * 4; i++) seed[i] = Math.random();
+  const uniforms = {
+    uBox: { value: new THREE.Vector3(...spec.box) }, uCenter: { value: new THREE.Vector3() },
+    uTravel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uScale: { value: 800 },
+    uSize: { value: new THREE.Vector2(...spec.size) }, uLift: { value: 0 },
+    uOpacity: { value: spec.opacity ?? 1 }, uEmber: { value: ember ? 1 : 0 }, uLife: { value: 6 },
+  };
+  if (GPU) {
+    const mesh = createAmbientLayer(uniforms, seed, ember, blending);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 3;
+    return mesh;
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('seed', new THREE.BufferAttribute(seed, 4));
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
   geo.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: frag, transparent: true, depthWrite: false, blending,
-    uniforms: {
-      uBox: { value: new THREE.Vector3(...spec.box) }, uCenter: { value: new THREE.Vector3() },
-      uTravel: { value: new THREE.Vector3() }, uTime: { value: 0 }, uScale: { value: 800 },
-      uSize: { value: new THREE.Vector2(...spec.size) }, uLift: { value: 0 },
-      uOpacity: { value: spec.opacity ?? 1 }, uEmber: { value: ember ? 1 : 0 }, uLife: { value: 6 },
-    },
+    uniforms,
   });
   const pts = new THREE.Points(geo, mat);
   pts.frustumCulled = false;
@@ -235,6 +244,7 @@ export function createAmbientParticles(page) {
       const scale = h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov ?? 60) / 2));
       ash.geometry.setDrawRange(0, n.ash);
       embers.geometry.setDrawRange(0, n.embers);
+      if (GPU) { ash.geometry.instanceCount = n.ash; embers.geometry.instanceCount = n.embers; }
       ash.visible = n.ash > 0;
       embers.visible = n.embers > 0;
       for (const pts of [ash, embers]) {

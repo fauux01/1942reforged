@@ -19,6 +19,7 @@ export const BLAST_FX = {
    *  owner's two CC0 sheets): the fireball and its first smoke, instead of
    *  the procedural atlas's fireball. `?blastflip=0` for the procedural one. */
   flip: 'ui/assets/fx/blast-flip.webp',
+  flameTex: 'ui/assets/fx/blast-flame-flip.webp',
   flipbook: urlParams?.get('blastflip') !== '0',
   /** The fireball as a raymarched volume (blast-volume.js) where it pays:
    *  within `range` m, at most `max` at once, and only while it covers
@@ -28,12 +29,15 @@ export const BLAST_FX = {
     on: urlParams?.get('blastvol') !== '0', range: 150, max: 2,
     minCover: 0.015, maxCover: 0.2, totalCover: 0.3,
   },
-  /** Every fire's flames are a volume (blast-flame.js), the nearest `max`
+  /** Local mod, 2026-12-10 (the owner: the volume "just doesn't look good"):
+   *  off by default, fires are drawn as sprite tongues with a procedural,
+   *  animated flame (blast-fx.js MODE_FLAME); `?blastflame=1` brings the volume
+   *  back. Was: every fire's flames are a volume (blast-flame.js), the nearest `max`
    *  within `range` m, which is as far as a fire is drawn at all. The sprite
    *  tongues that stood in past 70 m read as a static picture scaled up and
    *  down (the owner, 2026-12-04: "don't use those first flames"); they are
    *  drawn only under `?blastflame=0`. A far fire is a few pixels of volume. */
-  flames: { on: urlParams?.get('blastflame') !== '0', max: 16, range: 450 },
+  flames: { on: urlParams?.get('blastflame') === '1', max: 16, range: 450 },
   /** battle-smoke.js's hanging cloud after a tiered blast: dust grey, not
    *  the near-white it is lit by alone (1; its light is about 1 by day). */
   lingerShade: 0.28,

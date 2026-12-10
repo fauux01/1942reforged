@@ -512,6 +512,14 @@ export function probe(partA, partB, dt, out) {
       if (dx * nx + dy * ny + dz * nz >= 0) continue;   // single-sided cull (§5.5)
 
       const i0 = faces[f * 3], i1 = faces[f * 3 + 1], i2 = faces[f * 3 + 2];
+      // Local mod (features/performance-60fps): the face test's first two
+      // rejections (END in front of the plane, START not in front), worked
+      // here with its own arithmetic, so most faces never make the call.
+      // Called with eighteen doubles, it boxed each one when not inlined:
+      // about 90 MB/s of a 64-bot match's 158, and the collector's pauses.
+      const v0x = verts[i0 * 3], v0y = verts[i0 * 3 + 1], v0z = verts[i0 * 3 + 2];
+      if (dot3(_Elocal[0] - v0x, _Elocal[1] - v0y, _Elocal[2] - v0z, nx, ny, nz) > 0) continue;
+      if (!(dot3(_Slocal[0] - v0x, _Slocal[1] - v0y, _Slocal[2] - v0z, nx, ny, nz) > 0)) continue;
       const hit = checkFaceAndEdgeCollision(
         verts[i0 * 3], verts[i0 * 3 + 1], verts[i0 * 3 + 2],
         verts[i1 * 3], verts[i1 * 3 + 1], verts[i1 * 3 + 2],

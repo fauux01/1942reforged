@@ -28,6 +28,7 @@ import { createKitLoadout } from './kit-loadout.js';
 import { createHandFireSound } from './hand-fire-sound.js';
 import { createArmsRig } from './arms-rig.js';
 import { OWN_FLASH } from './combat-light.js';
+import { muzzleFx } from './muzzle-fx.js';
 import { createDemolitions } from './demolitions.js';
 import { createHandFire } from './hand-fire.js';
 import { familiesOf } from './stance-clips.js';
@@ -792,6 +793,7 @@ export function createHandWeapon(page) {
     get deployTeamId() { return page.deployTeamId; }, get dropClick() { return page.dropClick; },
     get fireDetonator() { return fireDetonator; }, get fireStates() { return page.fireStates; },
     get guns() { return page.guns; }, get handWeapon() { return soldierKit.handWeapon; },
+    get vmCamera() { return soldierKit.vmCamera; }, get prepareViewmodelCamera() { return soldierKit.prepareViewmodelCamera; },
     get isDetonator() { return isDetonator; }, get isExplosives() { return isExplosives; },
     get itemsLocked() { return itemsLocked; }, get lineOfSight() { return page.lineOfSight; },
     get LOCAL_PLAYER() { return page.LOCAL_PLAYER; },
@@ -973,7 +975,7 @@ export function createHandWeapon(page) {
     soldierKit.vmSun.position.copy(page.sun.position);
     if (soldierKit.vmFlash) {
       soldierKit.vmFlash.color.setRGB(OWN_FLASH.r, OWN_FLASH.g, OWN_FLASH.b);
-      soldierKit.vmFlash.intensity = OWN_FLASH.power * 1.6;
+      soldierKit.vmFlash.intensity = OWN_FLASH.power * 1.6 * muzzleFx.light;
     }
     // Local mod (viewmodel-sway.js `MISALIGN`): the sights knocked out of
     // line by turns, blasts and the eye's movement, by how far he is aimed in.

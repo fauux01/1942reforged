@@ -334,3 +334,173 @@ off.
 (`frame-pacing.js`, `water-reflection.js`, `video-settings.js`,
 `video-apply.js`, `ui/options-modern.js`, `map.html`) were read back from
 1942reforged.com byte for byte.
+
+## What each element costs (2026-12-09, after the fixes)
+
+Wake, 64 bots, 2560x1440, pixel ratio 1, `?pace=0`, M1 Max. Each element was
+switched off and on in the same match, two rounds of 2.5 s windows each, and
+the frame-time difference averaged. Noise is about ±1 ms, so anything under
+that reads as "no measurable cost".
+
+| Element | Frame time it costs | Where |
+|---|---|---|
+| **Bots, all in** (64 against 0 bots) | **12-14 ms** | the main thread |
+| - their simulation: soldier physics (`w:players`) 2.0, the world step they drive (bodies, vehicles, rounds) 3.1, AI decisions 1.5 | 7 ms | CPU |
+| - drawing them (`bot-renderers` hidden) | 5.1 ms frame, 3.9 ms CPU | CPU |
+| - posing them (animation, `bodies`) | 1.6 ms | CPU |
+| Water reflection, sea in view (after the fix) | 2.8 ms (48.4 fps against 55.8) | CPU |
+| All post-processing | 2.3 ms (43 fps against 47.6) | GPU (no CPU saving) |
+| - of which bloom | 0.5 ms | GPU |
+| Sun shadows (drawn every second frame) | 0.2 ms | both |
+| Ambient occlusion, volumetric fog and shafts, height fog | under the noise | GPU |
+| Grass, dynamic light, tracers | under the noise | |
+| Explosions: two tank shells a second, or two bombs a second, in front of the camera | under the noise (frame 22.9-23.2 ms against 23-24.8 without) | |
+
+What the bots consist of, 64 of them:
+
+| | Total | Per bot |
+|---|---|---|
+| Scene nodes | 13,785 | 215 |
+| Meshes | 3,984 | 62 |
+| Skinned meshes | 744 | 11.6 |
+| Bones | 4,777 | 75 |
+| Draw calls | 204 | 3.2 |
+
+Most bots are far away and already batched (`bot-merge`, "far"). The cost is
+walking, culling and skinning all those nodes, not the draw calls. The AI's
+own thinking is the smallest part, 1.5 ms of the 12-14.
+
+Not measured:
+- **Sound:** every run was muted.
+- **The GPU on a gaming card:** this Mac's GPU timer cannot be trusted, so
+  the GPU rows above are frame-rate differences.
+
+## Bots drawn by what the player sees (2026-12-09)
+
+Asked for: do not draw bots that cannot be seen (behind the camera, behind
+buildings and hills, far off), without making them look wrong through a
+scope, and keep the shadows of close men behind the player.
+
+**What the bots' draw actually was.** Most bots on foot were already culled
+(the view, a 600 m draw range, merged into one draw past 15 m, posed every
+fourth frame out of sight). The cost was elsewhere. On Wake with 64 bots,
+24 of the 106 groups under `bot-renderers` held 3,471 of the 3,476 nodes
+drawn: the **seated men** in boats, landing craft and parked planes. Each one
+had about 145 nodes and 35 meshes, and each was drawn and walked every frame
+at any range (out to 979 m) and behind the camera. Seated bodies had no
+cull at all.
+
+### What changed
+
+1. **Seated men are culled like men on foot** (`bot-visuals.js`
+   `wrapSeatDraw`, `seatInSight`; `seat-body.js` `step(..., { animate })`).
+   - A seated body's parts now sit under one `seat-draw` group. That group is
+     hidden and left out of the matrix walk when the man is out of the view
+     or past the draw range. A 5 m sphere gives the margin a fast hull needs.
+   - `seat.scene.visible` still means "drawn in his seat" to the hit test and
+     the spectator.
+   - While he is out of sight he is moved onto his seat every frame, but his
+     pose steps only every fourth frame.
+   - His hit capsules are brought up to date before every hit test. Checked
+     live: on all 23 hidden seated men, the capsules matched the drawn pose's
+     to 0 m.
+   - `?seatcull=0` turns it off.
+2. **The thinning ranges follow zoom** (`zoomScale2`). Merging, small parts,
+   half-rate posing, the MG 42 hand and shadow detail all go by
+   `distance x tan(fov/2) / tan(57 deg / 2)`. A man 200 m off through a 4x
+   sight is treated as 50 m off, so he is drawn on his parts and posed every
+   frame. A wider field of view never stretches the ranges.
+3. **Close men behind the camera keep their shadow** (`shadowOnlyRig`). A man
+   on foot outside the view but within 15 m is drawn into the sun's shadow
+   map only (`SHADOW_ONLY_LAYER`), and only while sun shadows are on. Before,
+   the view's cull took his shadow with him. This is a fix to the look, and
+   it costs a little. `?botbehindshadow=0` turns it off.
+
+### Numbers
+
+Wake, 64 bots, 1920x1080 at 60 Hz, `?pace=0`. Seat cull on against off,
+alternating 3 s windows, 4 rounds each:
+
+| | Seat cull off | Seat cull on |
+|---|---|---|
+| Bot nodes drawn | about 2,600 | about 200 |
+| CPU per frame | 15.6 ms | 13.4 ms |
+| Draw (main thread) | 8.5 ms | 6.9 ms |
+
+Both runs sat at 60 fps, the screen's cap, so the gain shows as headroom.
+Afterwards, drawing every remaining bot cost 0.6-0.9 ms a frame (whole
+`bot-renderers` hidden against shown).
+
+### Occlusion (behind buildings and hills): measured, not built
+
+- **How much is blocked:** from soldiers' eye height at 17 spots on land,
+  looking four ways, 3.2 of the 3.8 bots in a view were fully blocked
+  (terrain alone, 1.7). The blockers were huts, sandbags and the ground.
+- **What it would save:** after the seat cull, all bot drawing costs
+  0.6-0.9 ms.
+- **What it would cost:** a sight ray costs 0.018 ms, so testing the
+  in-view bots costs about 0.3 ms a frame.
+- **The risk:** collision meshes do not match what is seen. Windows, fences,
+  camouflage nets and foliage stop a ray where the player can see through.
+- **Decision:** not built. Worth revisiting only if bot drawing grows again.
+
+### Hits do not depend on drawing
+
+A bot nobody sees still moves, thinks, fights and is hit on his real body.
+Hits use capsules read from his bones, brought up to date on demand
+(`capsulesOf` and `freshMatrices`). Undrawn men skip only the draw, the
+matrix walk and most of their pose steps, never the simulation.
+
+Tests: `tests/test_bot_draw_cull.py`.
+
+## Second round: layout reads, garbage, hidden rigs (2026-12-09, not deployed yet)
+
+Profiled in headless Chrome (Wake, 64 bots, the page's own JS Profiler and
+the DevTools heap sampler), then the same match run against the live files.
+
+### What changed
+
+- **Collision garbage halved.** `body-contact.js` `probe` called the face
+  test with eighteen numbers for every face of every probed vertex. Not
+  inlined, V8 boxed each one: 90 MB/s of the match's 158 MB/s of
+  allocation. The test's first two rejections (end in front of the plane,
+  start not in front) now run inline, so most faces never make the call.
+  Same results (`test_body_contact`, `test_contact_response`). Allocation is
+  now 78 MB/s, which means fewer and shorter collector pauses: the stutters,
+  not the average.
+- **No layout read per frame.** The minimap's rect (`modern-hud.js`), the
+  HUD's scale (`ui/hud-modern.js`), the name tags' stage size
+  (`nametag-layer.js`) and the vehicle panel's canvas height
+  (`vehicle-detail.js`) were read from the DOM every frame after the HUD
+  had written to it, which made the browser lay the page out again. They are
+  kept until the window is resized (a zero size is never kept).
+- **Dead and seated bots skip their matrix walk.** The `lodMatrices` skip
+  was only installed for a man who had been alive on foot; a bot who spawned
+  straight into a seat, or died, walked his hidden rig every frame. Bot
+  matrix walk 0.95 -> 0.33 ms.
+- **Contrail texture built at load, twice as fast.** `smoke-ribbon.js`
+  `streakTexture` was built on the first shot (a 50 ms hitch); now at
+  setup, in 22 ms, byte for byte the same picture.
+- `bot-merge.js` records how long building a far bot's one-draw mesh takes
+  (`__botMerge().buildMs`, `buildMax`): about 220 ms over a match, most of it
+  the first build of each kit (up to 75 ms), the rest taken from the cache.
+
+### Numbers
+
+Four alternating 20 s runs, live files against these (headless, capped near
+60 fps, so CPU busy time is the measure): busy 22.9 / 22.8 ms before,
+22.7 / 22.3 ms after; draw 14.4 / 13.4 -> 13.1 / 12.2 ms. The average moves
+1-2 %, inside the noise of a 64-bot fight; the gain is in fewer collector
+pauses and layout passes, which show as hitches more than as fps.
+
+### What is left, biggest first
+
+- **Draw walk:** three.js visits ~4,800 visible level nodes a frame
+  (`projectObject` 10 %), most already drawn merged on layer 28. Hanging
+  merged subtrees off the scene would remove most of it, but every system
+  that finds statics by walking the level (spawners, vehicle roots, damage)
+  would need to know.
+- **Vegetation draws:** about 200 per-tree draws on Wake (leaf meshes and
+  their depth copies, which the static batch skips).
+- **Bot simulation:** the far-bot merge sync and the per-bot animation are
+  ~18 % of the frame with 64 bots.

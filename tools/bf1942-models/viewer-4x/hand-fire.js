@@ -10,7 +10,8 @@ import { FOV_DEG as FOOT_FOV, VIEW } from './soldier.js';
 import { fireVariantsFor, stanceClip, stanceFor } from './stance-clips.js';
 import { BOT_BODY_RADIUS, BOT_BODY_HEIGHT, BOT_FIRE_RANGE } from './bot-referee.js';
 import { roundHit } from './soldier-death.js';
-import { tracerShot } from './tracers.js';
+import { tracerShot, weaponKind } from './tracers.js';
+import { muzzleFx } from './muzzle-fx.js';
 import { BALLISTICS } from './ballistics.js';
 import { ADS, adsTune, adsWanted, applyAds, applyMuzzleTune, recoilShare, seedScopeSights, tunerAutoFire } from './ads.js';
 import { mg42FireFeel } from './mg42-hold.js';
@@ -359,6 +360,9 @@ export function createHandFire(page) {
     // what keeps it from refilling on the way back from the plunger.
     if (page.isExplosives(hw.name)) page.packThrown(group);
     hw.model.onShot();
+    // Local mod (muzzle-fx.js): this round's own flash and the view's kick, first person only.
+    if (!page.thirdPerson) muzzleFx.shot(hw, weaponKind(hw.name), hw.name, !!hw.ads);
+    else if (hw.muzzleFx) hw.muzzleFx.shot = {};
     // Local mod: in the chase view the flash and casings come off the body
     // he is drawn with (`bot-rounds.js` `flashBody`), not the hidden rig.
     if (page.thirdPerson) page.flashBodyGun?.(hw);
@@ -1340,6 +1344,9 @@ export function createHandFire(page) {
     if (sniper) hw.adsFocus = null;
     // Local mod: the muzzle's tuned place (ads.js, the tuner's flash/sparks).
     applyMuzzleTune(hw);
+    // Local mod (muzzle-fx.js): the flash's frame and the kick spring, the near pass's camera current.
+    page.prepareViewmodelCamera?.();
+    muzzleFx.frame(hw, dt, page.vmCamera);
     stepViewShake(hw, dt, locked);
   }
 

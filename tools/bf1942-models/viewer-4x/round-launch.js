@@ -4,6 +4,7 @@
 // `gunfire.js`; every function takes the `GunFire` instance (`guns`) whose
 // scene, pools and dice it uses.
 
+import { MUZZLE_FX } from './muzzle-roll.js';
 import * as THREE from './vendor/three.module.js';
 import { aircraftRoundLaw, ballisticLaw, tankRoundLaw } from './ballistics.js';
 import { tintTracerMaterial } from './tracer-tint.js';
@@ -101,9 +102,12 @@ export function lightMuzzle(guns, group, muzzle, pullFlash = true) {
   // vanilla's 364 — and it is also what a glb baked before the flag was
   // exported looks like, so a stale asset behaves exactly as it used to.
   const view = flashView(guns, group);
-  playMuzzleBundles(guns, group, muzzle, view, pullFlash);
+  // Local mod (muzzle-fx.js): the first-person hand weapon draws its own flash.
+  const mute = view === 'first' && MUZZLE_FX.on && group.procMuzzle;
+  playMuzzleBundles(guns, group, muzzle, view, pullFlash, mute);
   for (const emitter of group.emitters) {
     if (emitter.bundle?.live) continue;
+    if (mute && /muzz/i.test(emitter.node?.name ?? '')) continue;
     if (emitter.spec.view && emitter.spec.view !== view) continue;
     if (emitter.muzzle ? emitter.muzzle !== muzzle : !pullFlash) continue;
     // R2 / V-R2: Em_Shell792D* delay 2.0 s — age starts negative so the
@@ -153,7 +157,7 @@ export function lightMuzzle(guns, group, muzzle, pullFlash = true) {
  * twelve, 0.07 s after the round, gone at 10 m. It sounds whether or not the
  * library holds the bundle's picture.
  */
-function playMuzzleBundles(guns, group, muzzle, view, pullFlash = true) {
+function playMuzzleBundles(guns, group, muzzle, view, pullFlash = true, mute = false) {
   const bundles = group.bundles;
   if (!bundles?.length) return;
   const player = guns.effects;
@@ -164,6 +168,7 @@ function playMuzzleBundles(guns, group, muzzle, view, pullFlash = true) {
     if (bundle.muzzle ? bundle.muzzle !== muzzle : !pullFlash) continue;
     player?.triggerSound?.(bundle.name, bundle.node, bundle);
     if (!bundle.live) continue;
+    if (mute && /^e_muzz/i.test(bundle.name)) continue;
     // One options record per bundle, built on its first shot and reused:
     // `pooled` hands the run back to the player's pool when it ends, so a
     // held trigger allocates nothing per round on this path.

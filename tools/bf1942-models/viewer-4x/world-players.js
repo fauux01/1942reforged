@@ -180,6 +180,11 @@ export function spawnPlayer(world, playerId, {
   const flags = world.flags.filter(f => !f.captureOnly && !f.inactive && !f.enterOnly);
   if (flag?.captureOnly) flag = null;
   const side = player.team === 1 || player.team === 2;
+  // A bot keeps his side: the flag he last spawned at (a side with no point
+  // left falls back on it, a stuck redeploy reuses it) may have changed hands
+  // since, and standing him there flipped `player.team` under his uniform and
+  // name, so a Japanese soldier fought for the US. He waits instead.
+  if (player.bot && side && flagSide(flag) && flagSide(flag) !== player.team) return null;
   // A side whose own flags are all down waits; it does not go to the enemy's.
   if (!flag && side && !flags.some(f => flagSide(f) === player.team)
       && world.flags.some(f => flagSide(f) === player.team && f.inactive)) return null;

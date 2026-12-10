@@ -68,6 +68,8 @@
 import * as THREE from './vendor/three.module.js';
 import { bindGfxMaterial, GFX, VOLUME } from './gfx-lab.js';
 import { REFLECTION_HIDDEN } from './water-reflection.js';
+import { GPU } from './gpu-renderer.js';
+import { createGrassMaterial } from './grass-tsl.js';
 
 /** The levels that grow grass, by their folder under `maps/`. The look is the
  *  level's: `colour` the grass's own green where the ground's is not used,
@@ -271,7 +273,8 @@ const SPECK_OUT = [45, 62];
 
 const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const forcedText = params.get('grass');
-const forced = forcedText !== null && /^[012]$/.test(forcedText) ? Number(forcedText) : null;
+// WebGPU: the TSL grass hung the page on first compile, so it stays off unless `?grasstsl=1` asks (unverified).
+const forced = GPU && params.get('grasstsl') !== '1' ? 0 : forcedText !== null && /^[012]$/.test(forcedText) ? Number(forcedText) : null;
 /** `?scatter=0`: the grass without its flowers and rocks (to measure them). */
 const NO_SCATTER = params.get('scatter') === '0';
 
@@ -968,7 +971,9 @@ function ringUniforms(g, ring, salt) {
   };
 }
 
-function makeMaterial(uniforms, vertexShader, fragmentShader, extra = {}) {
+function makeMaterial(uniforms, vertexShader, fragmentShader, extra = {}, tslKind = null) {
+  // WebGPU: the same shaders as TSL (grass-tsl.js); ShaderLib/UniformsLib and the gfx-lab binding do not exist there.
+  if (GPU) return createGrassMaterial(tslKind, uniforms, extra);
   const m = new THREE.ShaderMaterial({
     uniforms: { ...fogUniforms(), ...uniforms },
     vertexShader, fragmentShader, fog: true, side: THREE.DoubleSide, ...extra,
@@ -1026,7 +1031,7 @@ function makeRing(g, kind, spec, inner, outer) {
   uniforms.uDither.value.set(outer ? 1 : 0, inner ? 1 : 0);
   const geo = near ? nearGeometry(g.clump) : farGeometry();
   geo.instanceCount = ring.count;
-  const mat = makeMaterial(uniforms, near ? NEAR_VERTEX : FAR_VERTEX, near ? NEAR_FRAGMENT : FAR_FRAGMENT);
+  const mat = makeMaterial(uniforms, near ? NEAR_VERTEX : FAR_VERTEX, near ? NEAR_FRAGMENT : FAR_FRAGMENT, {}, near ? 'near' : 'far');
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = `grass ${kind}`;
   mesh.frustumCulled = false;
@@ -1102,7 +1107,7 @@ function makeRubbleRing(g, spec) {
   rubbleGeometries(g.rubbleModel).forEach((geo, v) => {
     if (!geo) return;
     geo.instanceCount = perPiece;
-    const mat = makeMaterial({ ...uniforms, uVariant: { value: v }, uPieces: { value: pieces } }, RUBBLE_VERTEX, RUBBLE_FRAGMENT, { side: THREE.FrontSide });
+    const mat = makeMaterial({ ...uniforms, uVariant: { value: v }, uPieces: { value: pieces } }, RUBBLE_VERTEX, RUBBLE_FRAGMENT, { side: THREE.FrontSide }, 'rubble');
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `grass rubble ${v}`;
     mesh.frustumCulled = false;
@@ -1140,7 +1145,7 @@ function makeScatterRing(g, kind, spec) {
   const geo = rock ? rockGeometry(g.rockModel) : flowerGeometry(g.flower);
   geo.instanceCount = ring.count;
   const mat = makeMaterial(uniforms, rock ? ROCK_VERTEX : FLOWER_VERTEX, rock ? ROCK_FRAGMENT : FLOWER_FRAGMENT,
-    rock ? { side: THREE.FrontSide } : {});
+    rock ? { side: THREE.FrontSide } : {}, kind);
   const mesh = new THREE.Mesh(geo, mat);
   mesh.name = `grass ${kind}`;
   mesh.frustumCulled = false;
@@ -1227,6 +1232,8 @@ function rebuildRings(g) {
  * the level's baked shading is in the map), into a texture the grass reads.
  */
 function bakeGround(renderer, scene, terrainMeshes, world) {
+  // WebGPU: no bake (it renders into a WebGLRenderTarget); grass-tsl.js uses the level's flat colour.
+  if (GPU) return null;
   const t0 = performance.now();
   const rt = new THREE.WebGLRenderTarget(BAKE_SIZE, BAKE_SIZE, {
     type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, depthBuffer: true,
@@ -1445,7 +1452,7 @@ export async function bindGrass(args) {
   group.matrixAutoUpdate = false;
   Object.assign(current, {
     group, look, world, clump, cards, density, groundTarget,
-    ground: groundTarget.texture,
+    ground: groundTarget?.texture ?? null,
     heights: heightTexture(heightfield), hdim: heightfield.dim, hspacing: heightfield.spacing,
     water: Number.isFinite(extras?.waterLevel) ? extras.waterLevel : -1e6,
     eye: new THREE.Vector3(), heightfield,

@@ -21,6 +21,9 @@ const FADE_COLOR = new Float32Array([0.8, 0.8, 0.8, 1]);
 /** sin(start), sin(end) of the fade's two heights. */
 const FADE_RANGE = new Float32Array([0, Math.sin(10 * Math.PI / 180)]);
 
+/** The two arrays by reference, for sky-fade-tsl.js (WebGPU reads them live). */
+export const SKY_FADE_ARRAYS = { color: FADE_COLOR, range: FADE_RANGE };
+
 /** The defaults every level starts from (gfx-lab.js `DEFAULT_FOG`). */
 export const SKY_FADE = { start: 0, end: 10, amount: 1 };
 

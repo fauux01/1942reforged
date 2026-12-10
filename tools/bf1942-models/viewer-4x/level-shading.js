@@ -9,6 +9,8 @@ import { uvExtent, repeatsTexture, planTileWrap } from './terrain-tile-wrap.js';
 import { ENVMAP_SWITCH, wantsEnvmap, envmapVertexPatch, envmapVertexBody, envmapFragmentPatch, envmapFragmentApply } from './envmap.js';
 import { LIT, objectIntensity, samplesTerrain, shadeFactor, shadeField, shadowBits } from './terrain-shade.js';
 import { GFX, VOLUME } from './gfx-lab.js';
+import { GPU } from './gpu-renderer.js';
+import { createTerrainDetailNode, createLightmappedNode, createDynamicLitNode } from './level-shading-tsl.js';
 
 /**
  * Built once by `createLevel` (level-load.js). `page` hands in what it reads,
@@ -357,6 +359,11 @@ export function createLevelShading(page) {
           / (repeatsTexture(extent) ? Math.max(1, Math.round(extent)) : 1);
         const source = Array.isArray(obj.material) ? obj.material : [obj.material];
         const bound = source.map(m => {
+          if (GPU) {
+            const node = createTerrainDetailNode(m, { detail: tex, repeats, breakScale, breakOn: DETAIL_BREAK.on, levels: DETAIL_BREAK.levels, bias: DETAIL_MIP_BIAS });
+            node.userData = { ...m.userData };
+            return node;
+          }
           const mat = m.clone();
           mat.userData = { ...mat.userData };
           const prev = mat.onBeforeCompile;
@@ -663,6 +670,11 @@ export function createLevelShading(page) {
       for (const obj of [...lightmapTargets(node), ...lodRungMeshes(node).filter(hasLightmapUvs)]) {
         const source = Array.isArray(obj.material) ? obj.material : [obj.material];
         const bound = source.map(m => {
+          if (GPU) {
+            const g = createLightmappedNode(m, tex);
+            g.userData = m.userData;
+            return g;
+          }
           const mat = new THREE.MeshBasicMaterial({
             map: m.map || null,
             side: m.side,
@@ -895,6 +907,16 @@ export function createLevelShading(page) {
       if (!source.some(m => m.isMeshStandardMaterial)) return;
       const bound = source.map(m => {
         if (!m.isMeshStandardMaterial) return m;
+        if (GPU) {
+          const shadeVec = new THREE.Vector4(1, 1, 1, 0);
+          const g = createDynamicLitNode(m, {
+            floor: [0, 1, 2].map(i => Math.min(1, (amb[i] || 0) + (glob[i] || 0))), sun: diff, dir: L,
+            diffuse: diffuseFor(m), shade: shadeVec, depthWrite: depthWriteOf(m),
+          });
+          g.userData = m.userData;
+          g.bfShade = { value: shadeVec };
+          return g;
+        }
         const mat = new THREE.MeshBasicMaterial({
           map: m.map || null,
           color: m.color ? m.color.clone() : 0xffffff,

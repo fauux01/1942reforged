@@ -18,8 +18,11 @@
 // the street (a roof a ray stops on from above is a shell's, not a room's).
 
 import * as THREE from './vendor/three.module.js';
+import { blastFogUniforms } from './blast-fog.js';
 import { LIGHT_RATIO } from './gfx-lab.js';
 import { isBerlin } from './post-fx.js';
+import { GPU } from './gpu-renderer.js';
+import { createPlumeMaterials } from './smoke-plumes-tsl.js';
 
 export const PLUMES = {
   /** How many, and how far apart at least (m). Play test 2 ("more
@@ -85,6 +88,7 @@ function flameTexture() {
 }
 
 const PUFF_VERT = `
+#include <fog_pars_vertex>
 attribute vec4 aFoot;    // x, y, z, seed
 attribute vec4 aShape;   // height, foot radius, top radius, rise
 attribute vec4 aLook;    // opacity, darkness, size scale, spin
@@ -122,6 +126,8 @@ void main() {
   vec3 world = c + right * p.x + up * p.y;
   vec4 mv = viewMatrix * vec4( world, 1.0 );
   vDepth = - mv.z;
+  vec4 mvPosition = mv;
+  #include <fog_vertex>
   // In at the roof, a long body, thinning out at the top; thin at the eye.
   float env = smoothstep( 0.0, 0.05, age ) * ( 1.0 - smoothstep( 0.55, 1.0, age ) );
   float nearFade = smoothstep( 0.3 * size, 1.2 * size, length( c - cameraPosition ) );
@@ -132,6 +138,7 @@ void main() {
 }`;
 
 const PUFF_FRAG = `
+#include <fog_pars_fragment>
 uniform sampler2D map;
 uniform vec3 uFogColor;
 uniform vec2 uFog;
@@ -147,9 +154,8 @@ void main() {
   // uLit: the lighting test's tuned light against the level's (gfx-lab.js
   // LIGHT_RATIO), 1 without it.
   vec3 col = uFogColor * 0.5 * vShade * uLit;
-  float f = uFog.y > uFog.x ? smoothstep( uFog.x, uFog.y, vDepth ) * uHaze : 0.0;
-  col = mix( col, uFogColor, f );
-  gl_FragColor = vec4( col, a * ( 1.0 - 0.5 * f ) );
+  gl_FragColor = vec4( col, a );
+  #include <fog_fragment>
 }`;
 
 const FLAME_VERT = `
@@ -295,13 +301,15 @@ export function createSmokePlumes(page) {
     geo.setAttribute('aShape', new THREE.InstancedBufferAttribute(aShape, 4));
     geo.setAttribute('aLook', new THREE.InstancedBufferAttribute(aLook, 4));
     geo.instanceCount = totalPuffs;
-    puffs = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, transparent: true, depthWrite: false,
-      uniforms: {
-        map: { value: tex }, uTime: { value: 0 }, uWind: { value: wind }, uLean: { value: PLUMES.lean },
-        uFogColor: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFog: { value: new THREE.Vector2(0, 0) },
-        uHaze: { value: PLUMES.haze }, uLit: { value: new THREE.Color(1, 1, 1) },
-      },
+    const puffU = {
+      map: { value: tex }, uTime: { value: 0 }, uWind: { value: wind }, uLean: { value: PLUMES.lean },
+      uFogColor: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFog: { value: new THREE.Vector2(0, 0) },
+      uHaze: { value: PLUMES.haze }, uLit: { value: new THREE.Color(1, 1, 1) },
+    };
+    const flameU = { map: { value: flameTex }, uTime: { value: 0 } };
+    const tsl = GPU ? createPlumeMaterials(puffU, flameU) : null;
+    puffs = new THREE.Mesh(geo, tsl ? tsl.puffs : new THREE.ShaderMaterial({
+      vertexShader: PUFF_VERT, fragmentShader: PUFF_FRAG, transparent: true, depthWrite: false, uniforms: { ...puffU, ...blastFogUniforms() }, fog: true,
     }));
     puffs.name = 'smoke-plumes';
     puffs.frustumCulled = false;
@@ -313,10 +321,9 @@ export function createSmokePlumes(page) {
     fgeo.setAttribute('aFoot', new THREE.InstancedBufferAttribute(fFoot, 4));
     fgeo.setAttribute('aFlame', new THREE.InstancedBufferAttribute(fFlame, 4));
     fgeo.instanceCount = totalFlames;
-    flames = new THREE.Mesh(fgeo, new THREE.ShaderMaterial({
+    flames = new THREE.Mesh(fgeo, tsl ? tsl.flames : new THREE.ShaderMaterial({
       vertexShader: FLAME_VERT, fragmentShader: FLAME_FRAG, transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      uniforms: { map: { value: flameTex }, uTime: { value: 0 } },
+      blending: THREE.AdditiveBlending, uniforms: flameU,
     }));
     flames.name = 'smoke-plume-fires';
     flames.frustumCulled = false;

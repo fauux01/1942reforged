@@ -323,10 +323,18 @@ export function createModernHud() {
     }
   }
 
-  /** Stage px per screen px (ui/stage.js `fitStage`, fill). */
+  /** Stage px per screen px (ui/stage.js `fitStage`, fill). Local mod
+   *  (features/performance-60fps): kept until the window is resized. Read
+   *  each frame after the HUD had written its text, `clientWidth` made the
+   *  browser lay the page out again every frame. */
+  let scaleKept = 0;
+  if (typeof addEventListener === 'function') addEventListener('resize', () => { scaleKept = 0; });
   function scale() {
+    if (scaleKept && !el.hidden) return scaleKept;
     const w = el.clientWidth || innerWidth, h = el.clientHeight || innerHeight;
-    return Math.min(w / 1920, h / STAGE_H) || 1;
+    const s = Math.min(w / 1920, h / STAGE_H) || 1;
+    if (!el.hidden && el.clientWidth) scaleKept = s;
+    return s;
   }
 
   return {

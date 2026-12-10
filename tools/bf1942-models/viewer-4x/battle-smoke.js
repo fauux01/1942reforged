@@ -14,6 +14,9 @@
 
 import * as THREE from './vendor/three.module.js';
 import { LIGHT_RATIO } from './gfx-lab.js';
+import { blastFogUniforms } from './blast-fog.js';
+import { GPU } from './gpu-renderer.js';
+import { createBattleSmokeMaterial } from './battle-smoke-tsl.js';
 
 export const SMOKE = {
   max: 1200,
@@ -70,6 +73,7 @@ function puffTexture() {
 }
 
 const VERT = `
+#include <fog_pars_vertex>
 attribute vec4 iPos;    // xyz, rotation
 attribute vec4 iLook;   // size, alpha, shade, unused
 varying vec2 vUv;
@@ -85,6 +89,8 @@ void main() {
   vec3 world = iPos.xyz + right * p.x + up * p.y;
   vec4 mv = viewMatrix * vec4( world, 1.0 );
   vDepth = - mv.z;
+  vec4 mvPosition = mv;
+  #include <fog_vertex>
   // Thin at the eye: the camera inside a cloud sees haze, not a card's edge.
   float nearFade = smoothstep( 0.3 * iLook.x, 1.2 * iLook.x, length( iPos.xyz - cameraPosition ) );
   vAlpha = iLook.y * nearFade;
@@ -93,6 +99,7 @@ void main() {
 }`;
 
 const FRAG = `
+#include <fog_pars_fragment>
 uniform sampler2D map;
 uniform vec3 uLight;
 uniform vec3 uFogColor;
@@ -105,9 +112,8 @@ void main() {
   float a = texture2D( map, vUv ).a * vAlpha;
   if ( a < 0.004 ) discard;
   vec3 col = uLight * vShade;
-  float f = uFog.y > uFog.x ? smoothstep( uFog.x, uFog.y, vDepth ) : 0.0;
-  col = mix( col, uFogColor, f );
-  gl_FragColor = vec4( col, a * ( 1.0 - 0.6 * f ) );
+  gl_FragColor = vec4( col, a );
+  #include <fog_fragment>
 }`;
 
 /**
@@ -132,12 +138,12 @@ export function createBattleSmoke(page) {
     geo.setAttribute('iPos', new THREE.InstancedBufferAttribute(iPos, 4).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute('iLook', new THREE.InstancedBufferAttribute(iLook, 4).setUsage(THREE.DynamicDrawUsage));
     geo.instanceCount = 0;
-    const mat = new THREE.ShaderMaterial({
-      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false,
-      uniforms: {
-        map: { value: puffTexture() }, uLight: { value: new THREE.Color(0.4, 0.39, 0.37) },
-        uFogColor: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFog: { value: new THREE.Vector2(0, 0) },
-      },
+    const uniforms = {
+      map: { value: puffTexture() }, uLight: { value: new THREE.Color(0.4, 0.39, 0.37) },
+      uFogColor: { value: new THREE.Color(0.5, 0.5, 0.5) }, uFog: { value: new THREE.Vector2(0, 0) },
+    };
+    const mat = GPU ? createBattleSmokeMaterial(uniforms) : new THREE.ShaderMaterial({
+      vertexShader: VERT, fragmentShader: FRAG, transparent: true, depthWrite: false, uniforms: { ...uniforms, ...blastFogUniforms() }, fog: true,
     });
     mesh = new THREE.Mesh(geo, mat);
     mesh.name = 'battle-smoke';

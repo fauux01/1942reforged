@@ -15,6 +15,7 @@ import { createLevelSkin, sharePagePaint } from './level-skin.js';
 import { paintSoldierRig } from './soldier-skin.js';
 import { MG42_HOLD, holdMg42, reloadShare } from './mg42-hold.js';
 import { PPSH_HOLD, holdPpsh } from './ppsh-hold.js';
+import { kick } from './muzzle-fx.js';
 
 /**
  * Built once by `createHandWeapon`. `page` is the narrow bag of getters it
@@ -187,11 +188,13 @@ export function createArmsRig(page) {
   vmRoot.updateMatrixWorld = function () {
     page.camera.updateWorldMatrix(true, false);
     this.matrixWorld.copy(page.camera.matrixWorld);
+    if (kick.on) this.matrixWorld.multiply(kick.matrix);
     for (const child of this.children) child.updateMatrixWorld(true);
   };
   vmRoot.updateWorldMatrix = function (updateParents, updateChildren) {
     page.camera.updateWorldMatrix(true, false);
     this.matrixWorld.copy(page.camera.matrixWorld);
+    if (kick.on) this.matrixWorld.multiply(kick.matrix);
     if (!updateChildren) return;
     for (const child of this.children) child.updateWorldMatrix(false, true);
   };

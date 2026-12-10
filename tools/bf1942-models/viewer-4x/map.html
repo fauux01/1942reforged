@@ -478,8 +478,15 @@ if (/^\d+$/.test(new URLSearchParams(location.search).get('seed') ?? '')) {
   <canvas id="menu-canvas-opt" tabindex="-1" aria-label="Controls" hidden></canvas>
 </div>
 
-<script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+<script>
+// features/webgpu-renderer: ?renderer=webgpu loads three's WebGPU bundle (same r169) in place of the WebGL build.
+(() => {
+  const gpu = new URLSearchParams(location.search).get('renderer') === 'webgpu';
+  const s = document.createElement('script');
+  s.type = 'importmap';
+  s.textContent = JSON.stringify({ imports: gpu ? { three: './vendor/three.webgpu.js', './vendor/three.module.js': './vendor/three.webgpu.js' } : { three: './vendor/three.module.js' } });
+  document.head.appendChild(s);
+})();
 </script>
 <script>
 // The lighting (gfx-lab.js) is this page's standard: on unless `?gfx=0`. Set
@@ -489,6 +496,8 @@ if (/^\d+$/.test(new URLSearchParams(location.search).get('seed') ?? '')) {
 // `enhanced`, kept under `bf42-mesh-video`): unticked, the level is built
 // without the real-time shadows and the post effects, the classic look.
 window.BF_GFX_DEFAULT = (() => {
+  // WebGPU: the GLSL lighting and post chain are not ported yet (features/webgpu-renderer), the classic look.
+  if (new URLSearchParams(location.search).get('renderer') === 'webgpu') return false;
   try { return JSON.parse(localStorage.getItem('bf42-mesh-video') || '{}').enhanced !== false; }
   catch (_) { return true; }
 })();
@@ -500,6 +509,8 @@ import './fast-hypot.js';
 import * as THREE from 'three';
 import { BRAIN as SOLDIER_BRAIN } from './soldier-brain.js';
 import { createPostFx, postFxOptions } from './post-fx.js';
+import { GPU, createRenderer } from './gpu-renderer.js';
+import { createGpuPost } from './gpu-post.js';
 import { createColorTuner } from './color-tuner.js';
 import { mountMg42Tuner } from './mg42-hold.js';
 import { GLTFLoader } from './glb-loader.js';
@@ -578,6 +589,7 @@ import { BALLISTICS, ballisticLaw, createTrajectoryLines } from './ballistics.js
 import { isHeadHit } from './soldier-death.js';
 import { DIM_FLASHES, FLASH, createCombatLight, installCombatLight, flashKindOf } from './combat-light.js';
 import { muzzleEmitterOf, projectMuzzlePoint } from './viewmodel-muzzle.js';
+import { muzzleFx } from './muzzle-fx.js';
 import { createBlastShake } from './blast-shake.js';
 import { createCockpitMotion } from './cockpit-motion.js';
 import { createMgFeel } from './mg-feel.js';
@@ -959,7 +971,9 @@ if (renderQuery.get('twopass') !== '1') {
     set(_) { /* the constructor's and copy()'s `false`: one pass regardless */ },
   });
 }
-const renderer = new THREE.WebGLRenderer({
+// WebGPU (?renderer=webgpu) has no post chain or GLSL patches yet: features/webgpu-renderer.
+if (GPU) postFxOpts.enabled = false;
+const renderer = await createRenderer({
   antialias: msaa.antialias && !postFxOpts.enabled,
   preserveDrawingBuffer: renderQuery.has('shots') && !renderQuery.has('nopreserve'),
 });
@@ -976,10 +990,11 @@ const postFx = (() => {
 })();
 // Local mod: gunfire and blasts light the scene (combat-light.js), patched
 // into the fog chunks after the post chain's height fog and before any program.
-if (renderQuery.get('flash') !== '0') installCombatLight();
+if (renderQuery.get('flash') !== '0' && !GPU) installCombatLight();
 // Local mod: the lighting (gfx-lab.js), on unless `?gfx=0`, after both fog patches.
-installGfx();
+if (!GPU) installGfx();
 let postFxLevel = null;
+let gpuPost = null;   // built at the first frame: scene, camera and level are declared below
 // Local mod: the distance fog the ground fog gives way to (post-fx.js).
 if (postFx) postFx.sceneFog = () => scene.fog ?? null;
 // Local mod: the sea's level, for the occlusion to leave the water alone.
@@ -4223,6 +4238,9 @@ function handMuzzle() {
   return [[_muzzleAt.x, _muzzleAt.y, _muzzleAt.z], [_muzzleDir.x, _muzzleDir.y, _muzzleDir.z]];
 }
 if (params.has('shots')) window.__handMuzzle = () => handMuzzle();
+muzzleFx.attach(scene, camera, (x, z) => level?.groundHeight?.(x, z));
+if (params.has('shots')) window.__muzzleFx = muzzleFx;
+if (params.has('shots')) window.__muzzleRig = () => soldierKit.handWeapon?.muzzleFx ?? null;
 // Where the human's round's sparks and light start, by the view he is in.
 if (params.has('shots')) window.__shotMuzzle = () => groupMuzzle(soldierKit.handWeapon?.group);
 // A bot's: where his sparks and light start, on the gun he is drawn holding.
@@ -4275,7 +4293,16 @@ chainOnShot(guns, group => {
   // A hand weapon by its kind; a hull's or an emplacement's gun is an MG.
   const handName = group === soldierKit.handWeapon?.group ? soldierKit.handWeapon?.name : group.weapon;
   const chance = handName && weaponKind(handName) === 'smg' ? MUZZLE_SPARKS.smg : MUZZLE_SPARKS.mg;
-  if (fast) {
+  // Local mod (muzzle-fx.js): the hand weapon's own roll decides its sparks and smoke.
+  const roll = group === soldierKit.handWeapon?.group ? soldierKit.handWeapon?.muzzleFx?.shot : null;
+  if (roll?.life && group.stats?.projectile) {
+    const mz = groupMuzzle(group);
+    if (mz) {
+      if (roll.sparks) sparks.muzzle(mz[0], mz[1]);
+      muzzleFx.puffs(mz[0], mz[1], roll, soldierKit.handWeapon.muzzleFx.preset);
+      if (muzzleFx.heat > 0.55 && Math.random() < 0.4) battleSmoke.shot(mz[0], mz[1]);
+    }
+  } else if (fast) {
     const mz = groupMuzzle(group);
     if (mz && Math.random() < chance) sparks.muzzle(mz[0], mz[1]);
     // Local mod: a machine gun's smoke, left in the air at the muzzle
@@ -6557,7 +6584,10 @@ function draw3d(dt) {
   // moved since; a second walk of its 26,000 nodes was 1.7-2 ms on Wake.
   const walkWorld = scene.matrixWorldAutoUpdate;
   if (WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
-  try { renderer.render(scene, camera); } finally { scene.matrixWorldAutoUpdate = walkWorld; }
+  try {
+    if (GPU && renderQuery.get('post') !== '0') (gpuPost ??= createGpuPost(renderer, scene, camera, () => level.extras?.level ?? params.get('map') ?? '')).render();
+    else renderer.render(scene, camera);
+  } finally { scene.matrixWorldAutoUpdate = walkWorld; }
   // The name tags off this very camera, the view motions still on it, so a
   // tag stays over the head it names while the view bobs and shakes (the
   // owner, 2026-11-17: they were projected after the motions were undone).

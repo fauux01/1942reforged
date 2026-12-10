@@ -48,14 +48,14 @@ export function waterLookFor(levelName = '') {
   return LOOKS.river;
 }
 
-const WATER_STABLE = typeof location === 'undefined' || new URLSearchParams(location.search).get('waterstable') !== '0';
-const linear = rgb => new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
+export const WATER_STABLE = typeof location === 'undefined' || new URLSearchParams(location.search).get('waterstable') !== '0';
+export const linear = rgb => new THREE.Color().setRGB(rgb[0] / 255, rgb[1] / 255, rgb[2] / 255, THREE.SRGBColorSpace);
 
 let rippleData = null;
 
 /** A tiling ripple field: x and z slope in R and G, height in B. Integer wave
  *  numbers, so it repeats without a seam. Made once a page. */
-function rippleTexture() {
+export function rippleTexture() {
   const { size, waves, seed: start } = WATER_LOOK.ripple;
   if (!rippleData) {
     let seed = start;
@@ -133,7 +133,7 @@ export function waterDisc(radius, y) {
 }
 
 // Direction off the wind (radians), wavelength (m), height (m at swell 1).
-const WAVES = [
+export const WAVES = [
   [0.0, 46, 0.34], [0.55, 29, 0.22], [-0.7, 18, 0.13],
   [1.25, 11, 0.055], [-1.5, 7, 0.032], [0.25, 4.3, 0.018], [-0.3, 2.9, 0.012], [2.1, 1.9, 0.007],
 ];

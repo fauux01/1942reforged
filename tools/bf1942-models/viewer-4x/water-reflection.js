@@ -32,6 +32,7 @@
 // whenever the eye is over the sea, as before.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU, gpuStub } from './gpu-renderer.js';
 
 const PARAMS = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 
@@ -80,6 +81,7 @@ export function setWaterReflections(level) {
 export const REFLECTION_HIDDEN = new Set();
 
 export function createWaterReflection(page) {
+  if (GPU) return gpuStub('water-reflection');
   let target = null;
   let skipped = 0;           // frames the last reflection has stood for
   let fresh = false;         // a reflection drawn since the sea came into view

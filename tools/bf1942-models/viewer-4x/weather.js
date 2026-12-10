@@ -39,6 +39,8 @@
 // rain (the tuner's own FOG section does that by hand).
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createFieldNode } from './weather-tsl.js';
 
 /** What the panel moves; all off by default. */
 export const WEATHER = {
@@ -288,7 +290,8 @@ function greyCube() {
  *  apart from the same material without it. */
 const wetBound = new WeakSet();
 function bindWet(m) {
-  if (!m || wetBound.has(m) || !m.isMaterial || m.isShaderMaterial) return;
+  // WebGPU: the ground term is GLSL spliced into other modules' materials; not ported.
+  if (GPU || !m || wetBound.has(m) || !m.isMaterial || m.isShaderMaterial) return;
   wetBound.add(m);
   const key = `${m.customProgramCacheKey()}|wx`;
   const prev = m.onBeforeCompile;
@@ -344,7 +347,7 @@ export function createWeather(ctx) {
     uColor: { value: new THREE.Color(0.8, 0.82, 0.86) },
     uOpacity: { value: look.opacity.rain },
   };
-  const material = new THREE.ShaderMaterial({
+  const material = GPU ? createFieldNode(uniforms) : new THREE.ShaderMaterial({
     uniforms, vertexShader: FIELD_VERT, fragmentShader: FIELD_FRAG,
     transparent: true, depthWrite: false, depthTest: true, fog: false,
   });

@@ -47,6 +47,8 @@ export function textureState(q, maxAnisotropy = 1) {
  * `roots()` lists the scenes whose materials' maps it walks.
  */
 export function createTextureQuality({ renderer, roots }) {
+  // WebGPU (features/webgpu-renderer): no GL handles to set a mip floor on; sampler anisotropy is the texture's own.
+  if (renderer.isWebGPURenderer) return { get quality() { return 4; }, get state() { return { minLod: 0, anisotropy: null, touched: 0 }; }, set() {}, tick() {}, refresh() {} };
   const gl = renderer.getContext();
   const webgl2 = typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext;
   const aniso = renderer.extensions.get('EXT_texture_filter_anisotropic');

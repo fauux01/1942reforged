@@ -4,6 +4,10 @@
 // drives it from `show()`.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createWaterLookNode } from './water-look-tsl.js';
+import { createSkyDomeNode } from './sky-fade-tsl.js';
+import { createCloudNode } from './level-sky-tsl.js';
 import { cubeFaceUrls } from './envmap.js';
 import { scaledViewDistance, viewDistanceFog } from './video-settings.js';
 import { RING } from './level-edge.js';
@@ -111,7 +115,9 @@ export function createLevelSky(page) {
       if (!obj.isMesh) return;
       obj.frustumCulled = false;
       obj.renderOrder = -100;
-      const mats = [obj.material].flat().map(m => fadeSkyMaterial(new THREE.MeshBasicMaterial({
+      const mats = [obj.material].flat().map(m => GPU
+        ? createSkyDomeNode({ map: m.map || null, color: m.map ? 0xffffff : 0x9db4c0 })
+        : fadeSkyMaterial(new THREE.MeshBasicMaterial({
         map: m.map || null,
         color: m.map ? 0xffffff : 0x9db4c0,
         fog: false,
@@ -142,7 +148,7 @@ export function createLevelSky(page) {
       uFadeStart: { value: 400 },
       uFadeEnd: { value: 900 },
     };
-    const material = new THREE.ShaderMaterial({
+    const material = GPU ? createCloudNode(sky.cloudUniforms) : new THREE.ShaderMaterial({
       uniforms: sky.cloudUniforms,
       transparent: true,
       depthWrite: false,
@@ -168,7 +174,7 @@ export function createLevelSky(page) {
       }`,
     });
     // The far clouds fade into the fog colour as the sky does (sky-fade.js).
-    fadeSkyMaterial(material, { insertBefore: '#include <colorspace_fragment>' });
+    if (!GPU) fadeSkyMaterial(material, { insertBefore: '#include <colorspace_fragment>' });
     sky.cloudMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), material);
     sky.cloudMesh.frustumCulled = false;
@@ -277,7 +283,9 @@ export function createLevelSky(page) {
     // Local mod: the moving sea (water-look.js); `?water=retail` keeps this one.
     // Local mod (gfx-lab.js, `?gfx=1`): the moving sea takes the shadows and
     // the tuned light.
-    const material = WATER_LOOK.on && layer1 ? gfxWater(createWaterLook(sky.waterUniforms, w,
+    const material = GPU && WATER_LOOK.on && layer1 ? createWaterLookNode(sky.waterUniforms, w,
+      page.extras.level ?? '', new THREE.Color(1.0, 0.94, 0.82), { depth: !!depth, env: !!env }, sky.waterAssets)
+      : WATER_LOOK.on && layer1 ? gfxWater(createWaterLook(sky.waterUniforms, w,
       page.extras.level ?? '', new THREE.Color(1.0, 0.94, 0.82), { depth: !!depth, env: !!env }, sky.waterAssets))
       : new THREE.ShaderMaterial({
       uniforms: sky.waterUniforms,

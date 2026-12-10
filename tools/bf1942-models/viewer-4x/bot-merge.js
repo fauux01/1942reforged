@@ -27,7 +27,8 @@
 import * as THREE from './vendor/three.module.js';
 
 export const BOT_MERGE = {
-  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('botmerge') !== '0',
+  // Off on WebGPU: the atlas lookup is a GLSL patch (features/webgpu-renderer).
+  on: typeof location === 'undefined' || (new URLSearchParams(location.search).get('botmerge') !== '0' && new URLSearchParams(location.search).get('renderer') !== 'webgpu'),
   /** Past this many metres (horizontal) a man is drawn merged. */
   range: 15,
   /** The layer a part is put on while its man is drawn merged (off the camera's). */
@@ -126,12 +127,21 @@ export function createBotMerge() {
     g.imageSmoothingQuality = 'high';
     const rects = new Map();
     for (const tile of tiles) {
-      if (tile.dw === undefined) continue;
+      // A tile that did not fit, or whose picture will not paint (an image
+      // reset or closed since `pictureReady`), would be cached as a blank,
+      // shiny-grey coat for the rest of the match: no atlas, retried later.
+      if (tile.dw === undefined) { lastWhy = 'atlas full'; return null; }
       const img = tile.t.image;
-      // The tile, and its edges smeared into the padding so a filtered
-      // lookup at the border reads the tile's own colour.
-      g.drawImage(img, tile.x - BOT_MERGE.pad, tile.y - BOT_MERGE.pad, tile.dw + 2 * BOT_MERGE.pad, tile.dh + 2 * BOT_MERGE.pad);
-      g.drawImage(img, tile.x, tile.y, tile.dw, tile.dh);
+      try {
+        // The tile, and its edges smeared into the padding so a filtered
+        // lookup at the border reads the tile's own colour.
+        g.drawImage(img, tile.x - BOT_MERGE.pad, tile.y - BOT_MERGE.pad, tile.dw + 2 * BOT_MERGE.pad, tile.dh + 2 * BOT_MERGE.pad);
+        g.drawImage(img, tile.x, tile.y, tile.dw, tile.dh);
+        // Painted, not just accepted: an opaque skin's tile centre has alpha.
+        if (g.getImageData(tile.x + (tile.dw >> 1), tile.y + (tile.dh >> 1), 1, 1).data[3] === 0) {
+          lastWhy = 'atlas tile blank'; return null;
+        }
+      } catch (error) { lastWhy = 'atlas paint failed'; return null; }
       rects.set(tile.t, [(tile.x + 0.5) / S, (tile.y + 0.5) / S, (tile.dw - 1) / S, (tile.dh - 1) / S]);
     }
     const texture = new THREE.CanvasTexture(canvas);
@@ -163,8 +173,13 @@ export function createBotMerge() {
       if (typeof theirs === 'function') theirs.call(source, shader, renderer);
       shader.vertexShader = shader.vertexShader
         .replace('void main() {', 'attribute vec4 bfAtlas;\nvarying vec4 vBfAtlas;\nvoid main() {\n  vBfAtlas = bfAtlas;');
-      shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'varying vec4 vBfAtlas;\nvoid main() {')
+      // The varying is declared first: level-shading.js's `bfEnvMask()` sits
+      // above `main` and reads the map's alpha at the plain UV, which on an
+      // atlas is another man's tile, usually opaque. The reflection then ran
+      // at full strength: the white, shiny far Marines that ADS (near parts)
+      // turned back to normal.
+      shader.fragmentShader = ('varying vec4 vBfAtlas;\n' + shader.fragmentShader)
+        .replace('texture2D( map, vMapUv ).a', 'texture2D( map, vBfAtlas.xy + fract( vMapUv ) * vBfAtlas.zw ).a')
         .replace('#include <map_fragment>', `#ifdef USE_MAP
           vec2 bfAuv = vBfAtlas.xy + fract( vMapUv ) * vBfAtlas.zw;
           vec4 sampledDiffuseColor = textureGrad( map, bfAuv, dFdx( vMapUv ) * vBfAtlas.zw, dFdy( vMapUv ) * vBfAtlas.zw );
@@ -246,6 +261,7 @@ export function createBotMerge() {
     };
     const textures = [...new Set(parts.map(p => texOf(p.material)))];
     const atlas = atlasFor(textures);
+    if (!atlas) return null;
 
     let vertices = 0, indices = 0;
     for (const p of parts) {
@@ -337,7 +353,7 @@ export function createBotMerge() {
     for (const p of rec.parts) {
       const o = p.mesh;
       if (on) { if (o.__mergeMask !== undefined) { o.layers.mask = o.__mergeMask; o.__mergeMask = undefined; } }
-      else if (o.__mergeMask === undefined) { o.__mergeMask = o.layers.mask; o.layers.set(BOT_MERGE.layer); }
+      else if (o.__mergeMask === undefined) { o.__mergeMask = o.userData.__shadowMask ?? o.layers.mask; o.layers.set(BOT_MERGE.layer); }
     }
   }
 
@@ -369,7 +385,11 @@ export function createBotMerge() {
       if (!rec) {
         if (vis._mergeRetryAt && performance.now() < vis._mergeRetryAt) return false;
         let built = null;
+        const t0 = performance.now();
         try { built = build(vis); } catch (error) { console.warn('bot merge', error); }
+        const took = performance.now() - t0;
+        stats.buildMs = (stats.buildMs ?? 0) + took;
+        stats.buildMax = Math.max(stats.buildMax ?? 0, took);
         if (!built) { stats.failed++; stats.why = lastWhy; vis._mergeRetryAt = performance.now() + 3000; return false; }
         stats.built++;
         rec = { ...built, vis, partsShown: true, seen: true };

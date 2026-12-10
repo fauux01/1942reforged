@@ -222,8 +222,8 @@ export function createSeatBodies(ctx) {
    *  `ik` false leaves the arms to the `repin` the frame does after the hulls
    *  have moved (local mod: the pass here was always redone there, and the
    *  two were 11 % of an Omaha frame with the landing craft full). */
-  function step(sb, dt, height = 1, { ik = true } = {}) {
-    const pinned = place(sb, dt, ik);
+  function step(sb, dt, height = 1, { ik = true, animate = true } = {}) {
+    const pinned = place(sb, dt, ik, animate);
     if (sb.spine) {
       // The arm pass brought the whole body up to date before it reached
       // (`stepSeatIkChains`), and the arms hang below the spine. Without it,
@@ -237,10 +237,13 @@ export function createSeatBodies(ctx) {
   }
 
   /** The anchor's pose, the mixer advanced `dt`, the arms pinned. True when
-   *  the arm pass ran, which leaves every bone's world matrix current. */
-  function place(sb, dt, ik = true) {
+   *  the arm pass ran, which leaves every bone's world matrix current.
+   *  `animate` false (a body nobody sees, bot-visuals.js) moves him onto the
+   *  anchor and leaves his pose as it is. */
+  function place(sb, dt, ik = true, animate = true) {
     sb.anchor.getWorldPosition(sb.scene.position);
     sb.anchor.getWorldQuaternion(sb.scene.quaternion);
+    if (!animate) return false;
     sb.mixer.update(dt);
     if (!ik || sb.dead || !sb.ik?.length) return false;
     stepSeatIkChains(sb.ik, sb.scene);
