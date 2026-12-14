@@ -99,3 +99,25 @@ Screenshots are in the session notes folder (`shots-tracers-crosshair`).
 - The streak is honest about direction but very fast: about 8 frames to
   100 m. Holding a faint mark where a miss passed the target is a possible
   next step, not built.
+
+## Toned down (2026-12-15)
+
+After playing, the owner: the own streak read as giant lasers, machine guns
+worst. It now has the look everyone else's streaks have: `ownPixels` 2
+(was 6), `ownLength` 6 m (was 30), `ownGain` 1 (was 2.5). What stays is the
+start at the gun's muzzle and the end-on fallback (`ownComet`), so a round
+is still visible from first person, and the smooth flight and fade on hit.
+If this still reads wrong, the fallback is the retail look: no own streak
+in first person (drop the `follow(muzzle)` call in `map.html`).
+
+## Realistic pass (2026-12-15)
+
+Seen from behind the gun a real tracer is a glowing point that drops in
+under the aim at once and recedes, not a line out from the gun. So:
+`converge` 8 m (was 25: the long diagonal from the gun's side was most of
+the laser look), `ownComet` 2 (a short dot, not a dash), `ownGain` 1.3, and
+a floor `ownFarPixels` 3 so its glare stays a readable point at range
+instead of a 1.6 px speck. Measured in the pane (Assault, El Alamein,
+normal speed): about 6 x 3 px from 35 m to 180 m. A one-frame streak
+thousands of px long showed once with `__roundTimeScale(0.2)` and never in
+484 samples at normal speed.

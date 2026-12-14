@@ -36,9 +36,16 @@ export const TRACERS = {
    *  from the gun's muzzle instead, closing onto the true path by
    *  `converge` m, `ownPixels` wide at the least, `ownLength` m long and
    *  `ownGain` times as bright: a line out to where the round went. */
-  converge: 25, ownPixels: 6, ownLength: 30, ownGain: 2.5,
+  // Toned down 2026-12-15 (the owner: 6 px, 30 m, 2.5x read as lasers): the
+  // size and glow everyone else's streaks have, only the muzzle start stays.
+  // 2026-12-15, for realism: joins the true path within 8 m (was 25: a long
+  // diagonal from the gun's side), so from behind it reads as a glowing dot.
+  converge: 8, ownPixels: 4, ownLength: 6, ownGain: 1.3,
+  /** The farthest own streak's width (px): a burning tracer's glare stays a
+   *  readable point at range instead of shrinking to a speck. */
+  ownFarPixels: 3,
   /** Seen end-on, the shortest an own streak is drawn: this many widths. */
-  ownComet: 4,
+  ownComet: 2,   // a short glowing dot, not a dash (was 4)
   /** Past `ownNear` m the own streak narrows and dims with distance, down to
    *  `minPixels` and 1x, so a round flying away shrinks into the distance
    *  instead of sitting on the target as a fixed blob; on a hit it fades
@@ -225,7 +232,7 @@ export function createTracers(page) {
     return min;
   }
   /** The own streak's width in pixels, `near` 1 close up and falling as 1/distance past `ownNear`. */
-  function ownPx(near) { return TRACERS.minPixels + (TRACERS.ownPixels - TRACERS.minPixels) * near; }
+  function ownPx(near) { return TRACERS.ownFarPixels + (TRACERS.ownPixels - TRACERS.ownFarPixels) * near; }
   /** Streak `i`'s brightness: the player's own up to `ownGain` close up
    *  (`near`), times what is left of its fade; the rest 1. */
   function gain(i, own, near = 1, left = 1) {
