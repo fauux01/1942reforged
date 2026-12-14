@@ -68,6 +68,12 @@ export const LAUNCHER_ADS = {
     // original zoom"). Its sight, read off the model, for when it is:
     //   front [-0.047, 0.068, -0.613], rear [-0.047, 0.068, -0.231].
     // (The bazooka's row above.)
+    // The Panzerfaust (local mod, features/panzerfaust, `graft_panzerfaust.py`):
+    // the real one was aimed through a hole in its flip-up leaf over the top
+    // of the warhead's rim. The leaf stands at z -0.26 (y 0.071..0.179), the
+    // warhead's top at (0, 0.085, -0.585); the line starts level from the rim
+    // and each range step lifts it through one of the leaf's windows (`steps`).
+    [/^panzerfaust/i, { front: [0, 0.085, -0.585], rear: [0, 0.085, -0.26], eye: 0.15, trueSight: true }],
   ],
 };
 /**
@@ -83,6 +89,24 @@ LAUNCHER_ADS.steps = [
     { range: 15, tune: { notch: -0.03675, rearX: -0.00075, up: 0.037, right: -0.001, eye: 0.08 } },
     { range: 100, tune: { notch: -0.0435, rearX: -0.00075, up: 0.0385, right: -0.001, eye: 0.08 } },
     { range: 200, tune: { notch: -0.04975, rearX: -0.00075, up: 0.0385, right: -0.001, eye: 0.08 } },
+  ]],
+  // The Panzerfaust 60's leaf had holes for 30, 60 and 80 m (TM-E 30-451).
+  // The owner's leaf (z -0.26) has three windows, each with a V tip at its
+  // foot (y 0.071, 0.114, 0.149), which do not stand at those heights over
+  // the warhead's rim (0.085, 0.325 m ahead): the lowest is under it. So
+  // each step's line has the rocket's own lift for its range (45 m/s,
+  // `ballistics.js`: 4.30, 8.86, 12.15 deg; `notch` = -0.325 tan) and runs
+  // through a window: 30 m on the middle window's V tip (the rim 0.85 deg
+  // under the centre), 60 m on the top window's V tip (2.3 deg under), 80 m
+  // through the top window's middle with the rim on the centre. `up` moves
+  // the line's point at the rim to the centre (0.085 - its height). `focus`
+  // 0.35: the sharp/soft split (ads-focus.js) in front of the warhead, whose
+  // back end is half way from the leaf to the rim; at the default 0.6 the
+  // split cut through it and slid across it with the sway, a flicker.
+  [/^panzerfaust/i, [
+    { range: 30, tune: { notch: 0.01135, up: 0.0007, eye: 0.15, focus: 0.35 } },
+    { range: 60, tune: { notch: -0.0317, up: 0.0006, eye: 0.16, focus: 0.35 } },
+    { range: 80, tune: { notch: -0.0645, up: 0, eye: 0.15, focus: 0.35 } },
   ]],
 ];
 
@@ -147,7 +171,7 @@ export const ADS = {
   eye: 0.32,
   /** Weapons that keep retail's zoom: the launchers, whose sights stand off
    *  the side of the tube (the tube's own line puts it across the eye). */
-  skip: /bazooka|panzers?c?hreck|piat/i,
+  skip: /bazooka|panzers?c?hreck|panzerfaust|piat/i,
   /** A gun shorter than this (m) is a pistol, its rear sight at the back. */
   pistolLength: 0.4,
   /** Nearest the rear sight is to the post (m). */
@@ -309,7 +333,8 @@ export function spreadOf(hw, stance) {
     const cap = hw.model.data.speed[0] * hw.model.devMod('stand');
     spread = (spread + Math.max(0, HIP_STAND.still * cap - hw.model.speed)) * HIP_STAND.spread;
   }
-  return spread * stanceSteady(hw, stance);
+  // Local mod (move-spread.js): wider on a sprint and in the air, eased in hand-fire.js.
+  return spread * stanceSteady(hw, stance) * (1 + (hw.moveSpread ?? 0));
 }
 
 /** The share of a shot's recoil `hw` passes on, by stance and aim. */
@@ -548,8 +573,9 @@ export function seedScopeSights(hw) {
 /** The tuning row for `hw`, or an empty one. */
 function tuneOf(hw) {
   // A launcher's range step is its whole row.
+  // The tuner's row for the step (`<weapon>@<range>`, this browser's) over it.
   const step = launcherStep(hw);
-  if (step) return step.tune;
+  if (step) return { ...step.tune, ...(ADS.tune[`${hw.name}@${step.range}`] ?? {}) };
   return ADS.tune[hw.rigFile] ?? ADS.tune[hw.name] ?? {};
 }
 
@@ -855,6 +881,9 @@ function allTunesText() {
 }
 
 function tuneKey(hw) {
+  // A launcher's range step is its own row (`tuneOf`): `Panzerfaust@60`.
+  const step = launcherStep(hw);
+  if (step) return `${hw.name}@${step.range}`;
   return hw.rigFile && ADS.tune[hw.rigFile] ? hw.rigFile : hw.name;
 }
 
@@ -862,7 +891,8 @@ const mm = v => `${((v ?? 0) * 1000).toFixed(2)} mm`;
 
 function tunerText(hw) {
   const key = tuneKey(hw);
-  const t = ADS.tune[key] ?? {};
+  const step = launcherStep(hw);
+  const t = step ? tuneOf(hw) : (ADS.tune[key] ?? {});
   const row = {};
   for (const k of ['post', 'centreRear', 'notch', 'rearX', 'up', 'right', 'eye', 'back', 'pitch', 'focus', 'flash']) {
     if (t[k] !== undefined) {
@@ -885,6 +915,7 @@ function tunerText(hw) {
   ];
   return [
     `ADS TUNER  ${hw.name}${hw.rigFile ? `  (${hw.rigFile})` : ''}${editing === 'sights' && !TUNER.aiming ? '   - aim to tune -' : ''}`,
+    ...(step ? [`RANGE ${step.range} M  (step ${step.index + 1} of ${step.count})   [ / ] = range down / up (the arrows tune here)`] : []),
     `T = tuning: ${TUNER_TARGETS.map(x => (x === editing ? `[${x}]` : x)).join(' ')}   G = fire for ever: ${TUNER.autoFire ? 'ON' : 'off'}   V = view: ${TUNER_VIEWS.map(x => (x === TUNER.view ? `[${x}]` : x)).join(' ')}`,
     ...(editing === 'sights' ? sightRows : muzzleRows),
     `Alt = fine steps   0 = reset this gun   P = copy this gun   L = copy ALL guns`,
@@ -940,9 +971,21 @@ function tunerKey(e) {
   }
   const muzzle = TUNER.target !== 'sights';
   if (!muzzle && !TUNER.aiming) return;
+  // A launcher's range steps: [ and ], as the arrows tune (launcher-sight.js
+  // steps on the arrows outside the tuner).
+  const steps = launcherSteps(hw);
+  if (steps && (e.code === 'BracketLeft' || e.code === 'BracketRight')) {
+    const now = Math.max(0, Math.min(steps.length - 1, hw.rangeStep ?? 0));
+    hw.rangeStep = Math.max(0, Math.min(steps.length - 1, now + (e.code === 'BracketRight' ? 1 : -1)));
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    tunerDraw();
+    return;
+  }
   const fine = e.altKey ? 0.2 : 1;
   const key = tuneKey(hw);
-  const t = ADS.tune[key] ?? (ADS.tune[key] = {});
+  // A step's first edit starts from its built-in row, not from nothing.
+  const t = ADS.tune[key] ?? (ADS.tune[key] = launcherStep(hw) ? { ...launcherStep(hw).tune } : {});
   const add = (k, v, base = 0) => { t[k] = +((t[k] ?? base) + v).toFixed(6); };
   // The muzzle's offsets, in the gun's own frame (+x right, +y up, +z back).
   const nudge = (axis, v) => {

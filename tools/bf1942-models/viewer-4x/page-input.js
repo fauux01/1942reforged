@@ -683,6 +683,9 @@ export function createPageInput(page) {
     // between them and never reaches the zoom latch. Neither weapon declares
     // a `zoomFov`, so nothing is lost by taking the press here.
     if (page.altFireDemolitions()) return false;
+    // Local mod (supply-bags-page.js): the MedPack or the wrench in hand throws
+    // a medic or an ammo bag.
+    if (page.throwSupplyBag?.()) return false;
     // A weapon with a FireArms of its own on the right button (a knife's
     // stab, a bayonet's: `setInputFire c_PIAltFire` on a child of the
     // HandFireArms) spends the press on it. `altFireOnce` on such a weapon

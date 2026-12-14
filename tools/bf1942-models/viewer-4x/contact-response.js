@@ -453,7 +453,7 @@ export class FuseRoundBody {
    * @param {boolean} [options.sticky]   the round's `isSticky`: its first
    *   strike on an object (a hit with an `owner`) ends its flight there
    */
-  constructor({ material, materials, gravity = -CONTACT_GRAVITY, sticky = false } = {}) {
+  constructor({ material, materials, gravity = -CONTACT_GRAVITY, sticky = false, stickTo = null } = {}) {
     this.material = Number.isFinite(material) ? material : 0;
     this.materials = materials || null;
     this.gravity = gravity;
@@ -479,6 +479,9 @@ export class FuseRoundBody {
      * on; the caller follows the object (`stuck.owner`).
      */
     this.sticky = !!sticky;
+    /** Local mod (features/sticky-explosives): `owner => bool`, the objects a
+     *  round that is not `isSticky` still sticks to (the ExpPack to vehicles). */
+    this.stickTo = stickTo;
     this.stuck = null;
     /**
      * Ticks run. The body's first tick moves it at its launch velocity with
@@ -544,7 +547,7 @@ export class FuseRoundBody {
       this.contact = { nx: hit.nx, ny: hit.ny, nz: hit.nz, material: hit.material };
       this.contacts++;
       struck = true;
-      if (this.sticky && Number.isInteger(hit.owner) && hit.owner >= 0) {
+      if ((this.sticky || this.stickTo?.(hit.owner)) && Number.isInteger(hit.owner) && hit.owner >= 0) {
         // Stuck: no response, no rest test, no more travel of its own.
         this.stuck = { owner: hit.owner, nx: hit.nx, ny: hit.ny, nz: hit.nz };
         velocity.x = 0; velocity.y = 0; velocity.z = 0;

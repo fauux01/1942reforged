@@ -20,7 +20,7 @@ import { AbandonClock, calcSpawnDelay } from './deployables.js';
 import { spawnHoldOf } from './spawned-craft.js';
 import { restPropellers } from './engine-spin.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
-import { CONTRAIL, PLANE_SMOKE } from './smoke-ribbon.js';
+import { CONTRAIL, PLANE_SMOKE, WINGTIP, noise1 } from './smoke-ribbon.js';
 
 export { afterDeath, afterDeathOpacity } from './after-death.js';
 import { afterDeath, afterDeathOpacity } from './after-death.js';
@@ -344,6 +344,146 @@ export function createVehicleWrecks(page) {
     const trails = page.vehicles?.env?.guns?.contrails;
     for (const c of visual.contrails ?? []) { trails?.end(c.trail); c.node.parent?.remove(c.node); }
     visual.contrails = null;
+  }
+
+  // Local mod (features/plane-wingtip-vapour): the white lines off the
+  // wingtips in a hard turn (`WINGTIP`).
+  const G = 9.81;
+  const _tipV = new THREE.Vector3(), _tipM = new THREE.Matrix4();
+
+  /** The wingtips in the hull's own frame, where each line leaves the wing: of the drawn vertices within 3 % of the
+   *  span's ends on each side, the mean of those in the aft third of that tip's chord (a tip vortex rolls off the
+   *  trailing edge, not the middle of the tip). `aft` is +1 or -1, the hull's own z toward its tail. Hidden meshes
+   *  (another LOD, the cockpit, the wreck) are skipped. Null for a hull with no span. */
+  function wingtipSpots(node, aft) {
+    node.updateWorldMatrix(true, true);
+    const inv = _tipM.copy(node.matrixWorld).invert();
+    const pts = [];
+    let span = 0;
+    node.traverse(o => {
+      const pos = o.isMesh && !o.isInstancedMesh && o.geometry?.attributes?.position;
+      if (!pos || o.userData?.damageFx) return;
+      for (let a = o; a && a !== node; a = a.parent) if (!a.visible) return;
+      const m = new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld);
+      for (let i = 0; i < pos.count; i += Math.max(1, Math.floor(pos.count / 4000))) {
+        _tipV.fromBufferAttribute(pos, i).applyMatrix4(m);
+        pts.push(_tipV.x, _tipV.y, _tipV.z);
+        span = Math.max(span, Math.abs(_tipV.x));
+      }
+    });
+    if (span < 2) return null;
+    const side = sign => {
+      const tip = [];
+      for (let i = 0; i < pts.length; i += 3) if (pts[i] * sign >= span * 0.97) tip.push(i);
+      if (!tip.length) return null;
+      let lo = Infinity, hi = -Infinity;
+      for (const i of tip) { lo = Math.min(lo, pts[i + 2] * aft); hi = Math.max(hi, pts[i + 2] * aft); }
+      const at = new THREE.Vector3(); let n = 0;
+      for (const i of tip) {
+        if (pts[i + 2] * aft < hi - (hi - lo) / 3) continue;
+        at.x += pts[i]; at.y += pts[i + 1]; at.z += pts[i + 2]; n++;
+      }
+      return n ? at.divideScalar(n) : null;
+    };
+    const l = side(-1), r = side(1);
+    return l && r ? [l, r] : null;
+  }
+
+  const _tipW = [new THREE.Vector3(), new THREE.Vector3()], _cgW = new THREE.Vector3(), _upW = new THREE.Vector3();
+  const _velL = new THREE.Vector3(), _rotM = new THREE.Matrix4();
+
+  /** Each tick, a flown aircraft: its load from how fast its velocity turns (gravity added, as a pilot feels it), and
+   *  a line from each wingtip whose own load passes `WINGTIP.onset`, weighted by its share up to `full`. Each wing has
+   *  its own: a wing rolling down meets the air at a steeper angle and lifts more than the one rolling up
+   *  (`WINGTIP.roll`), and the air's dampness differs a little at each tip from moment to moment (`WINGTIP.humid`), so
+   *  a marginal pull, or a rolling one, shows on one wing only (the owner, 2026-12-14). */
+  function stepWingtips(visual, dt) {
+    const trails = page.vehicles?.env?.guns?.wingtips;
+    if (!trails || !WINGTIP.on || !(dt > 0)) return;
+    const v = engineRuns(visual) && isAir(visual) ? page.vehicles?.instanceOf?.(visual.node)?.drive?.state?.velocity : null;
+    const w = visual.wing ??= { prev: null, span: 0, load: 1, share: 0, shares: [0, 0], factor: [1, 1], under: [0, 0],
+      tips: undefined, lines: [null, null], tipPrev: null, seed: Math.random() * 100, clock: 0 };
+    w.clock += dt;
+    const speed = v && Number.isFinite(v.x) ? Math.hypot(v.x, v.y, v.z) : 0;
+    if (speed > 0) {
+      // The load over at least 50 ms, not one frame: the velocity moves only on physics steps, so per frame it read
+      // 1 g between steps and two or three times the load on them (more at 120 Hz or with frame pacing), and a hard
+      // turn's spikes passed the old 40 g teleport cut and were thrown away: the owner's hardest turns drew nothing.
+      w.span += dt;
+      if (w.tips === undefined && speed >= WINGTIP.minSpeed) {
+        // Which way the hull's z runs to its tail, from its flight: forward is along the velocity.
+        visual.node.updateWorldMatrix(true, false);
+        _velL.set(v.x, v.y, v.z).applyMatrix4(_rotM.extractRotation(visual.node.matrixWorld).invert());
+        w.tips = wingtipSpots(visual.node, _velL.z > 0 ? -1 : 1);
+      }
+      if (!w.prev) { (w.prev = new THREE.Vector3()).set(v.x, v.y, v.z); w.span = 0; w.tipPrev = null; }
+      else if (w.span >= 0.05) {
+        const dx = v.x - w.prev.x, dy = v.y - w.prev.y, dz = v.z - w.prev.z;
+        // A respawn or a teleport is a jump in velocity no turn makes in the window.
+        const jump = Math.hypot(dx, dy, dz) >= 30;
+        if (!jump) {
+          const g = Math.hypot(dx / w.span, dy / w.span + G, dz / w.span) / G;
+          w.load += (g - w.load) * Math.min(1, w.span / 0.15);
+        }
+        // Each tip's speed up or down through the air, from the roll: its move less the hull's, along the hull's up.
+        if (w.tips) {
+          const m = visual.node.matrixWorld;
+          visual.node.getWorldPosition(_cgW);
+          _upW.set(0, 1, 0).transformDirection(m);
+          for (let i = 0; i < 2; i++) _tipW[i].copy(w.tips[i]).applyMatrix4(m);
+          if (w.tipPrev && !jump) {
+            for (let i = 0; i < 2; i++) {
+              const up = (_tipW[i].x - w.tipPrev[i].x - (_cgW.x - w.tipPrev[2].x)) * _upW.x
+                + (_tipW[i].y - w.tipPrev[i].y - (_cgW.y - w.tipPrev[2].y)) * _upW.y
+                + (_tipW[i].z - w.tipPrev[i].z - (_cgW.z - w.tipPrev[2].z)) * _upW.z;
+              // Down through the air is a steeper angle of attack (radians, small), so more lift on that wing.
+              const f = Math.min(2, Math.max(0.2, 1 - WINGTIP.roll * (up / w.span) / speed));
+              w.factor[i] += (f - w.factor[i]) * Math.min(1, w.span / 0.15);
+            }
+          }
+          w.tipPrev ??= [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+          w.tipPrev[0].copy(_tipW[0]); w.tipPrev[1].copy(_tipW[1]); w.tipPrev[2].copy(_cgW);
+        }
+        w.prev.set(v.x, v.y, v.z);
+        w.span = 0;
+      }
+    } else { w.prev = null; w.load = 1; w.tipPrev = null; w.factor[0] = w.factor[1] = 1; }
+    w.share = 0;
+    for (let i = 0; i < 2; i++) {
+      let share = 0;
+      if (speed >= WINGTIP.minSpeed) {
+        const load = 1 + (w.load - 1) * w.factor[i];
+        const onset = WINGTIP.onset * (1 + WINGTIP.humid * (noise1(w.clock * 0.15 + w.seed + i * 37) * 2 - 1));
+        share = Math.min(1, Math.max(0, (load - onset) / (WINGTIP.full - onset)));
+      }
+      w.shares[i] = share;
+      w.share = Math.max(w.share, share);
+      w.under[i] = share > 0 ? 0 : w.under[i] + dt;
+      const line = w.lines[i];
+      // A line whose trail the pool gave to someone else is no longer this wing's.
+      if (line && line.trail?.gen !== line.gen) { line.node.parent?.remove(line.node); w.lines[i] = null; }
+      if (share > 0 && !w.lines[i] && w.tips) {
+        const node = engineNode(visual, w.tips[i], 'wingtip');
+        const weight = () => WINGTIP.weight0 + (1 - WINGTIP.weight0) * w.shares[i];  // faint in a gentle pull
+        const trail = trails.start(node.getWorldPosition(_engineAt).clone(), { follow: node, weight });
+        w.lines[i] = { node, trail, gen: trail?.gen };
+      } else if (w.lines[i] && w.under[i] > WINGTIP.hold) {
+        endWingtip(visual, i);
+      }
+    }
+  }
+
+  function endWingtip(visual, i) {
+    const line = visual.wing?.lines?.[i];
+    if (!line) return;
+    if (line.trail?.gen === line.gen) page.vehicles?.env?.guns?.wingtips?.end(line.trail);
+    line.node.parent?.remove(line.node);
+    visual.wing.lines[i] = null;
+  }
+
+  function endWingtips(visual) {
+    endWingtip(visual, 0);
+    endWingtip(visual, 1);
   }
 
   // Local mod (features/sw-jet-exhaust). Secret Weapons' jets author their
@@ -1246,6 +1386,7 @@ export function createVehicleWrecks(page) {
         visual.engines = spots.length ? spots : null;
       }
       if (visual.engines && !visual.wrecked) stepContrails(visual);
+      if (!visual.wrecked) stepWingtips(visual, dt); else if (visual.wing) endWingtips(visual);
       if (visual.respawnIn != null && !remote) {
         visual.respawnIn -= dt;
         if (visual.respawnIn <= 0) respawnVehicle(owner);

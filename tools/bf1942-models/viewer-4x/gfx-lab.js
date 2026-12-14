@@ -312,6 +312,11 @@ export const GFX = {
   },
 };
 
+/** The lab's look is on: WebGL with ENHANCED GRAPHICS (`GFX.on`), or WebGPU, whose ports of it are on by default.
+ *  `GFX.on` stays false there (map.html BF_GFX_DEFAULT): it also gates the GLSL chunk patches and the WebGL targets,
+ *  which do not exist on WebGPU. The look's plain settings (the tracers, the own shadow) read this instead. */
+export const GFX_LOOK = GFX.on || (params.get('renderer') !== 'webgl' && typeof navigator !== 'undefined' && !!navigator.gpu);
+
 /** The tuned light against the level's own (per channel, linear): what a
  *  shaded surface's colour is multiplied by, for the effects that light
  *  themselves (battle-smoke.js, smoke-plumes.js take their tone off the
@@ -430,13 +435,18 @@ export const SHADOW_ONLY_LAYER = 27;
 const QUALITY_KEY = 'gfxShadowQuality.v1';
 const MAP_FORCED = Number(params.get('gfxmap')) || 0;
 /** The quality to start at: the address's, else this browser's last pick. */
-function startQuality() {
+export function startQuality() {
   const asked = params.get('gfxquality');
   if (GFX.qualities[asked]) return asked;
   try { const kept = localStorage.getItem(QUALITY_KEY); if (GFX.qualities[kept]) return kept; } catch { /* none */ }
   return GFX.quality;
 }
+/** Where the pass being drawn sits off the world: hand-weapon.js draws the first-person arms about the eye
+ *  (`shiftViewmodel`) and sets this to the eye's position for that pass, so their shadow lookups land where they stand
+ *  (here and sun-shadow-tsl.js `sunLit`). Zero for every other pass. */
+export const VM_EYE_SHIFT = new THREE.Vector3();
 const LIB = {
+  gfxEyeShift: { value: VM_EYE_SHIFT },
   gfxShadowInfo: { value: INFO },
   gfxSunInfo: { value: SUN },
   gfxFloor: { value: FLOOR },
@@ -488,6 +498,7 @@ export function bindGfxMaterial(m) {
 /** The shadow and light lookups every lit surface shares: put into the fog
  *  chunk (`installGfx`) and into the water's own shader (`gfxWater`). */
 const GFX_FUNCS = `  uniform sampler2D gfxShadowMap;
+  uniform vec3 gfxEyeShift;
   uniform mat4 gfxShadowMatrix;
   uniform vec4 gfxShadowInfo;
   uniform vec4 gfxSunInfo;
@@ -588,6 +599,7 @@ const GFX_FUNCS = `  uniform sampler2D gfxShadowMap;
   float gfxMapLit( vec3 wp, vec3 n );
   float gfxSunLit( vec3 wp, vec3 n ) {
     if ( gfxShadowInfo.x < 0.5 || gfxBound < 0.5 ) return 1.0;
+    wp += gfxEyeShift;
     return gfxMapLit( wp, n ) * gfxTerrainLit( wp );
   }
   // The sun's map (statics, hulls, soldiers, trees; not the terrain).
@@ -1379,6 +1391,22 @@ function savedSun(level) {
  *  `{ id, yaw }` (a custom-skies.js id or null for the level's own, and its
  *  turn in degrees), or null. level-sky.js `cubeOf` takes it as the level's
  *  own sky. */
+/** A level's tuned row (the browser's, else the built one), or null: WebGPU takes its numbers without the lab. */
+export function levelRow(level) {
+  const key = String(level ?? '').toLowerCase();
+  return savedSun(key) ?? GFX.sunByLevel[key] ?? null;
+}
+/** WebGPU's share of the lab's `readLevel` (the lab is not built there): the level row's switches (the eye, AO, the haze,
+ *  the shadows), its weather and its air, each the browser's row else the built one, as `readLevel` takes them. */
+export function applyLevelRow(level) {
+  const key = String(level ?? '').toLowerCase(), tuned = levelRow(key), built = GFX.sunByLevel[key];
+  setWeather(tuned?.weather ?? built?.weather);
+  setAir(tuned?.air ?? built?.air, key);
+  applyFx(tuned?.fx ?? built?.fx);
+}
+/** A level's fog row (start, end, colour, tint, sky fade), or null. */
+export const levelFogRow = level => levelRow(level)?.fog ?? null;
+
 export function levelSkyRow(level) {
   const key = String(level ?? '').toLowerCase();
   const row = savedSun(key) ?? GFX.sunByLevel[key];

@@ -22,6 +22,7 @@ import { skeletonHit } from './skeleton-hit.js';
 import { FRIENDLY_FIRE_SHIPPED, friendlyDamage, roundPasses } from './friendly-fire.js';
 import { hitFromDirAlpha, hitFromDirOctantAxes } from './hud.js';
 import { inWaterOwners } from './world-damage.js';
+import { BACKBLAST, behind, blastShare, wallShare } from './backblast.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -874,8 +875,73 @@ export function createVehicleHits(page) {
     return out;
   }
 
+  /**
+   * Local mod (backblast.js, features/launcher-backblast): a shoulder
+   * launcher's blast out of the back of its tube hurts the men behind it, by
+   * distance and by angle off the tube's axis (`blastShare`), behind cover by
+   * HP-10's exposure as a blast (`soldierExposureFor`), at friendly fire's
+   * price; and a wall close behind the tube throws it back over the firer.
+   * `group` fired it (its firer is the attacker), `rear` [x, y, z] is the
+   * tube's rear end and `back` the unit way out of it. Returns what it did.
+   */
+  function backblastDamage(group, rear, back, spec) {
+    if (!spec || !rear || !back || ![...rear, ...back].every(Number.isFinite)) return { hits: [], wall: null };
+    const firer = roundFirer(group);
+    const attacker = firer ?? page.LOCAL_PLAYER;
+    const attackerTeam = teamOf(firer);
+    const weapon = group?.weapon ?? null;
+    const record = { splashPoint: rear, splashRadius: spec.reach, point: rear };
+    const hits = [];
+    const land = (target, armor, amount, distance, via) => {
+      const hit = { target, amount, raw: amount, distance, exposure: 1 };
+      throwSoldier(hit, record);
+      if (armor === page.soldierArmor) {
+        page.noteLocalAttack?.(attacker, { splash: true, weapon, stamped: true });
+        page.applyDamageToPlayer(amount, { x: rear[0], y: rear[1], z: rear[2] }, attackerTeam);
+      } else if (target.botId != null) {
+        const lost = armor.damage(amount);
+        page.damageLanded(target.botId, lost, attacker, rear, {
+          via, splash: true, weapon, stamped: true, raw: amount, radius: spec.reach, dist: distance,
+        });
+      }
+      hits.push({ playerId: target.playerId, distance: +distance.toFixed(2), amount: +amount.toFixed(2), via });
+    };
+    for (const target of splashTargets()) {
+      if (!target.soldier || target.playerId === firer) continue;
+      const armor = target.armor;
+      if (!armor || armor.destroyed || !(armor.maxHitPoints > 0)) continue;
+      const { distance, angle } = behind(rear, back, [target.x, target.y, target.z]);
+      const share = blastShare(spec, distance, angle);
+      if (!(share > 0)) continue;
+      const raw = soldierExposureFor(target, rear, -1);
+      if (!(raw > 0)) continue;
+      const seen = Math.min(1, raw / (MAX_EXPOSURE[target.pose ?? 0] || 1));
+      const amount = priceFriendly(share * armor.maxHitPoints * seen, {
+        attackerTeam, splash: true, soldier: true, victimTeam: teamOf(target.playerId),
+      });
+      if (!(amount > 0)) continue;
+      land(target, armor, amount, distance, `backblast d ${distance.toFixed(1)} a ${angle.toFixed(0)}`);
+    }
+    // A wall close behind: the blast comes back over the firer.
+    let wall = null;
+    const hit = page.collider?.cast?.(rear[0], rear[1], rear[2], back[0], back[1], back[2], BACKBLAST.wall, -1);
+    if (hit && hit.t < BACKBLAST.wall && firer != null) {
+      wall = hit.t;
+      const local = firer === page.LOCAL_PLAYER;
+      const armor = local ? page.soldierArmor : page.world?.armorOf(firer);
+      const s = local ? page.soldier : page.world?.player(firer)?.soldier;
+      if (armor && !armor.destroyed && armor.maxHitPoints > 0 && s && !(local && page.soldierDead)) {
+        const target = { soldier: true, playerId: firer, botId: local ? null : firer, armor, pose: s.pose ?? 0,
+          x: s.x, y: s.y + CHARACTER_HEIGHT, z: s.z };
+        land(target, armor, wallShare(hit.t) * armor.maxHitPoints, hit.t, `backblast off a wall ${hit.t.toFixed(2)} m`);
+      }
+    }
+    return { hits, wall };
+  }
+
   Object.assign(vehicleHits, {
     AIR_KEYS,
+    backblastDamage,
     HULL_BLAST,
     hullDeathBlast,
     flameHullDamage,

@@ -1,12 +1,25 @@
 // The grass on WebGPU (features/webgpu-renderer): grass.js's GLSL vertex and
 // fragment shaders (tufts, cards, flowers, rocks, rubble) as TSL node
 // materials. Same grid-of-cells-around-the-eye scheme and the same hashes, so
-// a tuft grows where the GLSL path grows it. Left out: the ground bake
-// (bakeGround draws terrain into a WebGLRenderTarget with ShaderLib
-// materials): the ground's colour is the level's own `colour` instead, and
-// the rocks and rubble are neutral grey; the gfx-lab sun shadow; the height
-// and ground fog of the post chain. Fog is the scene's distance fog.
+// a tuft grows where the GLSL path grows it, lit by gfx-lab's light and sun
+// shadow (sun-shadow-tsl.js). Fog is the game's (fog-tsl.js `fogAt`): distance,
+// Berlin's height haze, the ground fog and near haze.
 import * as THREE from './vendor/three.module.js';
+import { fogAt } from './fog-tsl.js';
+import { gfxLightRatio } from './sun-shadow-tsl.js';
+
+// Made on first use: this module is loaded on WebGL too, whose three build has no wgslFn.
+let hashFn = null;
+const hashN = args => (hashFn ??= THREE.wgslFn(`
+fn gHashN( seed: u32, n: u32 ) -> u32 {
+  var s = seed;
+  for ( var i = 0u; i < n; i = i + 1u ) {
+    s = ( s ^ ( s >> 16u ) ) * 0x7feb352du;
+    s = ( s ^ ( s >> 15u ) ) * 0x846ca68bu;
+    s = s ^ ( s >> 16u );
+  }
+  return s;
+}`))(args);
 
 /** One material. `kind`: near | far | flowers | rocks | rubble. `u`: that
  *  ring's uniform dict from grass.js (by reference, read live). */
@@ -26,9 +39,6 @@ export function createGrassMaterial(kind, u, extra = {}) {
   const viewProj = uniform(new THREE.Matrix4()).onRenderUpdate(({ camera }, s) => { s.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); });
   const pX = uniform(1).onRenderUpdate(({ camera }) => camera.projectionMatrix.elements[0]);
   const pY = uniform(1).onRenderUpdate(({ camera }) => camera.projectionMatrix.elements[5]);
-  const fogColor = uniform(new THREE.Color(0.5, 0.5, 0.5)).onRenderUpdate(({ scene }, s) => { if (scene?.fog) s.value.copy(scene.fog.color); });
-  const fogNear = uniform(1e9).onRenderUpdate(({ scene }) => (scene?.fog?.near ?? 1e9));
-  const fogFar = uniform(2e9).onRenderUpdate(({ scene }) => (scene?.fog?.far ?? 2e9));
 
   const live = k => uniform(u[k].value).onRenderUpdate(() => u[k].value);
   const ref = k => uniform(u[k].value);
@@ -39,32 +49,36 @@ export function createGrassMaterial(kind, u, extra = {}) {
   const world = u.uWorld.value, hdim = u.uHDim.value, hsp = u.uHSpacing.value, water = u.uWater.value;
   const cell = u.uCell.value, side = u.uSide.value, salt = u.uSalt.value, scale = u.uScale.value;
   const densityTex = u.uDensity.value, scatterTex = u.uScatter.value, heightTex = u.uHeights.value;
-  // No ground bake on WebGPU: the grass takes the level's colour, stones and rubble a neutral grey.
-  const grassGround = uColour, stoneGround = vec3(0.12);
+  // The ground bake (grass.js bakeGround), read as the GLSL does. A WebGPU target's rows run top-down and three's WGSL
+  // builder does not flip them (isFlipY false; its WebGL2 fallback does), so v is flipped here when the builder won't.
+  // Without a bake: the level's colour for the grass, a neutral grey under the stones.
+  const groundTex = u.uGround?.value ?? null;
+  const uGroundBlur = groundTex ? live('uGroundBlur') : null;
+  const bakeUv = xz => Fn(builder => (builder.isFlipY() ? mapUv(xz) : vec2(xz.x.div(world), float(1).add(xz.y.div(world)))))();
+  const groundAt = (xz, fallback) => (groundTex ? texture(groundTex, bakeUv(xz)).level(uGroundBlur).rgb.toVar() : fallback);
 
-  // --- hashing: grass.js gHash / gRand, the seed a chain of vars so a long draw stays linear ---
-  const hash = x => {
-    const a = x.bitXor(x.shiftRight(U(16))).mul(U(0x7feb352d)).toVar();
-    const b = a.bitXor(a.shiftRight(U(15))).mul(U(0x846ca68b)).toVar();
-    return b.bitXor(b.shiftRight(U(16))).toVar();
-  };
-  const cellSeed = (cx, cz) => hash(uint(int(cx)).mul(U(73856093)).bitXor(uint(int(cz)).mul(U(19349663))).bitXor(U(salt)));
+  // --- hashing: grass.js gHash / gRand. The n-th draw is one WGSL call from the cell's seed: chained in TSL
+  // (s = hash(s), each a .toVar()) three r169's build walked every draw's whole history again, doubling per draw,
+  // so the grass's 10+ draws hung the page for minutes. ---
+  const hash = x => hashN({ seed: x, n: U(1) });
+  const cellSeed = (cx, cz) => hash(uint(int(cx)).mul(U(73856093)).bitXor(uint(int(cz)).mul(U(19349663))).bitXor(U(salt))).toVar();
   const rng = seed0 => {
-    let s = seed0;
-    const next = () => { s = hash(s); return float(s.bitAnd(U(0xffffff))).div(16777216.0).toVar(); };
-    next.state = () => s;
+    let k = 0;
+    const next = () => { k++; return float(hashN({ seed: seed0, n: U(k) }).bitAnd(U(0xffffff))).div(16777216.0).toVar(); };
+    next.state = () => hashN({ seed: seed0, n: U(k) });
     return next;
   };
-  const rot2 = (a, x, y) => { const c = cos(a), s = sin(a); return vec2(c.mul(x).sub(s.mul(y)), s.mul(x).add(c.mul(y))); };
+  // Shared values are pinned as vars (.toVar()): a plain node is written out again at every use, and nested uses multiply.
+  const rot2 = (a, x, y) => { const c = cos(a).toVar(), s = sin(a).toVar(); return vec2(c.mul(x).sub(s.mul(y)), s.mul(x).add(c.mul(y))).toVar(); };
   const tallOf = g => sel(g.lessThan(0.5), mix(float(0.35), float(1), g.mul(2)), mix(float(1), float(2.5), g.mul(2).sub(1)));
 
   // --- the height lattice: the engine's two triangles a cell ---
   const gH = (i, j) => texture(heightTex, vec2(clamp(i, 0, hdim).add(0.5), clamp(j, 0, hdim).add(0.5)).div(hdim + 1)).level(float(0)).r;
   const gGround = xz => {
     const a = xz.x.div(hsp), b = xz.y.negate().div(hsp);
-    const fi = floor(a), fj = floor(b);
-    const fx = a.sub(fi), fz = b.sub(fj);
-    const h00 = gH(fi, fj), h10 = gH(fi.add(1), fj), h01 = gH(fi, fj.add(1)), h11 = gH(fi.add(1), fj.add(1));
+    const fi = floor(a).toVar(), fj = floor(b).toVar();
+    const fx = a.sub(fi).toVar(), fz = b.sub(fj).toVar();
+    const h00 = gH(fi, fj).toVar(), h10 = gH(fi.add(1), fj).toVar(), h01 = gH(fi, fj.add(1)).toVar(), h11 = gH(fi.add(1), fj.add(1)).toVar();
     const even = mod(fi.add(fj), 2.0).lessThan(0.5);
     const e = sel(fz.greaterThanEqual(fx),
       h01.add(h11.sub(h01).mul(fx)).add(h00.sub(h01).mul(float(1).sub(fz))),
@@ -72,7 +86,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
     const o = sel(float(1).sub(fx).lessThan(fz),
       h11.add(h01.sub(h11).mul(float(1).sub(fx))).add(h10.sub(h11).mul(float(1).sub(fz))),
       h00.add(h10.sub(h00).mul(fx)).add(h01.sub(h00).mul(fz)));
-    return sel(even, e, o);
+    return sel(even, e, o).toVar();
   };
   const gWind = root => {
     const gust = float(0.55).add(sin(uTime.mul(0.37).add(root.x.mul(0.021)).add(root.z.mul(0.017))).mul(0.45));
@@ -122,7 +136,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
       .and(uDither.y.lessThanEqual(0.5).or(d.greaterThanEqual(uFade.x.sub(1))))
       .and(keep.lessThan(p)).and(inView(root, tall.mul(0.3), r));
     const size = clamp(p.sub(keep).div(0.15), 0, 1).mul(mix(float(0.55), float(1), dens)).toVar();
-    let tint = mix(uColour, grassGround.mul(uLook.y), uLook.x);
+    let tint = mix(uColour, groundAt(xz, uColour).mul(uLook.y), uLook.x);
     const lum = dot(tint, vec3(0.3, 0.59, 0.11));
     tint = mix(tint, lum.mul(vec3(1.55, 1.25, 0.55)), clamp(painted.b.add(uLook.z), 0, 1).mul(0.9));
     const v1 = rnd().sub(0.5), v2 = rnd().sub(0.5);
@@ -141,12 +155,12 @@ export function createGrassMaterial(kind, u, extra = {}) {
     const rnd = rng(seed);
     const jx = rnd(), jz = rnd(), keep = rnd();
     const xz = vec2(cx.add(jx), cz.add(jz)).mul(cell).toVar();
-    const p = dot(texture(scatterTex, mapUv(xz)).level(float(0)).rgb, uMask).mul(uShare);
+    const p = dot(texture(scatterTex, mapUv(xz)).level(float(0)).rgb, uMask).mul(uShare).toVar();
     const y = gGround(xz).toVar();
     const root = vec3(xz.x, y, xz.y).toVar();
     ok = ok.and(inWorld(xz)).and(distance(xz, uEye.xz).lessThanEqual(uFade.w)).and(keep.lessThan(p))
       .and(y.greaterThanEqual(water + 0.1)).and(inView(root, float(0.3), float(rad)));
-    return { ok, root, rnd, big: clamp(p.sub(keep).div(max(p, 1e-3)), 0, 1) };
+    return { ok, root, rnd, big: clamp(p.sub(keep).div(max(p, 1e-3)), 0, 1).toVar(), ground: groundAt(xz, vec3(0.12)) };
   };
 
   // The flowers' kinds, by 16 m patch (grass.js fKind): 0 daisy, 1 buttercup, 2 poppy, 3 cornflower.
@@ -171,13 +185,17 @@ export function createGrassMaterial(kind, u, extra = {}) {
   mat.fog = false;
 
   // The hand-over dissolve between grids (grass.js gDissolved), a pixel at a time.
-  let vDist, vColour;
+  let vDist, vColour, vPos;
   const dissolved = () => {
     const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715)))));
     return uDither.x.greaterThan(0.5).and(n.greaterThanEqual(float(1).sub(ss(uFade.z, uFade.w, vDist))))
       .or(uDither.y.greaterThan(0.5).and(n.lessThan(float(1).sub(ss(uFade.x, uFade.y, vDist)))));
   };
-  const fogged = rgb => vec4(mix(rgb, fogColor, ss(fogNear, fogFar, vDist)), 1);
+  // The distance fog, then the ground fog and near haze as every fogged material takes them (fog-tsl.js), at the
+  // grass's own world point: the vertex stage places it, so three's positionWorld is the template's.
+  // gfx-lab's light and sun shadow (WebGL's fog chunk, which takes a point this near the ground at the ground's normal).
+  // shortcut: straight up for the ground's normal; upgrade if grass on slopes facing the sun reads wrong.
+  const fogged = rgb => { const { F, C } = fogAt(vPos, vDist); return vec4(mix(rgb.mul(gfxLightRatio(vPos, vec3(0, 1, 0))), C, F), 1); };
   const plain = () => Fn(() => { If(dissolved(), () => { Discard(); }); return fogged(vColour); })();
   // Facet normal from the screen derivatives, turned toward the eye.
   const facetNormal = vWorld => {
@@ -199,7 +217,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
     const sx = s.mul(wide).mul(uShape.y);
     const wnd = gWind(root).mul(float(0.12).mul(t).mul(t).mul(s).mul(tall));
     const w3 = root.add(vec3(pxz.x.mul(sx).add(wnd.x), positionLocal.y.mul(s).mul(hs).mul(tall), pxz.y.mul(sx).add(wnd.y))).sub(vec3(0, 0.03, 0));
-    vDist = varying(distance(w3, uEye), 'gDist');
+    vDist = varying(distance(w3, uEye), 'gDist'); vPos = varying(w3, 'gPos');
     const toneC = mix(vec3(0.86, 0.95, 0.72), vec3(1.05, 0.95, 0.62), tone);
     vColour = varying(tint.mul(toneC).mul(mix(float(0.45), float(1), pow(max(t, 0), 0.8))), 'gColour');
     mat.vertexNode = toClip(ok.and(keepBlade), w3);
@@ -232,7 +250,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
       root.x.add(right.x.mul(corner.x).mul(w)).sub(n.x.mul(lean).mul(corner.y).mul(h)).add(wnd.x),
       root.y.add(corner.y.mul(h)).sub(0.03),
       root.z.add(right.y.mul(corner.x).mul(w)).sub(n.y.mul(lean).mul(corner.y).mul(h)).add(wnd.y));
-    vDist = varying(distance(w3, uEye), 'gDist');
+    vDist = varying(distance(w3, uEye), 'gDist'); vPos = varying(w3, 'gPos');
     vColour = varying(tint, 'gColour');
     const cellUv = vec2(mod(variant, 2.0).mul(0.5), sel(variant.lessThan(2.0), float(0.5), float(0)));
     const vUv = varying(cellUv.add(vec2(corner.x.mul(mirror).add(0.5).mul(0.5), corner.y.mul(0.47))), 'gUv');
@@ -273,7 +291,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
     const rx = rnd().sub(0.5), rz = rnd().sub(0.5);
     const lean = vec2(rx, rz).mul(float(0.25).mul(stem)).add(gWind(root).mul(float(0.05).mul(stem)));
     const top = root.add(vec3(lean.x, stem, lean.y));
-    const grass = mix(uColour, grassGround.mul(uLook.y), uLook.x);
+    const grass = mix(uColour, sc.ground.mul(uLook.y), uLook.x);
     // The stem: a thin triangle across the line to the eye.
     const te = normalize(uEye.xz.sub(root.xz).add(1e-4));
     const sRight = vec2(te.y, te.x.negate());
@@ -288,7 +306,7 @@ export function createGrassMaterial(kind, u, extra = {}) {
     const w3 = sel(isStem, wStem, wHead);
     const cHead = sel(part.lessThan(1.5), fEye(k), fPetal(k).mul(sel(part.lessThan(2.5), float(1), float(0.85))));
     vColour = varying(sel(isStem, grass.mul(mix(float(0.5), float(0.85), positionLocal.y)), cHead), 'gColour');
-    vDist = varying(distance(w3, uEye), 'gDist');
+    vDist = varying(distance(w3, uEye), 'gDist'); vPos = varying(w3, 'gPos');
     mat.vertexNode = toClip(ok, w3);
     mat.fragmentNode = plain();
   } else if (kind === 'rocks' || kind === 'rubble') {
@@ -309,22 +327,23 @@ export function createGrassMaterial(kind, u, extra = {}) {
       sc.ok = sc.ok.and(cz.lessThan(b.y.add(side)));
     }
     const { root, rnd, big } = sc;
+    const stoneGround = sc.ground;
     const uvIn = uv();
     let w3, tintC;
     const gl = max(dot(stoneGround, vec3(0.3, 0.59, 0.11)), 1e-3);
     if (rock) {
       // Ankle to knee: most small, a few large where the map says many, now and then a low boulder.
-      const w = mix(float(0.3), float(0.9), big).mul(mix(float(0.85), float(1.15), rnd()));
+      const w = mix(float(0.3), float(0.9), big).mul(mix(float(0.85), float(1.15), rnd())).toVar();
       const sx = w.mul(mix(float(0.85), float(1.15), rnd())), sy = w.mul(mix(float(0.75), float(1.15), rnd())), sz = w.mul(mix(float(0.85), float(1.15), rnd()));
       const boulder = sel(rnd().lessThan(big.mul(0.08)), float(1), float(0));
-      const scl = vec3(sx.mul(mix(float(1), float(1.7), boulder)), sy.mul(mix(float(1), float(1.2), boulder)), sz.mul(mix(float(1), float(1.7), boulder)));
+      const scl = vec3(sx.mul(mix(float(1), float(1.7), boulder)), sy.mul(mix(float(1), float(1.2), boulder)), sz.mul(mix(float(1), float(1.7), boulder))).toVar();
       const yaw = rnd().mul(6.2831853);
       const tilt = rnd().sub(0.5).mul(0.35);
-      const p0 = positionLocal.mul(scl);
+      const p0 = positionLocal.mul(scl).toVar();
       const pxy = rot2(tilt, p0.x, p0.y);
       const pxz = rot2(yaw, pxy.x, p0.z);
       // Sunk to the lowest ground under it, and a little more.
-      const r = max(scl.x, scl.z).mul(0.45);
+      const r = max(scl.x, scl.z).mul(0.45).toVar();
       const y = min(min(gGround(root.xz.add(vec2(r, 0))), gGround(root.xz.sub(vec2(r, 0)))),
         min(gGround(root.xz.add(vec2(0, r))), gGround(root.xz.sub(vec2(0, r)))));
       const yy = min(y, root.y).sub(scl.y.mul(0.12));
@@ -332,18 +351,18 @@ export function createGrassMaterial(kind, u, extra = {}) {
       tintC = mix(vec3(1), stoneGround.div(gl), 0.25).mul(mix(float(1), clamp(gl.div(0.12), 0.6, 1.4), 0.35)).mul(mix(float(0.8), float(1.15), rnd()));
     } else {
       // Small, as made: 0.75 to 1.1 times; each vertex on the ground under it.
-      const s = mix(float(0.75), float(1), big).mul(mix(float(0.9), float(1.1), rnd()));
+      const s = mix(float(0.75), float(1), big).mul(mix(float(0.9), float(1.1), rnd())).toVar();
       const yaw = rnd().mul(6.2831853);
       const tilt = rnd().sub(0.5).mul(0.12);
-      const p0 = positionLocal.mul(s);
+      const p0 = positionLocal.mul(s).toVar();
       const pxy = rot2(tilt, p0.x, p0.y);
       const pxz = rot2(yaw, pxy.x, p0.z);
-      const xz = root.xz.add(pxz);
+      const xz = root.xz.add(pxz).toVar();
       w3 = vec3(xz.x, gGround(xz).add(pxy.y).sub(s.mul(0.012)), xz.y);
       tintC = mix(vec3(1), stoneGround.div(gl), 0.3).mul(mix(float(1), clamp(gl.div(0.12), 0.6, 1.4), 0.45)).mul(mix(float(0.7), float(0.95), rnd()));
     }
     vColour = varying(tintC, 'gColour');
-    vDist = varying(distance(w3, uEye), 'gDist');
+    vDist = varying(distance(w3, uEye), 'gDist'); vPos = varying(w3, 'gPos');
     const vWorld = varying(w3, 'gWorld');
     mat.vertexNode = toClip(sc.ok, w3);
     const uSun = ref('uSun'), uRockGain = live('uRockGain');

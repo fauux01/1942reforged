@@ -2,6 +2,7 @@
 // materials for WebGPU (features/webgpu-renderer). Same maths as the GLSL.
 import * as THREE from './vendor/three.module.js';
 import { cameraNodes, liveNum, billboardMaterial } from './fx-camera-tsl.js';
+import { fogAt } from './fog-tsl.js';
 
 export function createPlumeMaterials(pu, fu) {
   const {
@@ -17,8 +18,8 @@ export function createPlumeMaterials(pu, fu) {
   // Puffs: black column smoke, normal blending.
   const puffs = (() => {
     const aFoot = attribute('aFoot', 'vec4'), aShape = attribute('aShape', 'vec4'), aLook = attribute('aLook', 'vec4');
-    const uTime = liveNum(pu, 'uTime'), uLean = liveNum(pu, 'uLean'), uHaze = liveNum(pu, 'uHaze');
-    const uWind = uniform(pu.uWind.value), uFogColor = uniform(pu.uFogColor.value), uFog = uniform(pu.uFog.value), uLit = uniform(pu.uLit.value);
+    const uTime = liveNum(pu, 'uTime'), uLean = liveNum(pu, 'uLean');
+    const uWind = uniform(pu.uWind.value), uFogColor = uniform(pu.uFogColor.value), uLit = uniform(pu.uLit.value);
     const seed = aFoot.w;
     const H = max(aShape.x, 1e-4), r0 = aShape.y, r1 = aShape.z, v = aShape.w;
     const age = fract(uTime.mul(v).div(H).add(seed));
@@ -40,15 +41,15 @@ export function createPlumeMaterials(pu, fu) {
     const vAlpha = THREE.varying(aLook.x.mul(env).mul(nearFade), 'pAlpha');
     const vShade = THREE.varying(mix(aLook.y, float(0.55), age.mul(0.7)), 'pShade');
     const vDepth = THREE.varying(dot(world.sub(cam.camPos), cam.camBack.negate()), 'pDepth');
+    const vWorld = THREE.varying(world, 'pWorld');
     const m = billboardMaterial(pu);
     m.vertexNode = cam.viewProj.mul(vec4(world, 1));
     m.fragmentNode = Fn(() => {
       const a = texture(pu.map.value, uv()).a.mul(vAlpha);
       If(a.lessThan(0.004), () => { Discard(); });
-      // Fog off (near >= far) leaves f at 0.
-      const f = smoothstep(uFog.x, max(uFog.y, uFog.x.add(1e-3)), vDepth).mul(uHaze).mul(float(uFog.y.greaterThan(uFog.x)));
-      const col = mix(uFogColor.mul(0.5).mul(vShade).mul(uLit), uFogColor, f);
-      return vec4(col, a.mul(float(1).sub(f.mul(0.5))));
+      // The game's fog at the puff, as the GLSL's `fog_fragment` (distance, Berlin's height haze, the ground fog).
+      const fog = fogAt(vWorld, vDepth);
+      return vec4(mix(uFogColor.mul(0.5).mul(vShade).mul(uLit), fog.C, fog.F), a);
     })();
     return m;
   })();

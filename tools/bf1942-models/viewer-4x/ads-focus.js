@@ -28,6 +28,8 @@
 // blurs them and lays them over what is in the target.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createBlurNode, createTentNode } from './ads-focus-tsl.js';
 
 export const FOCUS = {
   on: typeof location !== 'undefined' && new URLSearchParams(location.search).get('adsfocus') !== '0',
@@ -81,25 +83,27 @@ export function createAdsFocus() {
   const opts = { type: THREE.HalfFloatType, colorSpace: THREE.NoColorSpace };
   // Antialiased like the scene target, so the soft edge has no stair steps.
   const nearRT = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: true, samples: 4 });
-  const blurA = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: false });
-  const blurB = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: false });
-  const halfRT = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: false });
+  // shortcut: three r169's WebGPU backend gives every target's pass a depth attachment but sets its load op only when the
+  // target has depth, so a depthless one fails validation; these carry an unused one there. Drop it when three is upgraded.
+  const blurA = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: GPU });
+  const blurB = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: GPU });
+  const halfRT = new THREE.WebGLRenderTarget(1, 1, { ...opts, depthBuffer: GPU });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
   quad.frustumCulled = false;
   const quadScene = new THREE.Scene();
   quadScene.add(quad);
   const quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-  const blurMat = new THREE.ShaderMaterial({
+  const blurMat = GPU ? createBlurNode(FOCUS.maxPairs) : new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: BLUR,
     uniforms: { tSrc: { value: null }, texel: { value: new THREE.Vector2() }, sigma: { value: 1 }, pairs: { value: 1 } },
     depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   });
-  const downMat = new THREE.ShaderMaterial({
+  const downMat = GPU ? createTentNode() : new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: TENT,
     uniforms: { tSrc: { value: null }, texel: { value: new THREE.Vector2() } },
     depthTest: false, depthWrite: false, blending: THREE.NoBlending,
   });
-  const overMat = new THREE.ShaderMaterial({
+  const overMat = GPU ? createTentNode(true) : new THREE.ShaderMaterial({
     vertexShader: VERT, fragmentShader: TENT,
     uniforms: { tSrc: { value: null }, texel: { value: new THREE.Vector2() } },
     depthTest: false, depthWrite: false, transparent: true,
@@ -109,6 +113,10 @@ export function createAdsFocus() {
   });
   const keepFar = new THREE.Plane();
   const keepNear = new THREE.Plane();
+  // WebGPU (three r169 + local patches #19/#22) shares one compiled shader, and its plane array, between passes with the
+  // same plane count: the near pass drew with the far pass's plane in 3 frames of 4 and the rear sight blinked
+  // (features/webgpu-renderer, 2026-12-14). A second plane that never clips gives the near pass a variant of its own.
+  const keepAll = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e9);
   const clear = new THREE.Color();
 
   function blit(mat, target) {
@@ -117,6 +125,34 @@ export function createAdsFocus() {
     renderer_.render(quadScene, quadCam);
   }
   let renderer_ = null;
+  let quadsWarm = false;
+  const pendingRoots = new Set();
+  const WARM_SPLIT = 0.3; // any distance: the planes' values change no shader
+
+  /** `root` compiled for the plain pass, then the aimed far and near passes, against `scene`'s lights and fog. Hidden
+   *  and culled parts shown for the call (compileAsync projects like a frame; level-warmup.js does the same). */
+  function compileThree(renderer, root, camera, scene) {
+    const target = renderer.getRenderTarget();
+    if (!FOCUS.on || !target || !renderer.compileAsync) return;
+    const shown = [];
+    root.traverse(o => { shown.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    splitPlanes(camera, WARM_SPLIT, keepFar, keepNear);
+    const planes = renderer.clippingPlanes;
+    try {
+      renderer.clippingPlanes = [];
+      renderer.compileAsync(root, camera, scene).catch(() => {});
+      renderer.clippingPlanes = [keepFar];
+      renderer.compileAsync(root, camera, scene).catch(() => {});
+      renderer.setRenderTarget(nearRT);
+      renderer.clippingPlanes = [keepNear, keepAll];
+      renderer.compileAsync(root, camera, scene).catch(() => {});
+    } finally {
+      renderer.clippingPlanes = planes ?? [];
+      renderer.setRenderTarget(target);
+      for (const [o, v, f] of shown) { o.visible = v; o.frustumCulled = f; }
+    }
+    if (!quadsWarm) { quadsWarm = true; blurOver(renderer, () => {}, 0.05); }
+  }
 
   return {
     /**
@@ -126,6 +162,10 @@ export function createAdsFocus() {
      */
     render(renderer, scene, camera, focus) {
       const target = renderer.getRenderTarget();
+      if (pendingRoots.size && target) {
+        for (const root of pendingRoots) compileThree(renderer, root, camera, scene);
+        pendingRoots.clear();
+      }
       if (!FOCUS.on || !focus || !(focus.share > 0.02) || !target) {
         renderer.render(scene, camera);
         return;
@@ -139,12 +179,25 @@ export function createAdsFocus() {
       renderer.render(scene, camera);
       // The near part, alone over a clear background, blurred over it.
       blurOver(renderer, () => {
-        renderer.clippingPlanes = [keepNear];
+        renderer.clippingPlanes = [keepNear, keepAll];
         renderer.render(scene, camera);
         renderer.clippingPlanes = planes ?? [];
       }, focus.share);
       renderer.autoClear = autoClear;
     },
+    /**
+     * Builds the gun's shaders for its three passes (plain, aimed far, aimed
+     * near) before they draw: on WebGPU each gun's first aim built them inside
+     * that frame (60-80 ms on a fast Mac, 2026-12-14). `warm` takes what
+     * `scene` shows now (the gun just drawn); `warmRoot` queues a gun that is
+     * not in the scene yet (arms-rig.js's kit preload), built at the next
+     * frame, when the target the gun draws into is bound. Once a session, the
+     * blur's own quad materials too, by a real pass over nothing.
+     */
+    warm(renderer, scene, camera) {
+      compileThree(renderer, scene, camera, scene);
+    },
+    warmRoot(root) { pendingRoots.add(root); },
     blurOver,
   };
 

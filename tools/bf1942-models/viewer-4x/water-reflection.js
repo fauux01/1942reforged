@@ -32,7 +32,8 @@
 // whenever the eye is over the sea, as before.
 
 import * as THREE from './vendor/three.module.js';
-import { GPU, gpuStub } from './gpu-renderer.js';
+import { GPU } from './gpu-renderer.js';
+import { holdGroundFog } from './ground-fog-tsl.js';
 
 const PARAMS = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search);
 
@@ -81,11 +82,11 @@ export function setWaterReflections(level) {
 export const REFLECTION_HIDDEN = new Set();
 
 export function createWaterReflection(page) {
-  if (GPU) return gpuStub('water-reflection');
   let target = null;
   let skipped = 0;           // frames the last reflection has stood for
   let fresh = false;         // a reflection drawn since the sea came into view
   const cam = new THREE.PerspectiveCamera();
+  cam.userData.treeSwap = false; // the trees keep the eye's near/far swap (tree-foliage.js)
   cam.name = 'water reflection camera';
   const plane = new THREE.Plane();
   const clip = new THREE.Vector4();
@@ -99,22 +100,27 @@ export function createWaterReflection(page) {
 
   // The sea seen or not (`WATER_REFLECT.gate`): an occlusion query round its
   // draw in the world's pass, once a frame, at most four in flight.
-  const seen = { obj: null, before: null, after: null, open: null, pending: [], frame: 0, drawnAt: -1, queriedAt: -1, answeredAt: -1, visible: true };
+  const seen = { obj: null, before: null, after: null, open: null, pending: [], frame: 0, drawnAt: -1, queriedAt: -1, answeredAt: -1, visible: true, ctx: null, answer: null };
   function gl() { return page.renderer.getContext(); }
   function watch(water) {
     if (seen.obj === water) return;
-    if (seen.obj) { seen.obj.onBeforeRender = seen.before; seen.obj.onAfterRender = seen.after; }
+    if (seen.obj) { seen.obj.onBeforeRender = seen.before; seen.obj.onAfterRender = seen.after; if (GPU) seen.obj.occlusionTest = false; }
     seen.obj = water;
+    seen.ctx = seen.answer = null;
     seen.visible = true;
     seen.pending.length = 0;
     seen.open = null;
     if (!water) return;
+    // WebGPU: three's own query round the object's draws in every pass that draws it (r169 `occlusionTest`).
+    if (GPU) water.occlusionTest = true;
     const before = seen.before = water.onBeforeRender;
     const after = seen.after = water.onAfterRender;
     water.onBeforeRender = function (renderer, scene, cam, ...rest) {
       before.call(this, renderer, scene, cam, ...rest);
       if (cam === page.camera) seen.drawnAt = seen.frame;
-      if (cam !== page.camera || seen.open || seen.queriedAt === seen.frame || seen.pending.length >= 4) return;
+      // The world's pass, whose answer is the one that counts (three keeps one per scene, camera and target).
+      if (GPU && cam === page.camera) seen.ctx = renderer._currentRenderContext ?? seen.ctx;
+      if (GPU || cam !== page.camera || seen.open || seen.queriedAt === seen.frame || seen.pending.length >= 4) return;
       const g = gl();
       if (g.isContextLost?.()) return;
       const q = g.createQuery();
@@ -134,6 +140,14 @@ export function createWaterReflection(page) {
   /** Read the answers that have come (every frame). */
   function poll() {
     if (!seen.obj) return;
+    if (GPU) {
+      // A new set each time a pass's answers are read back (a frame or two late). r169 files an object that drew
+      // samples in the set it calls `occluded`: there, the sea was seen.
+      // shortcut: relies on r169's inverted `occluded` set; re-check when three is updated (r170+ files the hidden ones).
+      const got = seen.ctx && page.renderer.backend.get(seen.ctx).occluded;
+      if (got && got !== seen.answer) { seen.answer = got; seen.visible = got.has(seen.obj); seen.answeredAt = seen.frame; }
+      return;
+    }
     const g = gl();
     if (g.isContextLost?.()) { seen.pending.length = 0; seen.open = null; return; }
     while (seen.pending.length && g.getQueryParameter(seen.pending[0].q, g.QUERY_RESULT_AVAILABLE)) {
@@ -145,7 +159,7 @@ export function createWaterReflection(page) {
   }
   /** True while the sea may be seen. */
   function seaSeen() {
-    if (gl().isContextLost?.()) return true;
+    if (!GPU && gl().isContextLost?.()) return true;
     // Not drawn in the world's pass for two frames (hidden, or another
     // camera's frames): not seen. Answers that stopped coming: assume seen.
     if (seen.drawnAt < seen.frame - 2) return false;
@@ -197,7 +211,7 @@ export function createWaterReflection(page) {
       const ht = Math.max(64, Math.round(size.y * WATER_REFLECT.scale));
       if (!target || target.width !== w || target.height !== ht) {
         target?.dispose();
-        target = new THREE.WebGLRenderTarget(w, ht, { type: THREE.HalfFloatType, colorSpace: THREE.NoColorSpace });
+        target = new (GPU ? THREE.RenderTarget : THREE.WebGLRenderTarget)(w, ht, { type: THREE.HalfFloatType, colorSpace: THREE.NoColorSpace });
         target.texture.name = 'water reflection';
       }
 
@@ -217,6 +231,8 @@ export function createWaterReflection(page) {
       cam.near = camera.near;
       cam.far = Math.min(camera.far, WATER_REFLECT.far);
       cam.layers.mask = camera.layers.mask;
+      // WebGPU's clip depth runs 0..1: the renderer rebuilds a camera's projection whose system is not its own.
+      cam.coordinateSystem = renderer.coordinateSystem;
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
       cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
@@ -231,10 +247,11 @@ export function createWaterReflection(page) {
       q.y = (Math.sign(clip.y) + p[9]) / p[5];
       q.z = -1;
       q.w = (1 + p[10]) / p[14];
-      clip.multiplyScalar(2 / clip.dot(q));
+      // The third row: z = 0 on the water and the far corner kept (z in 0..1 on WebGPU, -1..1 on WebGL).
+      clip.multiplyScalar((GPU ? 1 : 2) / clip.dot(q));
       p[2] = clip.x;
       p[6] = clip.y;
-      p[10] = clip.z + 1 - 0.003;
+      p[10] = GPU ? clip.z - 0.0015 : clip.z + 1 - 0.003;
       p[14] = clip.w;
       cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
 
@@ -253,11 +270,15 @@ export function createWaterReflection(page) {
       water.visible = false;
       const hidden = [];
       for (const o of REFLECTION_HIDDEN) if (o.visible) { o.visible = false; hidden.push(o); }
+      // WebGPU: the world's materials carry the ground fog and near haze in their own fog node; WebGL lays those on
+      // in its post pass, which never runs on this view, so they are held off here as well.
+      const fogHeld = GPU && holdGroundFog(true);
       try {
         renderer.setRenderTarget(target);
         renderer.clear();
         renderer.render(page.scene, cam);
       } finally {
+        if (fogHeld) holdGroundFog(false);
         water.visible = waterWas;
         for (const o of hidden) o.visible = true;
         for (const o of moved) { o.position.y -= dy; o.updateMatrixWorld(true); }

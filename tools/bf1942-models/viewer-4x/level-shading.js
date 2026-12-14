@@ -11,6 +11,7 @@ import { LIT, objectIntensity, samplesTerrain, shadeFactor, shadeField, shadowBi
 import { GFX, VOLUME } from './gfx-lab.js';
 import { GPU } from './gpu-renderer.js';
 import { createTerrainDetailNode, createLightmappedNode, createDynamicLitNode } from './level-shading-tsl.js';
+import { SUN_SHADOW, setGfxLight } from './sun-shadow-tsl.js';
 
 /**
  * Built once by `createLevel` (level-load.js). `page` hands in what it reads,
@@ -267,6 +268,12 @@ export function createLevelShading(page) {
     const tiles = Number(q.get('detailtilescale'));
     return { on: q.get('detailtile') !== '0', tiles: Number.isFinite(tiles) && tiles > 0 ? tiles : 1, levels: 8 };
   })();
+  /** gfx-lab's terrain light, for the WebGPU terrain's shadow term (null when the shadow is off): its fixed 0.4 / 0.6 combine is what the tile counts as drawn with, the row's tuned one is what it takes now. */
+  function terrainLight() {
+    if (!SUN_SHADOW.on) return null;
+    // The light itself is the shared uniforms (sun-shadow-tsl.js gfxLightRatio), set here per level.
+    return setGfxLight(page.extras?.lighting, GFX.sunByLevel[String(page.extras?.level ?? '').toLowerCase()]);
+  }
   function bindTerrainDetail(root, dir) {
     // The `terrainDetail` layer's key; a tree baked before 2026-10-12 carries
     // the image under `terrain.detailTexture`.
@@ -360,8 +367,12 @@ export function createLevelShading(page) {
         const source = Array.isArray(obj.material) ? obj.material : [obj.material];
         const bound = source.map(m => {
           if (GPU) {
-            const node = createTerrainDetailNode(m, { detail: tex, repeats, breakScale, breakOn: DETAIL_BREAK.on, levels: DETAIL_BREAK.levels, bias: DETAIL_MIP_BIAS });
-            node.userData = { ...m.userData };
+            const relief = normalTex ? { normal: normalTex, on: reliefOn, strength: RELIEF_STRENGTH, cavity: CAVITY_STRENGTH,
+              far: RELIEF.far, sunShare, shade: shadeTex, shadeInv: shadeSize > 0 ? 1 / shadeSize : 0,
+              // Without the sun shadow, the level's own sun (the GLSL's fallback); with it, the tuned one.
+              sunDir: SUN_SHADOW.on ? null : new THREE.Vector3(-sd[0] / sn, sd[1] / sn, -sd[2] / sn) } : null;
+            const node = createTerrainDetailNode(m, { detail: tex, repeats, breakScale, breakOn: DETAIL_BREAK.on, levels: DETAIL_BREAK.levels, bias: DETAIL_MIP_BIAS, light: terrainLight(), relief });
+            node.userData = { ...m.userData, colourMap: m.map }; // the grass's ground bake draws the terrain flat with it
             return node;
           }
           const mat = m.clone();
@@ -643,7 +654,8 @@ export function createLevelShading(page) {
     // Local mod (gfx-lab.js, `?gfx=1`): the owner's lighting test leaves the
     // bake off ("try to ignore them for this test"); every static then takes
     // the live combine below, with the sun's real shadow.
-    if (GFX.on) return;
+    // WebGPU with the sun shadow on takes the same road: live combine, real shadow.
+    if (GFX.on || (GPU && SUN_SHADOW.on)) return;
     root.traverse(node => {
       const rel = node.userData?.lightmap;
       if (!rel) return;
@@ -909,9 +921,21 @@ export function createLevelShading(page) {
         if (!m.isMeshStandardMaterial) return m;
         if (GPU) {
           const shadeVec = new THREE.Vector4(1, 1, 1, 0);
+          // The sun shadow's look is gfx-lab's: its tuned floor and sun, not the level's own.
+          const gfxLook = SUN_SHADOW.on && !rule;
+          const row = gfxLook ? GFX.sunByLevel[String(page.extras?.level ?? '').toLowerCase()] : null;
+          if (row?.shade != null) SUN_SHADOW.shade = row.shade;
+          // gfx-lab's BF_FLOOR_T / BF_SUN_T: the level's own light times the row's tints and powers.
+          const tuned = gfxLook ? setGfxLight(lit, row) : null;
+          // The reflection and the highlight, as the GLSL pass below binds them.
+          const env = wantsEnvmap(m) && page.levelEnvCube ? page.levelEnvCube : null;
+          const sp = SPECULAR.on ? materialSpecularOf(m) : null;
+          if (sp) SPECULAR.bound++, SPECULAR.names.add(String(m.name || '').toLowerCase());
           const g = createDynamicLitNode(m, {
-            floor: [0, 1, 2].map(i => Math.min(1, (amb[i] || 0) + (glob[i] || 0))), sun: diff, dir: L,
+            floor: tuned ? tuned.floorT : [0, 1, 2].map(i => Math.min(1, (amb[i] || 0) + (glob[i] || 0))),
+            sun: tuned ? tuned.sunT : diff, dir: L,
             diffuse: diffuseFor(m), shade: shadeVec, depthWrite: depthWriteOf(m),
+            env, envOn: ENVMAP_SWITCH, spec: sp, specStrength: SPEC_STRENGTH,
           });
           g.userData = m.userData;
           g.bfShade = { value: shadeVec };
@@ -1147,8 +1171,10 @@ ${shader.fragmentShader}`;
   async function bindTerrainShade(root, dir, groundHeight) {
     const token = ++shadeToken;
     const spec = page.extras?.terrainShade;
-    // Local mod (gfx-lab.js): the ground's baked shade is a shadow too.
-    if (GFX.on || !spec?.image) return 0;
+    // Local mod (gfx-lab.js): the ground's baked shade is a shadow too. WebGPU's sun shadow (sun-shadow-tsl.js) is the
+    // same lab's, as the gate above has it: shaded twice, interiors drew darker than WebGL's, and props under different
+    // roofs no longer shared static-batch.js's key, so they drew one by one (about 120 draws a frame on Wake).
+    if (GFX.on || (GPU && SUN_SHADOW.on) || !spec?.image) return 0;
     // A data PNG's grey bytes, exactly (the heightmap's way in).
     const greyBytes = async (rel, length = 0) => {
       const blob = await fetch(`${page.MAPS_BASE}/${dir}/${rel}${page.bust()}`)

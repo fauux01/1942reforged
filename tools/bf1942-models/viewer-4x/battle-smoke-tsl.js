@@ -2,12 +2,13 @@
 // (features/webgpu-renderer). Same maths as its GLSL.
 import * as THREE from './vendor/three.module.js';
 import { cameraNodes, billboardMaterial } from './fx-camera-tsl.js';
+import { fogAt } from './fog-tsl.js';
 
 export function createBattleSmokeMaterial(u) {
-  const { Fn, If, Discard, float, vec2, vec4, uniform, texture, attribute, uv, positionLocal, mix, smoothstep, sin, cos, length, dot, max, varying } = THREE;
+  const { Fn, If, Discard, vec2, vec4, uniform, texture, attribute, uv, positionLocal, mix, smoothstep, sin, cos, length, dot, varying } = THREE;
   const cam = cameraNodes();
   const iPos = attribute('iPos', 'vec4'), iLook = attribute('iLook', 'vec4');
-  const uLight = uniform(u.uLight.value), uFogColor = uniform(u.uFogColor.value), uFog = uniform(u.uFog.value);
+  const uLight = uniform(u.uLight.value);
   const c = cos(iPos.w), s = sin(iPos.w);
   const p = vec2(positionLocal.x.mul(c).sub(positionLocal.y.mul(s)), positionLocal.x.mul(s).add(positionLocal.y.mul(c))).mul(iLook.x);
   const world = iPos.xyz.add(cam.camRight.mul(p.x)).add(cam.camUp.mul(p.y));
@@ -15,14 +16,16 @@ export function createBattleSmokeMaterial(u) {
   const vAlpha = varying(iLook.y.mul(nearFade), 'sAlpha');
   const vShade = varying(iLook.z, 'sShade');
   const vDepth = varying(dot(world.sub(cam.camPos), cam.camBack.negate()), 'sDepth');
+  const vWorld = varying(world, 'sWorld');
   const m = billboardMaterial(u);
   m.vertexNode = cam.viewProj.mul(vec4(world, 1));
   m.fragmentNode = Fn(() => {
     const a = texture(u.map.value, uv()).a.mul(vAlpha);
     If(a.lessThan(0.004), () => { Discard(); });
-    // Fog off (near >= far) leaves f at 0.
-    const f = smoothstep(uFog.x, max(uFog.y, uFog.x.add(1e-3)), vDepth).mul(float(uFog.y.greaterThan(uFog.x)));
-    return vec4(mix(uLight.mul(vShade), uFogColor, f), a.mul(float(1).sub(f.mul(0.6))));
+    // The game's fog at the puff, as the GLSL's `fog_fragment` (distance, Berlin's height haze, the ground fog); a
+    // linear fog of its own left the puffs dark in the haze the plumes beside them took.
+    const fog = fogAt(vWorld, vDepth);
+    return vec4(mix(uLight.mul(vShade), fog.C, fog.F), a);
   })();
   return m;
 }

@@ -253,7 +253,7 @@ export function createMgFeel(page) {
 
     /** Before the world's pass: the gun's near parts cut out of it. */
     beforeWorld(camera) {
-      if (!focusNow || !page.renderer?.getRenderTarget()) return;
+      if (!focusNow || !(page.renderer?.getRenderTarget() || page.postTarget)) return;
       camera.updateMatrixWorld();
       splitPlanes(camera, focusNow.split, keepFar, keepNear);
       clipGun(keepFar);

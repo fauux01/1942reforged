@@ -5,6 +5,7 @@
 // (features/vehicle-instance-refactor, Part 2c).
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
 import { ENVMAP_SWITCH, cubeFaceUrls, envmapFragmentApply, envmapFragmentPatch, envmapVertexBody, envmapVertexPatch, reflectivityRange, wantsEnvmap } from './envmap.js';
 
 /**
@@ -117,6 +118,7 @@ export async function createEnvReflection(page) {
     // shader — bind once and report bound thereafter.
     if (material.userData.__bfEnvmapBound) return true;
     material.userData.__bfEnvmapBound = true;
+    if (GPU) { bindEnvmapNode(material); return true; }
     const previous = material.onBeforeCompile;
     material.customProgramCacheKey = () => 'bf-envmap';
     material.onBeforeCompile = (shader, renderer) => {
@@ -139,6 +141,21 @@ export async function createEnvReflection(page) {
     };
     material.needsUpdate = true;
     return true;
+  }
+
+  /* WebGPU: the same stage as a node on the lit result (`output`, three's outgoing light before the page's colour
+   * space), carried into three's node copy of the material (`fromMaterial` copies every key). */
+  function bindEnvmapNode(material) {
+    const { cubeTexture, output, diffuseColor, reflect, normalize, positionView, normalView, faceDirection, mix, clamp,
+      min, vec3, vec4, uniform, select, linearSRGBTosRGB: toS, sRGBToLinearSRGB: fromS } = THREE;
+    const on = uniform(1).onRenderUpdate((_, self) => { self.value = ENVMAP_SWITCH.value; });
+    // D3D's camera-space reflection vector; three's cube node flips x, so it is flipped first (level-shading-tsl.js).
+    const r = reflect(normalize(positionView), normalize(normalView.mul(faceDirection)));
+    const tex = cubeTexture(envState.cube, vec3(r.x.negate(), r.y, r.z));
+    envUniforms.add(tex); // a level change swaps `tex.value`, as the GLSL uniform's
+    const mixed = fromS(min(vec3(1), mix(toS(tex.rgb), toS(output.rgb), clamp(diffuseColor.a, 0, 1))));
+    material.outputNode = vec4(select(on.greaterThan(0.5), mixed, output.rgb), output.a);
+    material.needsUpdate = true;
   }
 
   // The flagged materials on the model currently shown, for the readout.

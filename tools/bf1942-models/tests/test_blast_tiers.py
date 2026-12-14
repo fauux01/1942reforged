@@ -168,7 +168,9 @@ class BlastTierTests(unittest.TestCase):
         # Pools compiled without the ground-fog defines compiled a program
         # play never used; the volumes compiled again at their first fire.
         html = (VIEWER / "map.html").read_text()
-        self.assertRegex(html, r"tagLateFog\(obj\);\s*renderer\.compile\(obj, camera, scene\)")
+        self.assertRegex(html, r"tagLateFog\(obj\);\s*compile\(obj\)")
+        # WebGPU has no sync compile (r169): the level's warm-up builds them there, hidden ones included.
+        self.assertIn("const compile = (obj) => { if (GPU) level.warmSubtree(obj, camera, scene); else renderer.compile(obj, camera, scene); };", html)
 
 
     def test_every_wreck_fire_has_flames_and_smoke(self) -> None:

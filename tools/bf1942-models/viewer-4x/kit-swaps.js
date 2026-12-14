@@ -35,7 +35,7 @@ export const KIT_SWAPS = {
   },
   /**
    * Items added to a class, in the next free slot: `weapon` by the kit's
-   * nation (`*` for the rest). The owner, 2026-11-17: Battlefield Vietnam's
+   * nation (`*` for the rest), only in `kits` when given. The owner, 2026-11-17: Battlefield Vietnam's
    * `BouncingBetty` for every side's scout ("the bouncing betty would be
    * renamed German S-mine"), the same mine under another name for the
    * others, and its `SGrenade` as the medics' smoke grenade (`?smine=0`,
@@ -52,6 +52,13 @@ export const KIT_SWAPS = {
       // Its bar icon is the kit's own grenade's until it has its own (the
       // owner, 2026-11-17: "just use the normal grenade as a placeholder").
       iconLike: ['GrenadeAllies', 'GrenadeAxis'] }]),
+    // The owner's Panzerfaust (2026-12-14, `graft_panzerfaust.py`,
+    // features/panzerfaust) for the German assault, in slot 5 beside his
+    // stick grenades: one throwaway shot, as German infantry carried them
+    // late in the war ("carry a couple of grenades and the panzerfaust").
+    // The anti-tank kit keeps its Panzerschreck. `?panzerfaust=0` leaves it out.
+    ...(params.get('panzerfaust') === '0' ? [] : [{ cls: 'Assault', kits: ['German_Assault', 'German_Assault_Desert'],
+      weapon: { German: 'Panzerfaust' }, icon: 'weapon/Icon_panzerschreck.tga' }]),
   ],
   /** Kit -> { shipped weapon: its stand-in }. */
   kits: {
@@ -86,7 +93,9 @@ export const KIT_SWAPS = {
   variants: {
     ...(params.get('mg42') === '0' ? {} : Object.fromEntries(['German_Assault', 'German_Assault_Desert'].map(base => [base, {
       id: 'mg42', base: 'StG 44', label: 'MG 42',
-      swaps: { Sg44: 'MG42LMG' }, removes: ['GrenadeAxis'],
+      // Built from the base after its additions: the Panzerfaust goes with
+      // the grenades (the gunner carries neither).
+      swaps: { Sg44: 'MG42LMG' }, removes: ['GrenadeAxis', 'Panzerfaust'],
       kitIcon: 'Kits/Icon_assault_mg42.tga', botShare: 0.4,
     }]))),
     // The owner's M1 Carbine (2026-12-04, `graft_m1carbine.py`,
@@ -129,11 +138,14 @@ export const KIT_SWAPS = {
   },
   /** A stand-in whose bots handle it as another weapon than the one it
    *  replaced (the AI tables' row): the MG 42 as the Bren, not the StG 44. */
-  aiLike: { MG42LMG: 'BrenLMG' },
+  aiLike: { MG42LMG: 'BrenLMG', Panzerfaust: 'Panzershreck' },
   /** Over a stand-in's borrowed AI row (`aiLike`): the M2 flamethrower is
    *  used from 25 m in (a bot walks in to 22 m, and never fires farther:
    *  `closeOnly`), on men and light hulls (features/m2-flamethrower). */
-  aiOver: { M2Flamethrower: { maxRange: 25, closeOnly: true, strength: { Infantry: 6, LightArmour: 2, HeavyArmour: 0, NavalArmour: 0, Submarine: 0, Air: 0 } } },
+  aiOver: {
+    // The Panzerfaust in the grenades' slot, used out to its 80 m hole.
+    Panzerfaust: { weaponActivate: 'PIMenuSelect5', maxRange: 80 },
+    M2Flamethrower: { maxRange: 25, closeOnly: true, strength: { Infantry: 6, LightArmour: 2, HeavyArmour: 0, NavalArmour: 0, Submarine: 0, Air: 0 } } },
 };
 
 /** Each stand-in's own icon in the weapon bar (the owner's renders,
@@ -154,6 +166,8 @@ export const ICONS = params.get('weaponicons') === '0' ? {} : {
   // The Marine kits' own Garand icon, for the US Army engineer's Garand,
   // which takes the No. 4's slot and icon (`kits`).
   M1Garand: 'Weapon/icon_m1_garand.tga',
+  // The Panzerschreck's until it has its own.
+  Panzerfaust: 'weapon/Icon_panzerschreck.tga',
 };
 
 /** A stand-in's name where the game shows one (the kill line, `comms.js`):
@@ -169,6 +183,7 @@ export const DISPLAY_NAMES = {
   M1Carbine: 'M1 Carbine',
   M3GreaseGun: 'M3 Grease Gun',
   M2Flamethrower: 'M2 flamethrower',
+  Panzerfaust: 'Panzerfaust',
 };
 
 /** Words a stand-in takes from the BF1942 weapon it stands in for, over its
@@ -186,8 +201,9 @@ export const WEAPON_WORDS = {
  *  ("remove the yellow crosshair like we do in the sniper"): their real
  *  rockets are aimed with the sights. */
 const LAUNCHER_WORDS = { crossHair: 'CHTNone' };
-// The bazooka only: the Panzerschreck keeps retail's cross and zoom for now.
-const LAUNCHER = /^bazooka/i;
+// The bazooka and the Panzerfaust: the Panzerschreck keeps retail's cross
+// and zoom for now.
+const LAUNCHER = /^(bazooka|panzerfaust)/i;
 
 /** `data` (a weapon's words, `hw.data`) with its `WEAPON_WORDS` over it. */
 export function weaponWords(name, data) {
@@ -232,11 +248,14 @@ export function applyKitSwaps(data, missing = new Set()) {
     if (own) perKit.set(kitName, { ...have(own), ...(perKit.get(kitName) ?? {}) });
   }
   // The added items, each in the kit's next free slot.
-  for (const kit of Object.values(data.kits)) {
+  for (const [kitName, kit] of Object.entries(data.kits)) {
     for (const add of KIT_SWAPS.adds) {
-      if (kit?.class !== add.cls) continue;
+      if (kit?.class !== add.cls || (add.kits && !add.kits.includes(kitName))) continue;
       const weapon = add.weapon[kit.nation] ?? add.weapon['*'];
       if (!weapon || missing.has(weapon) || kit.items?.includes(weapon)) continue;
+      // The bots handle an added weapon as its `aiLike` (the Panzerfaust as the Panzerschreck).
+      const aiLike = KIT_SWAPS.aiLike?.[weapon];
+      if (aiLike && data.aiWeapons?.[aiLike] && !data.aiWeapons[weapon]) data.aiWeapons[weapon] = data.aiWeapons[aiLike];
       // In the place of the first item it replaces, else in the next slot.
       const old = (add.replaces ?? []).find(r => kit.items?.includes(r));
       const like = (add.iconLike ?? []).map(n => kit.weapons?.find?.(w => w?.weapon === n)?.icon).find(Boolean);

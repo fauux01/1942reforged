@@ -117,6 +117,7 @@ export function extraGrafts(kitName, row = null) {
     // Gear for one gun, only on a kit that carries it (the Bren's wallet on
     // the British assault, not on Road to Rome's, who has a BAR).
     if (item.onlyIfPrimary && !item.onlyIfPrimary.test(String(row.primary ?? ''))) continue;
+    if (item.onlyIfKit && !item.onlyIfKit.test(kitName)) continue;
     const g = itemGraft(id, { nation: row.nation, theatre: row.theatre, move: moves[id] });
     if (!g || own.has(g.glb.toLowerCase())) continue;
     out.push(g);
@@ -145,7 +146,11 @@ function gearOf(root) {
     const item = o.userData?.kitSlot ? ITEMS[o.userData.kitSlot] : null;
     const b = item?.behaviour;
     if (b?.hideWhenHeld) list.push({ node: o, held: b.hideWhenHeld });
-    if (b?.count) list.push({ node: o, weapon: b.count.weapon, index: b.count.index });
+    if (b?.count) {
+      const at = b.count.nodes ? [] : [o];
+      if (b.count.nodes) o.traverse(c => { if (c !== o && b.count.nodes.test(c.name)) at.push(c); });
+      for (const node of at) list.push({ node, weapon: b.count.weapon, index: b.count.index });
+    }
     const heldBy = HELD[o.userData?.gearHide];
     if (heldBy) list.push({ node: o, held: heldBy });
     const counted = COUNTED[o.userData?.gearCount];

@@ -38176,6 +38176,10 @@ const shaderNodeHandler = {
 
 	set( node, prop, value, nodeObj ) {
 
+		// Local patch #16 (features/webgpu-renderer): a uniform's value, written by its update callback on every draw, as a
+		// plain store. Through Reflect.set with the proxy as receiver it took the slow path (1.7% of a 63-bot frame).
+		if ( prop === 'value' ) { node.value = value; return true; }
+
 		if ( typeof prop === 'string' && node[ prop ] === undefined ) {
 
 			// setting properties
@@ -39175,6 +39179,28 @@ const call = ( func, ...params ) => {
 
 addMethodChaining( 'call', call );
 
+// Local patch #20 (features/webgpu-renderer): an operator's and a math node's type, worked out once per builder, shader
+// stage and build stage. r169 recomputes them on every ask, and each asks its children again, several times over: on the
+// deep graphs here (the fog, the sun shadow, the lit look) one node build took 20-190 ms, about half of it in getNodeType.
+// `?typememo=0` or `globalThis.__bfNoTypeMemo` turns it off (the WGSL was compared byte for byte with it on and off).
+const _bfTypeMemoOff = typeof location !== 'undefined' && /[?&]typememo=0/.test( location.search );
+function bfTypeMemo( node, builder, tag, compute ) {
+
+	if ( builder === undefined || builder === null || _bfTypeMemoOff || globalThis.__bfNoTypeMemo === true ) return compute();
+	const memo = builder._bfTypeMemo || ( builder._bfTypeMemo = new Map() );
+	const key = node.id + tag + builder.shaderStage + '|' + builder.buildStage;
+	let type = memo.get( key );
+	if ( type === undefined ) {
+
+		type = compute();
+		memo.set( key, type );
+
+	}
+
+	return type;
+
+}
+
 class OperatorNode extends TempNode {
 
 	static get type() {
@@ -39209,6 +39235,12 @@ class OperatorNode extends TempNode {
 	}
 
 	getNodeType( builder, output ) {
+
+		return bfTypeMemo( this, builder, '|o' + output + '|', () => this._bfNodeType( builder, output ) );
+
+	}
+
+	_bfNodeType( builder, output ) {
 
 		const op = this.op;
 
@@ -39512,6 +39544,12 @@ class MathNode extends TempNode {
 
 	getInputType( builder ) {
 
+		return bfTypeMemo( this, builder, '|i|', () => this._bfInputType( builder ) );
+
+	}
+
+	_bfInputType( builder ) {
+
 		const aType = this.aNode.getNodeType( builder );
 		const bType = this.bNode ? this.bNode.getNodeType( builder ) : null;
 		const cType = this.cNode ? this.cNode.getNodeType( builder ) : null;
@@ -39539,6 +39577,12 @@ class MathNode extends TempNode {
 	}
 
 	getNodeType( builder ) {
+
+		return bfTypeMemo( this, builder, '|m|', () => this._bfNodeType( builder ) );
+
+	}
+
+	_bfNodeType( builder ) {
 
 		const method = this.method;
 
@@ -43375,7 +43419,9 @@ class InstanceNode extends Node {
 
 		this.instanceColorNode = null;
 
-		this.updateType = NodeUpdateType.FRAME;
+		// Local patch #21b: the matrices' version passed on before the draw's attribute upload (updateBefore), not after it
+		// (update): r169 drew every instanced mesh with the matrices of its previous draw, a frame behind.
+		this.updateBeforeType = NodeUpdateType.FRAME;
 
 		this.buffer = null;
 		this.bufferColor = null;
@@ -43395,7 +43441,10 @@ class InstanceNode extends Node {
 
 			// Both WebGPU and WebGL backends have UBO max limited to 64kb. Matrix count number bigger than 1000 ( 16 * 4 * 1000 = 64kb ) will fallback to attribute.
 
-			if ( instanceMesh.count <= 1000 ) {
+			// Local patch #11 (features/webgpu-renderer): always the instanced attribute. r169 took a uniform array sized by
+			// `instanceMesh.count` at the first draw, so a mesh made with count 0 (tracers, effects) kept one slot and drew
+			// every instance at the first one's matrix; and that array went to the GPU whole on every draw.
+			if ( false ) {
 
 				instanceMatrixNode = buffer( instanceAttribute.array, 'mat4', Math.max( instanceMesh.count, 1 ) ).element( instanceIndex );
 
@@ -43466,15 +43515,16 @@ class InstanceNode extends Node {
 
 	}
 
-	update( /*frame*/ ) {
+	updateBefore( /*frame*/ ) {
 
-		if ( this.instanceMesh.instanceMatrix.usage !== DynamicDrawUsage && this.buffer != null && this.instanceMesh.instanceMatrix.version !== this.buffer.version ) {
+		// Local patch #8: the version passed on whatever the usage (a dynamic one was sent on every draw instead, see Attributes.update).
+		if ( this.buffer != null && this.instanceMesh.instanceMatrix.version !== this.buffer.version ) {
 
 			this.buffer.version = this.instanceMesh.instanceMatrix.version;
 
 		}
 
-		if ( this.instanceMesh.instanceColor && this.instanceMesh.instanceColor.usage !== DynamicDrawUsage && this.bufferColor != null && this.instanceMesh.instanceColor.version !== this.bufferColor.version ) {
+		if ( this.instanceMesh.instanceColor && this.bufferColor != null && this.instanceMesh.instanceColor.version !== this.bufferColor.version ) {
 
 			this.bufferColor.version = this.instanceMesh.instanceColor.version;
 
@@ -45000,6 +45050,25 @@ const viewportLinearDepth = /*@__PURE__*/ linearDepth( viewportDepthTexture() );
 
 depth.assign = ( value ) => depthBase( value );
 
+// Local patch #22 (features/webgpu-renderer): clipping planes read per draw from the draw's own clipping context. A
+// built shader is shared by every pass with the same plane count (the node cache keys on the count), and r169 read the
+// planes array of the context that built it, once per render: a pass with other planes (ads-focus.js's near half,
+// mg-feel.js's) could draw with the first pass's plane, and the aimed gun's body blinked.
+function bfDrawPlanes( node ) {
+
+	node.updateType = NodeUpdateType.OBJECT;
+	const update = node.update;
+	node.update = function ( frame ) {
+
+		const planes = frame?.clippingContext?.planes;
+		if ( planes && planes.length === this.array.length ) this.array = planes;
+		return update.call( this, frame );
+
+	};
+	return node;
+
+}
+
 class ClippingNode extends Node {
 
 	static get type() {
@@ -45042,7 +45111,7 @@ class ClippingNode extends Node {
 
 		return Fn( () => {
 
-			const clippingPlanes = uniformArray( planes );
+			const clippingPlanes = bfDrawPlanes( uniformArray( planes ) );
 
 			const distanceToPlane = property( 'float', 'distanceToPlane' );
 			const distanceGradient = property( 'float', 'distanceToGradient' );
@@ -45099,7 +45168,7 @@ class ClippingNode extends Node {
 
 		return Fn( () => {
 
-			const clippingPlanes = uniformArray( planes );
+			const clippingPlanes = bfDrawPlanes( uniformArray( planes ) );
 
 			let plane;
 
@@ -45429,7 +45498,11 @@ class NodeMaterial extends Material {
 
 		if ( this.vertexColors === true && geometry.hasAttribute( 'color' ) ) {
 
-			colorNode = vec4( colorNode.xyz.mul( attribute( 'color', 'vec3' ) ), colorNode.a );
+			// local patch (features/webgpu-renderer): a four-wide colour carries its alpha too, as WebGLRenderer's
+			// USE_COLOR_ALPHA does (smoke-ribbon.js, ballistics.js and gore.js fade by it).
+			colorNode = geometry.getAttribute( 'color' ).itemSize === 4
+				? colorNode.mul( attribute( 'color', 'vec4' ) )
+				: vec4( colorNode.xyz.mul( attribute( 'color', 'vec3' ) ), colorNode.a );
 
 		}
 
@@ -49835,6 +49908,29 @@ class Animation {
 
 }
 
+const _noLightsKey = {};
+
+// Local patch #17 (features/webgpu-renderer): a draw of a still mesh in a material that opts in (`bfQuiet`,
+// level-shading-tsl.js) skips its object-scope node updates and its object bind group: every value there comes from
+// its world matrix and its material, so they are what the last draw wrote. Render- and frame-scope values (the camera,
+// the fog, the sun) still update. About 460 of a Berlin frame's 720 draws.
+// shortcut: a per-mesh field changed in place (a repaint's map, bfShadeVec) shows within 8 draws, not at once; upgrade
+// to a version stamp on those fields if a change must land on its frame.
+function bfQuiet( renderObject ) {
+
+	const object = renderObject.object, material = renderObject.material;
+	if ( material.bfQuiet !== true || object.isSkinnedMesh || object.isInstancedMesh || object.isBatchedMesh || object.morphTargetInfluences ) return false;
+	const e = object.matrixWorld.elements;
+	let q = renderObject.bfQuiet;
+	if ( q === undefined ) q = renderObject.bfQuiet = { e: e.slice(), version: - 1, opacity: 0, alphaTest: 0, n: 0 };
+	let same = ( ++ q.n & 7 ) !== 0 && q.version === material.version && q.opacity === material.opacity && q.alphaTest === material.alphaTest;
+	const k = q.e;
+	for ( let i = 0; i < 16; i ++ ) if ( k[ i ] !== e[ i ] ) { k[ i ] = e[ i ]; same = false; }
+	if ( ! same ) { q.version = material.version; q.opacity = material.opacity; q.alphaTest = material.alphaTest; }
+	return same;
+
+} // local patch #14
+
 class ChainMap {
 
 	constructor() {
@@ -49897,6 +49993,8 @@ class ChainMap {
 
 const _plane = /*@__PURE__*/ new Plane();
 
+const _bfGlobalPlanes = []; // local patch #19
+
 class ClippingContext {
 
 	constructor() {
@@ -49953,13 +50051,11 @@ class ClippingContext {
 
 			if ( l !== this.globalClippingCount ) {
 
-				const planes = [];
-
-				for ( let i = 0; i < l; i ++ ) {
-
-					planes.push( new Vector4() );
-
-				}
+				// Local patch #19 (features/webgpu-renderer): one plane array per plane count, shared by every render
+				// context. A built shader keeps the array of the context it was built in (the node cache is keyed by the
+				// count only), so ads-focus.js's near pass, in a target of its own, clipped with the far pass's plane and
+				// the gun's rear sight vanished. Shared, the array holds whatever the current render() projected.
+				const planes = _bfGlobalPlanes[ l ] ??= Array.from( { length: l }, () => new Vector4() );
 
 				this.globalClippingCount = l;
 				this.planes = planes;
@@ -50272,7 +50368,9 @@ class RenderObject {
 
 		const index = this.getIndex();
 		const hasIndex = ( index !== null );
-		const instanceCount = geometry.isInstancedBufferGeometry ? geometry.instanceCount : ( object.count > 1 ? object.count : 1 );
+		// Local patch #21 (features/webgpu-renderer): an InstancedMesh at count 0 draws nothing, as WebGLRenderer does. r169
+		// drew one instance, the last matrix left in the buffer: a tracer streak hung in the air after the last one died.
+		const instanceCount = geometry.isInstancedBufferGeometry ? geometry.instanceCount : object.isInstancedMesh === true ? object.count : ( object.count > 1 ? object.count : 1 );
 
 		if ( instanceCount === 0 ) return null;
 
@@ -50427,7 +50525,10 @@ class RenderObject {
 
 		}
 
-		if ( object.count > 1 ) {
+		// local patch (features/webgpu-renderer): an InstancedMesh of one instance too. Keyed by count alone, it shared a
+		// shared material's program (the sun map's depth override) with plain meshes of its geometry's layout: built
+		// without the instance matrix, it was drawn at its mesh's origin and cast nothing (Tobruk's near sandbag walls).
+		if ( object.count > 1 || object.isInstancedMesh ) {
 
 			// TODO: https://github.com/mrdoob/three.js/pull/29066#issuecomment-2269400850
 
@@ -50449,7 +50550,13 @@ class RenderObject {
 
 		// Environment Nodes Cache Key
 
-		let cacheKey = this._nodes.getCacheKey( this.scene, this.lightsNode );
+		// Local patch #14 (features/webgpu-renderer): a basic material's shader does not change with the scene's lights
+		// (BasicLightingModel has no direct term, it reads no irradiance), so they are left out of its key. r169 keyed
+		// every material by the lights drawn with it, so each new set (a muzzle flash's light on or off) built the
+		// whole visible world's shaders again.
+		const m = this.material;
+		const unlit = m.isMeshBasicNodeMaterial || m.isMeshBasicMaterial || m.isLineBasicMaterial || m.isPointsMaterial || m.isSpriteMaterial || ( m.isNodeMaterial && m.lights === false );
+		let cacheKey = this._nodes.getCacheKey( this.scene, unlit ? null : this.lightsNode );
 
 		if ( this.object.receiveShadow ) {
 
@@ -50516,7 +50623,15 @@ class RenderObjects {
 
 			renderObject.updateClipping( renderContext.clippingContext );
 
-			if ( renderObject.version !== material.version || renderObject.needsUpdate ) {
+			// Local patch #7 (features/webgpu-renderer): a mesh given another geometry (`mesh.geometry = fresh`, rest-batch.js
+			// growing its buffers) drew its old one, disposed, every frame after: a dead index buffer threw the frame away.
+			if ( renderObject.geometry !== object.geometry ) {
+
+				renderObject.dispose();
+
+				renderObject = this.get( object, material, scene, camera, lightsNode, renderContext, passId );
+
+			} else if ( renderObject.version !== material.version || renderObject.needsUpdate ) {
 
 				if ( renderObject.initialCacheKey !== renderObject.getCacheKey() ) {
 
@@ -50691,7 +50806,9 @@ class Attributes extends DataMap {
 
 			const bufferAttribute = this._getBufferAttribute( attribute );
 
-			if ( data.version < bufferAttribute.version || bufferAttribute.usage === DynamicDrawUsage ) {
+			// Local patch #8 (features/webgpu-renderer): uploaded when its version moved, as WebGLRenderer does. r169 also
+			// sent every DynamicDrawUsage buffer whole on every draw, changed or not: rest-batch.js's buckets each frame.
+			if ( data.version < bufferAttribute.version ) {
 
 				this.backend.updateAttribute( attribute );
 
@@ -51526,15 +51643,17 @@ class Bindings extends DataMap {
 
 	}
 
-	updateForRender( renderObject ) {
+	updateForRender( renderObject, quiet = false ) {
 
-		this._updateBindings( this.getForRender( renderObject ) );
+		this._updateBindings( this.getForRender( renderObject ), quiet );
 
 	}
 
-	_updateBindings( bindings ) {
+	_updateBindings( bindings, quiet = false ) {
 
 		for ( const bindGroup of bindings ) {
+
+			if ( quiet && bindGroup.name === 'object' ) continue; // local patch #17 (bfQuiet)
 
 			this._update( bindGroup, bindings );
 
@@ -65480,11 +65599,10 @@ class Nodes extends DataMap {
 			const nodeBuilderState = this.get( object ).nodeBuilderState;
 			nodeBuilderState.usedTimes --;
 
-			if ( nodeBuilderState.usedTimes === 0 ) {
-
-				this.nodeBuilderCache.delete( this.getForRenderCacheKey( object ) );
-
-			}
+			// Local patch #12 (features/webgpu-renderer): the built shader stays cached when its last user goes. r169 dropped
+			// it, so a bot's kit built again (20-40 ms, a hitch) each time the last one like it died and another spawned.
+			// shortcut: the cache only grows over a page's life (one entry per distinct graph, shared graphs keep it small), a level loads a new page; evict by age if a long session shows it.
+			// if ( nodeBuilderState.usedTimes === 0 ) this.nodeBuilderCache.delete( this.getForRenderCacheKey( object ) );
 
 		}
 
@@ -65550,7 +65668,7 @@ class Nodes extends DataMap {
 
 	getCacheKey( scene, lightsNode ) {
 
-		const chain = [ scene, lightsNode ];
+		const chain = [ scene, lightsNode ?? _noLightsKey ]; // local patch #14: null (an unlit material) is no WeakMap key
 		const callId = this.renderer.info.calls;
 
 		let cacheKeyData = this.callHashCache.get( chain );
@@ -65636,7 +65754,7 @@ class Nodes extends DataMap {
 
 					backgroundNode = texture( background, screenUV.flipY() ).setUpdateMatrix( true );
 
-				} else if ( background.isColor !== true ) {
+				} else if ( background.isColor !== true && background.isNode !== true ) { // local patch #10: Background draws a node sky; only the error was wrong
 
 					console.error( 'WebGPUNodes: Unsupported background configuration.', background );
 
@@ -65757,6 +65875,8 @@ class Nodes extends DataMap {
 
 	getNodeFrameForRender( renderObject ) {
 
+		// Local patch #22 (features/webgpu-renderer): the draw's own clipping context, for ClippingNode's planes.
+		this.nodeFrame.clippingContext = renderObject.clippingContext;
 		return this.getNodeFrame( renderObject.renderer, renderObject.scene, renderObject.object, renderObject.camera, renderObject.material );
 
 	}
@@ -65831,12 +65951,14 @@ class Nodes extends DataMap {
 
 	}
 
-	updateForRender( renderObject ) {
+	updateForRender( renderObject, quiet = false ) {
 
 		const nodeFrame = this.getNodeFrameForRender( renderObject );
 		const nodeBuilder = renderObject.getNodeBuilderState();
 
 		for ( const node of nodeBuilder.updateNodes ) {
+
+			if ( quiet && node.getUpdateType() === NodeUpdateType.OBJECT ) continue; // local patch #17 (bfQuiet)
 
 			nodeFrame.updateNode( node );
 
@@ -66281,9 +66403,12 @@ class Renderer {
 
 		//
 
-		const sceneRef = ( scene.isScene === true ) ? scene : _scene;
-
 		if ( targetScene === null ) targetScene = scene;
+
+		// Local patch #13 (features/webgpu-renderer): a subtree is built for the scene that will draw it (its fog, its
+		// background). r169 took an empty scene here, so every subtree compile built a fogless shader never drawn and the
+		// real one still built at the first draw (the water: 0.9 s in play).
+		const sceneRef = ( scene.isScene === true ) ? scene : ( targetScene.isScene === true ? targetScene : _scene );
 
 		const renderTarget = this._renderTarget;
 		const renderContext = this._renderContexts.get( targetScene, camera, renderTarget );
@@ -67328,7 +67453,9 @@ class Renderer {
 
 			} else if ( object.isMesh || object.isLine || object.isPoints ) {
 
-				if ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) {
+				// Local patch #18 (features/webgpu-renderer): a camera marked `bfCastersOnly` (sun-shadow-tsl.js) takes only
+				// what casts, by `castShadow`, as WebGL's shadow pass does, so no layer has to be set aside for the casters.
+				if ( ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) && ( camera.bfCastersOnly !== true || object.castShadow === true ) ) {
 
 					const { geometry, material } = object;
 
@@ -67589,14 +67716,21 @@ class Renderer {
 
 		const needsRefresh = this._nodes.needsRefresh( renderObject );
 
+		if ( needsRefresh ) this._nodes.updateBefore( renderObject );
+
+		// Local patch #23 (features/webgpu-renderer): the geometry's upload on every draw, not only on a refresh. The
+		// monitor `needsRefresh` asks is the node builder state's, shared by every object of the same shader, and after
+		// the first of them in a frame it compares only the material: a second ribbon of the same kind (a plane's right
+		// wingtip, after its left) never sent its new vertices, and drew stale or empty buffers (2026-12-14). It sends
+		// only attributes whose version moved.
+		this._geometries.updateForRender( renderObject );
+
 		if ( needsRefresh ) {
 
-			this._nodes.updateBefore( renderObject );
+			const quiet = bfQuiet( renderObject );
 
-			this._geometries.updateForRender( renderObject );
-
-			this._nodes.updateForRender( renderObject );
-			this._bindings.updateForRender( renderObject );
+			this._nodes.updateForRender( renderObject, quiet );
+			this._bindings.updateForRender( renderObject, quiet );
 
 		}
 
@@ -67969,7 +68103,9 @@ class UniformsGroup extends UniformBuffer {
 		const v = uniform.getValue();
 		const offset = uniform.offset;
 
-		if ( a[ offset + 0 ] !== v.x || a[ offset + 1 ] !== v.y || a[ offset + 2 ] !== v.z || a[ offset + 4 ] !== v.w ) {
+		// Local patch #9 (features/webgpu-renderer): w is at offset + 3. r169 compared offset + 4 (the next uniform), so a
+		// Vector4 uniform read as changed on every draw and its object's whole buffer was written again each time.
+		if ( a[ offset + 0 ] !== v.x || a[ offset + 1 ] !== v.y || a[ offset + 2 ] !== v.z || a[ offset + 3 ] !== v.w ) {
 
 			const b = this.buffer;
 
@@ -74041,7 +74177,8 @@ class WebGPUTextureUtils {
 		const backend = this.backend;
 		const textureData = backend.get( texture );
 
-		textureData.texture.destroy();
+		// local patch (1942 Reforged): a texture disposed before it was ever drawn has no GPU texture.
+		if ( textureData.texture !== undefined ) textureData.texture.destroy();
 
 		if ( textureData.msaaTexture !== undefined ) textureData.msaaTexture.destroy();
 
@@ -76136,7 +76273,7 @@ ${ flowData.code }
 		if ( shaderStage === 'vertex' || shaderStage === 'fragment' ) {
 
 			const varyings = this.varyings;
-			const vars = this.vars[ shaderStage ];
+			const vars = this.vars[ shaderStage ] ??= []; // local patch: undefined for a stage with no vars yet (features/webgpu-renderer)
 
 			for ( let index = 0; index < varyings.length; index ++ ) {
 
@@ -76843,12 +76980,13 @@ class WebGPUAttributeUtils {
 			for ( let i = 0, l = updateRanges.length; i < l; i ++ ) {
 
 				const range = updateRanges[ i ];
+				// local patch: typed-array offset and size are in ELEMENTS, and the range lands at its own byte offset
 				device.queue.writeBuffer(
 					buffer,
-					0,
-					array,
 					range.start * array.BYTES_PER_ELEMENT,
-					range.count * array.BYTES_PER_ELEMENT
+					array,
+					range.start,
+					range.count
 				);
 
 			}
@@ -77072,6 +77210,12 @@ class WebGPUBindingUtils {
 					if ( binding.texture.compareFunction !== null ) {
 
 						sampler.type = 'comparison';
+
+					} else {
+
+						// local patch (features/webgpu-renderer): a depth texture read as a value needs a non-filtering
+						// sampler; the default 'filtering' failed validation and dropped the frame's commands.
+						sampler.type = 'non-filtering';
 
 					}
 
@@ -78760,6 +78904,10 @@ class WebGPUBackend extends Backend {
 		const drawParms = renderObject.getDrawParameters();
 
 		if ( drawParms === null ) return;
+
+		// Local patch #15 (features/webgpu-renderer): a pipeline a warm-up's compileAsync is still building is not drawn
+		// yet (a frame or two). r169 passed undefined to setPipeline and the whole frame threw.
+		if ( pipelineGPU === undefined ) return;
 
 		// pipeline
 

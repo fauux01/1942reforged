@@ -113,7 +113,7 @@ export const DRAG = {
 // fires its rifle's round, so only a bare `Bayonet` is melee here. The MPL-50
 // shovel (`NVAShovel`) jabs with the knives' `KnifeProjectile`, and Secret
 // Weapons' `GermanElite_RocketPack` is the worn jetpack: neither is a round.
-const NOT_A_GUN = /knife|^bayonet$|shovel|rocketpack|jetpack|grenade|medpack|medikit|wrench|repair|bazooka|panzers?c?hreck|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|exppack|flame|molotov|smoke|kit$/i;
+const NOT_A_GUN = /knife|^bayonet$|shovel|rocketpack|jetpack|grenade|medpack|medikit|wrench|repair|bazooka|panzers?c?hreck|panzerfaust|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|exppack|flame|molotov|smoke|kit$/i;
 const MG = /^(mg\d|dp($|28)|bar|bren|browning|m1919|type ?9[69]|lewis|fg42|japmg)/i;
 const PISTOL = /colt|walther|p38|luger|tt33|nambu|webley|pistol|revolver|m1911/i;
 const SMG = /mp40|mp18|sten|thompson|greasegun|ppsh|mp ?38|sg44|stg44/i;
@@ -236,6 +236,9 @@ export function aircraftRoundLaw(group) {
  *    shaped charge goes through about 100 mm.
  *  - Panzerschreck (RPzB 54): RPzB.Gr. 4322 at 110 m/s, 3.25 kg, 88 mm,
  *    k 3.4e-4, about 160 mm.
+ *  - Panzerfaust 60 (local mod, features/panzerfaust): a 3 kg hollow charge
+ *    149 mm across, thrown at 45 m/s (TM-E 30-451); Cd 0.3 gives k 1.07e-3,
+ *    three times the bazooka's for its blunt head. About 200 mm.
  *
  * The artillery (the owner, 2026-12-07: "the artillery vehicles should also
  * have realistic shell physics. Incl. the stationary canons we see in road
@@ -279,6 +282,7 @@ export const TANK_GUNS = {
     { re: /^pak40gun(?![a-z])/i, key: 'pak40', ttl: 120, minSpeed: 60, ai: /^pak40maingun$/i, ammo: { ap: ap(790, 1.0e-4, 120), he: { speed: 550, k: 1.5e-4, pen: 20, type: 'he' } } },
     { re: /^bazooka(?![a-z])/i, ammo: { heat: { speed: 83, k: 3.3e-4, pen: 100, type: 'heat' } } },
     { re: /^panzers?c?hreck(?![a-z])/i, ammo: { heat: { speed: 110, k: 3.4e-4, pen: 160, type: 'heat' } } },
+    { re: /^panzerfaust(?![a-z])/i, ammo: { heat: { speed: 45, k: 1.07e-3, pen: 200, type: 'heat' } } },
     { re: /^priestcannon(?![a-z])/i, key: 'priest', sight: false, ttl: 120, minSpeed: 60, ammo: { he: { speed: 198, k: 1.06e-4, pen: 25, type: 'he' } } },
     { re: /^wespecannon(?![a-z])/i, key: 'wespe', sight: false, ttl: 120, minSpeed: 60, ammo: { he: { speed: 200, k: 1.07e-4, pen: 25, type: 'he' } } },
     { re: /^defgungunbarrel(?![a-z])/i, key: 'defgun', sight: false, ttl: 120, minSpeed: 60, ammo: { he: { speed: 250, k: 0.8e-4, pen: 30, type: 'he' } } },

@@ -1006,7 +1006,7 @@ export function airAvoidUrgency({ self, others, lookAhead = AIR_AVOID.lookAhead 
     const dist = Math.hypot(...rel);
     if (dist > reach + o.radius) continue;
     const relVel = [o.velocity[0] - self.velocity[0], o.velocity[1] - self.velocity[1], o.velocity[2] - self.velocity[2]];
-    const hit = collisionPredicted(rel, relVel, self.radius + o.radius, lookAhead);
+    const hit = collisionPredicted(rel, relVel, self.radius + o.radius, o.lookAhead ?? lookAhead);
     if (!hit) continue;
     const term = (o.mass ?? 0) * Math.hypot(...relVel) / Math.max(dist, 1e-3);
     sum += term;

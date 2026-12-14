@@ -18,6 +18,7 @@ import { DECK_STEP_UP } from './ground-contact.js';
 import { rootCollisionPart } from './ship-spec.js';
 import { heldSlotsOf, spawnHoldOf } from './spawned-craft.js';
 import { poseHeldArms } from './held-arm.js';
+import { clearDryHulls, sinkLandingCraft } from './landing-craft-draft.js';
 import { pickBerth } from './spawn-seat.js';
 import { classifyRoot } from './seat-survey.js';
 
@@ -546,6 +547,9 @@ export function createHullBodies(page) {
     floatHosts.length = 0;
     deckHosts.length = 0;
     heldCraft.length = 0;
+    // Landing craft ride deeper than retail's (landing-craft-draft.js), before anything reads their floats.
+    clearDryHulls(waterLevel);
+    for (const node of ownerRoots) sinkLandingCraft(node);
     for (const node of ownerRoots) {
       const hold = spawnHoldOf(node);
       if (!hold) continue;
@@ -553,13 +557,9 @@ export function createHullBodies(page) {
       heldCraft.push({ node, hold, host: hold.host, local: hold.local, released: false, hostAt: null });
     }
     if (!Number.isFinite(waterLevel)) { pinHeldCraft(); return; }
-    // Local mod: a landing boat waits on the water by its ship, not 2 m up
-    // where its davit was baked.
-    for (const rec of heldCraft) {
-      if (rec.node.userData?.physics?.vehicleCategory !== 'VCSea') continue;
-      rec.node.updateWorldMatrix(true, false);
-      rec.offset = [0, waterLevel + 1 - rec.node.matrixWorld.elements[13], 0];
-    }
+    // A landing boat hangs in its davit where the spawner baked it, as retail's does, and drops when its throttle
+    // opens. (A 2026-11-09 offset put it at water + 1 m, read before its ship settled to her draft, so it often sat
+    // under the water; the owner, 2026-12-14: "it's not attached completely, too low".)
     for (const node of ownerRoots) {
       if (!isSeaHull(node)) continue;
       // A static hull (DC's `Nimitz_Static*`) stays at its authored pose,
@@ -1941,14 +1941,16 @@ export function createHullBodies(page) {
     THREE.Object3D.prototype.updateMatrixWorld.call(node, true);
     // A ship respawned on her pad is put back at her draft rather than on a parked
     // body's springs — the same closed form `floatPlacedVehicles` used at load.
-    if (scene.sea) {
+    // A deck aircraft or a landing boat comes back off its ship's spawner, wherever she is now,
+    // and held again: `spawnObject` 0x083140a0 sets the hold on every spawn. Asked before the
+    // sea hull's refloat: a landing boat is a sea hull, and that branch put a respawned boat on
+    // the water, never held again.
+    const held = heldCraft.find(rec => rec.node === node);
+    if (scene.sea && !held) {
       refloatHull(scene.node);
       rebaseDeckSpawns();
       return;
     }
-    // A deck aircraft comes back off its ship's spawner, wherever she is now,
-    // and held again: `spawnObject` 0x083140a0 sets the hold on every spawn.
-    const held = heldCraft.find(rec => rec.node === node);
     if (held) {
       setReleased(held, false);
       setNodeWorld(node, holdMatrix(held));

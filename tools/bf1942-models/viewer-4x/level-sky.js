@@ -6,13 +6,13 @@
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
 import { createWaterLookNode } from './water-look-tsl.js';
-import { createSkyDomeNode } from './sky-fade-tsl.js';
+import { createSkyDomeNode, skyCubeNode } from './sky-fade-tsl.js';
 import { createCloudNode } from './level-sky-tsl.js';
 import { cubeFaceUrls } from './envmap.js';
 import { scaledViewDistance, viewDistanceFog } from './video-settings.js';
 import { RING } from './level-edge.js';
 import { WATER_LOOK, createWaterLook, waterDisc } from './water-look.js';
-import { FOG_HOOK, GFX, gfxWater, levelSkyRow } from './gfx-lab.js';
+import { FOG_HOOK, GFX, gfxWater, levelSkyRow, levelFogRow } from './gfx-lab.js';
 import { customSkyFaces, levelCustomSky } from './custom-skies.js';
 import { SKY_FADE, installSkyFade, setSkyFade, fadeSkyMaterial } from './sky-fade.js';
 
@@ -632,12 +632,14 @@ export function createLevelSky(page) {
     FOG_HOOK.base.color = color;
     let tint = [1, 1, 1];
     let base = color;
-    if (GFX.on) {
-      if (Number.isFinite(GFX.fog.start)) start = GFX.fog.start;
-      if (Number.isFinite(GFX.fog.end)) end = Math.max(GFX.fog.end, start + 1);
+    // WebGPU runs without the lab (BF_GFX_DEFAULT off), but the level's fog row is only numbers: same haze as WebGL.
+    const lab = GFX.on ? GFX.fog : GPU ? { ...GFX.fog, ...(levelFogRow(page.extras.level) ?? {}) } : null;
+    if (lab) {
+      if (Number.isFinite(lab.start)) start = lab.start;
+      if (Number.isFinite(lab.end)) end = Math.max(lab.end, start + 1);
       // The tuner's own fog colour in place of the level's, where it has one.
-      if (Array.isArray(GFX.fog.color)) base = GFX.fog.color;
-      tint = GFX.fog.tint;
+      if (Array.isArray(lab.color)) base = lab.color;
+      tint = lab.tint ?? tint;
     }
     // Declared fog colours are display values from a pre-colour-managed engine.
     const fogColor = new THREE.Color().setRGB(
@@ -647,9 +649,9 @@ export function createLevelSky(page) {
     // default where its row says nothing; on with or without the tuner).
     setSkyFade({
       color: fogColor,
-      start: GFX.fog?.skyStart ?? SKY_FADE.start,
-      end: GFX.fog?.skyEnd ?? SKY_FADE.end,
-      amount: GFX.fog?.skyAmount ?? SKY_FADE.amount,
+      start: lab?.skyStart ?? GFX.fog?.skyStart ?? SKY_FADE.start,
+      end: lab?.skyEnd ?? GFX.fog?.skyEnd ?? SKY_FADE.end,
+      amount: lab?.skyAmount ?? GFX.fog?.skyAmount ?? SKY_FADE.amount,
     });
     // The same Fog object when there is one: a program compiled against it
     // keeps its uniforms, and a slider moved does not rebuild the scene's fog.
@@ -665,7 +667,7 @@ export function createLevelSky(page) {
     // compile, and not per frame, or that compile would be for a fogless
     // program the first drawn frame then replaces.
     page.vmScene.fog = page.scene.fog;
-    page.scene.background = sky.skybox || fogColor;
+    page.scene.background = sky.skybox ? (GPU ? skyCubeNode(sky.skybox, page.scene) : sky.skybox) : fogColor;
     applySkyYaw();
     syncWaterFog();
     // The tuner's FOG section shows the level's range and colour just read.
@@ -685,7 +687,7 @@ export function createLevelSky(page) {
     // the level's own, before its `skybox` or its `LEVEL_SKIES` one.
     sky.ownSkyId = null;
     sky.ownYaw = 0;
-    const rowSky = GFX.on ? levelSkyRow(page.extras.level ?? dir.split('/').pop()) : null;
+    const rowSky = GFX.on || GPU ? levelSkyRow(page.extras.level ?? dir.split('/').pop()) : null;
     if (Number.isFinite(Number(rowSky?.yaw))) sky.ownYaw = Number(rowSky.yaw);
     if (rowSky?.id && customSkyFaces(rowSky.id)) {
       sky.ownSkyId = rowSky.id;

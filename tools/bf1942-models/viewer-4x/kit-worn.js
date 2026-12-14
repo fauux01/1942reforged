@@ -95,9 +95,14 @@ export function createKitWorn(page) {
       // A weapon model worn as gear (the holstered P38) keeps its baked
       // flash and shell emitters out of sight.
       node.traverse(obj => { if (obj.userData?.effect) obj.visible = false; });
-      // Local mod (kit-gear-data.js `hideNodes`): a weapon worn as gear keeps
-      // its projectile copy out of sight.
-      if (graft.hideNodes) node.traverse(obj => { if (graft.hideNodes.test(obj.name)) obj.visible = false; });
+      // Local mod (kit-gear-data.js `hideNodes`): a weapon worn as gear loses
+      // its projectile copy (and its emitters): taken off, not hidden, so no
+      // gun code that walks the body finds and shows them.
+      if (graft.hideNodes) {
+        const off = [];
+        node.traverse(obj => { if (graft.hideNodes.test(obj.name)) off.push(obj); });
+        for (const obj of off) obj.removeFromParent();
+      }
       if (graft.opaque) makeOpaque(node);
       bone.add(node);
       grafted.push(node);

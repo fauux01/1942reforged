@@ -34,8 +34,11 @@ The kick is a damped spring on the whole viewmodel (`arms-rig.js` multiplies
 `kick.matrix` into the rig's frame), on top of the fire clip. The aim recoil
 (`recoil.js`, ledger FA-2..5) is the engine's and untouched.
 
-Plain textured quads, no shader of their own. WebGL only for now: the quads
-crash the WebGPU node builder, so `?renderer=webgpu` keeps the retail flash.
+Plain textured quads, no shader of their own. They run on both renderers.
+The old WebGPU crash is gone (meshes, not sprites). An 18-round Bren burst on
+`?renderer=webgpu` gave 0 GPU errors. With the same dice and the flash pinned
+mid-life, it adds about the same brightness around the muzzle on both, once
+gpu-post.js's bloom matched post-fx.js's (features/webgpu-renderer).
 
 ## Tuning
 

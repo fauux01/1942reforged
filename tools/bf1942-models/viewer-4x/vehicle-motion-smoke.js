@@ -32,6 +32,16 @@ export const MOTION_SMOKE = {
   range: 180,
 };
 
+/** Local mod (features/plane-wingtip-vapour): spray off the sea under a low,
+ *  fast aircraft (`SMOKE.seaSpray`). None above `maxHeight` m over the water,
+ *  all of it at `fullHeight`; none under `minSpeed` m/s, all at `fullSpeed`.
+ *  `?seaspray=0` takes it away. */
+export const SEA_SPRAY = {
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('seaspray') !== '0',
+  maxHeight: 14, fullHeight: 3, minSpeed: 25, fullSpeed: 70,
+};
+const smoothstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
 const DUST_NODE = /^e_wd(ust|irt)/i;
 const PROP_NODE = /propeller/i;
 
@@ -64,11 +74,13 @@ export function createMotionSmoke(page) {
       const b = o.geometry.boundingBox.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
       box.union(b);
     });
+    let span = 0, tail = 0;
     if (!box.isEmpty()) {
       const size = box.getSize(new THREE.Vector3());
       pipe = new THREE.Vector3(box.min.x + size.x * 0.72, box.min.y + size.y * 0.4, box.max.z);
+      span = size.x; tail = box.max.z;
     }
-    return { last: null, dust, props, pipe, running: false };
+    return { last: null, dust, props, pipe, span, tail, running: false };
   }
 
   function kindOf(node) {
@@ -135,6 +147,25 @@ export function createMotionSmoke(page) {
         const throttle = Math.min(1, ground / 10);
         const [idle, full] = SMOKE.exhaust.rate;
         smoke.trail(at.toArray(), SMOKE.exhaust, idle + (full - idle) * throttle, dt, _back.toArray());
+      }
+
+      // Spray whipped off the sea by a plane flying low over it: across its span, under its tail, carried a little
+      // after it and lifted, so it streams out behind as a white mist.
+      if (kind === 'air' && SEA_SPRAY.on && Number.isFinite(sea)) {
+        const speed = _v.length();
+        const k = smoothstep(SEA_SPRAY.maxHeight, SEA_SPRAY.fullHeight, _p.y - sea)
+          * smoothstep(SEA_SPRAY.minSpeed, SEA_SPRAY.fullSpeed, speed);
+        const bed = collider?.heightfield?.height?.(_p.x, _p.z);
+        if (k > 0.01 && !(bed > sea - 0.5)) {
+          const spec = SMOKE.seaSpray;
+          const vel = [_v.x * 0.3, 1.1 + 0.8 * k, _v.z * 0.3];
+          const half = Math.max(1, h.span * 0.35);
+          // Scattered across the span and a few metres along, so it streams as a sheet, not as a row of puffs.
+          for (let i = 0; i < 4; i++) {
+            _back.set((Math.random() * 2 - 1) * half, 0, h.tail + Math.random() * 4).applyQuaternion(_q).add(_p);
+            smoke.trail([_back.x, sea + 0.2, _back.z], spec, spec.rate * k / 4, dt, vel, 0.6 + 0.7 * k, 0.35 + 0.65 * k);
+          }
+        }
       }
 
       // Dust off the wheels.

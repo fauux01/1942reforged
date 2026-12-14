@@ -2,9 +2,9 @@
 // onBeforeCompile patches as TSL node materials. The leaf sprite (camera-facing
 // card re-built from its centre and half-size, 2x modulate in display space,
 // mip-boosted and sharpened alpha) and the far impostor card (turns about the
-// trunk, two strip frames blended). The geometry's own parts (trunk, branch
-// cards) need none and keep their plain materials. Left out: the depth-only
-// copy (TREE_DEPTH, only the post chain reads it) and the instanced card batch.
+// trunk, two strip frames blended), alone or many in one instanced draw (TREE_BATCH). The geometry's own parts (trunk,
+// branch cards) need none and keep their plain materials. Left out: the depth-only copy (TREE_DEPTH, only the post chain
+// reads it).
 import * as THREE from './vendor/three.module.js';
 
 /** A view-space axis as an own uniform, not three's shared-render-group camera nodes. */
@@ -53,25 +53,36 @@ export function createSpriteNode(m, leaf) {
   return mat;
 }
 
-/** The far card: `texture` is the strip of `frames` views. */
-export function createImpostorNode(tex, frames, eighthTurn, alphaTest) {
+/** The far card: `texture` is the strip of `frames` views. `batch` (tree-foliage.js TREE_BATCH): the InstancedMesh
+ *  drawing many such cards, each turned about its own trunk. */
+export function createImpostorNode(tex, frames, eighthTurn, alphaTest, batch = null) {
   const {
     Fn, float, vec2, vec3, vec4, uniform, texture, uv, positionGeometry, modelWorldMatrixInverse,
-    max, length, mix, floor, atan2, varying, MeshBasicNodeMaterial,
+    max, length, mix, floor, atan2, varying, MeshBasicNodeMaterial, dot, instancedBufferAttribute,
   } = THREE;
   const mat = new MeshBasicNodeMaterial({ side: THREE.DoubleSide, transparent: true, depthWrite: false, alphaTest });
   mat.name = 'tree impostor';
   // Own camera position (three's `cameraPosition` overruns the shared render group).
   const cam = uniform(new THREE.Vector3()).onRenderUpdate(({ camera }, self) => { self.value.setFromMatrixPosition(camera.matrixWorld); });
   // The camera in the card's own space; its bearing picks the frame.
-  const local = modelWorldMatrixInverse.mul(vec4(cam, 1)).xyz;
+  let local = modelWorldMatrixInverse.mul(vec4(cam, 1)).xyz;
+  // Use the instance axes to choose the view. The WebGPU vertex pipeline
+  // applies the instance matrix to the finished local card.
+  if (batch) {
+    const ib = new THREE.InstancedInterleavedBuffer(batch.instanceMatrix.array, 16, 1);
+    batch.userData.treeInstances = ib;
+    const c = [0, 8, 12].map(o => instancedBufferAttribute(ib, 'vec4', 16, o));
+    const r = local.sub(c[2].xyz);
+    local = vec3(dot(r, c[0].xyz).div(dot(c[0].xyz, c[0].xyz)), 0, dot(r, c[1].xyz).div(dot(c[1].xyz, c[1].xyz)));
+  }
   const d0 = vec2(local.x.add(1e-6), local.z);
   const dir = d0.div(max(length(d0), 1e-6));
   // .tm azimuth: atan2(x, -z), one frame per eighth turn.
   const f = atan2(dir.x, dir.y.negate()).div(eighthTurn);
   const fw = f.sub(float(frames).mul(floor(f.div(frames))));
   const f0 = floor(fw);
-  mat.positionNode = vec3(dir.y, 0, dir.x.negate()).mul(positionGeometry.x).add(vec3(0, positionGeometry.y, 0));
+  const card = vec3(dir.y, 0, dir.x.negate()).mul(positionGeometry.x).add(vec3(0, positionGeometry.y, 0));
+  mat.positionNode = card;
   const vF0 = varying(f0, 'treeF0'), vW = varying(fw.sub(f0), 'treeW');
   mat.colorNode = Fn(() => {
     const u = uv().x, v = uv().y;

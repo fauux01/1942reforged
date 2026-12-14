@@ -85,7 +85,7 @@ export const COMMAND = {
   exitRadiusMax: 60,
   /** A team still at the start of its lane (no man past `repickFront`)
    *  weighs its lane again every `repickEvery` s (danger, load, failures). */
-  repickEvery: Infinity,
+  repickEvery: 12,
   repickFront: 2,
   /** Ground steeper than this rise a metre (about 17 degrees) costs
    *  `steepToll` a metre of rise over it, on top of the engine's 3. */
@@ -674,7 +674,7 @@ class CommanderDoctrine extends FireteamDoctrine {
     if (!lanes.length) return super._attack(team, ctx);
     const cmd = team.cmd ??= { state: 'toStage', lane: null, index: 0, orders: new Map(), holds: new Map() };
     if (!cmd.lane || !lanes.includes(cmd.lane)) {
-      cmd.lane = this._pickLane(lanes, team);
+      cmd.lane = this._pickLane(lanes, team, view);
       cmd.index = nearestIndex(cmd.lane, leader.position);
       cmd.orders.clear();
       cmd.holds.clear();
@@ -699,7 +699,7 @@ class CommanderDoctrine extends FireteamDoctrine {
           this.banned.set(name, view.time + COMMAND.objectiveBanSeconds);
           this.objectiveFails.delete(name);
         }
-        cmd.lane = this._pickLane(lanes, team);
+        cmd.lane = this._pickLane(lanes, team, view);
         cmd.orders.clear();
         cmd.holds.clear();
         cmd.index = nearestIndex(cmd.lane, leader.position);
@@ -798,7 +798,7 @@ class CommanderDoctrine extends FireteamDoctrine {
         this.objectiveFails.delete(name);
       }
       cmd.front = 0;
-      cmd.lane = this._pickLane(lanes, team);
+      cmd.lane = this._pickLane(lanes, team, view);
       cmd.orders.clear();
       prog.clear();
       return this._laneAdvance(team, ctx, lanes, cmd);
@@ -809,7 +809,7 @@ class CommanderDoctrine extends FireteamDoctrine {
     cmd.pickedAt ??= view.time;
     if (front <= COMMAND.repickFront && view.time - cmd.pickedAt > COMMAND.repickEvery) {
       cmd.pickedAt = view.time;
-      const again = this._pickLane(lanes, team);
+      const again = this._pickLane(lanes, team, view);
       if (again !== lane) {
         this.counts.repicks = (this.counts.repicks ?? 0) + 1;
         cmd.lane = again;
@@ -909,7 +909,9 @@ class CommanderDoctrine extends FireteamDoctrine {
     if (held) {
       const p = held.post;
       const d = Math.hypot(p.x - center[0], p.z - center[2]);
-      if (d >= minR - 1 && d <= maxR + 1) { held.pass = this.counts.passes; return held.order; }
+      if (d >= minR - 1 && d <= maxR + 1 && held.zone === zone) {
+        held.pass = this.counts.passes; return held.order;
+      }
       this.postOf.delete(b.id);
     }
     const taken = new Set([...this.postOf.values()].map(h => h.post.id));
@@ -940,7 +942,7 @@ class CommanderDoctrine extends FireteamDoctrine {
     o.postPath = path;
     o.postLooks = floors.lookPoints(best, zone, seeMax, COMMAND.postLooks);
     o.src = 'post';
-    this.postOf.set(b.id, { order: o, post: best, pass: this.counts.passes });
+    this.postOf.set(b.id, { order: o, post: best, zone, pass: this.counts.passes });
     this.counts.posts = (this.counts.posts ?? 0) + 1;
     return o;
   }
@@ -1143,7 +1145,7 @@ class CommanderDoctrine extends FireteamDoctrine {
   }
 
   /** The lane with the least danger, load and failure. */
-  _pickLane(lanes, team) {
+  _pickLane(lanes, team, view) {
     const load = new Map();
     for (const other of this.teams) if (other !== team && other.cmd?.lane) load.set(other.cmd.lane, (load.get(other.cmd.lane) ?? 0) + 1);
     let best = lanes[0], bestCost = Infinity;
@@ -1156,7 +1158,17 @@ class CommanderDoctrine extends FireteamDoctrine {
       // up one street and the rest of the map stayed empty.
       const longer = lane.length / lanes[0].length - 1;
       const flank = team.index % 2 === 1 && lanes.length > 1;
-      const cost = danger + (lane.fails ?? 0) * COMMAND.laneFailPenalty + (load.get(lane) ?? 0) * COMMAND.laneLoadPenalty
+      // Use the side’s confirmed sightings only at lane-selection time.
+      // One opponent contributes once even on a densely sampled lane.
+      let contactCost = 0;
+      for (const sight of view?.enemy?.knowledge?.sightings?.values() ?? []) {
+        const age = view.time - sight.at;
+        if (age > 8 || age < 0) continue;
+        if (lane.points.some(([x,z]) => (x-sight.pos[0])**2 + (z-sight.pos[2])**2 < 24**2))
+          contactCost += 2 * (1 - age / 8);
+      }
+      const commitment = lane === team.cmd?.lane ? 1 : 0;
+      const cost = contactCost + danger - commitment + (lane.fails ?? 0) * COMMAND.laneFailPenalty + (load.get(lane) ?? 0) * COMMAND.laneLoadPenalty
         // (a flanker's pull is capped at `flankPullMax` longer, and a lane
         // past `flankLongMax` costs him: with lanes out of the back of the
         // base, the longest was 3x the shortest and half the side walked it)

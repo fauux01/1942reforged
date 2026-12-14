@@ -481,7 +481,7 @@ export function createCombatAudio(page) {
     };
     // The nearest walls the probe found answer first: 2d / c.
     const walls = (st?.walls ?? []).map(w => w.d).filter(d => Number.isFinite(d) && d > 2).sort((a, b) => a - b);
-    for (let i = 0; i < Math.min(2, walls.length); i++) {
+    for (let i = 0; i < 2 && i * 2 < walls.length; i++) {
       env.taps[i] = [2 * walls[i * 2] / C.speed, Math.max(env.taps[i][1], 0.45 / (1 + walls[i * 2] / 25))];
     }
     env.taps.sort((a, b) => a[0] - b[0]);

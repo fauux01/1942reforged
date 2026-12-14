@@ -80,7 +80,10 @@ function pilot({ weapons, memory = new Map(), team = 1 }) {
     vehicle: { kind: 'air', drives: true }, weapons, team, position: [0, 100, 0],
     _player: () => ({ team }),
     _unitInfo: id => (id === 'plane' ? { air: true } : id === 'tank' ? { vehicle: true, seats: [1] } : {}),
-    senses: { memory, knowledge: { t0: new Map([['man', 9], ['tank', 9], ['plane', 9], ['old', 0], ['far', 9]]) } },
+    senses: { memory, knowledge: { sightings: new Map([
+      ['man', {at:9,pos:[100,0,0]}], ['tank', {at:9,pos:[300,0,0]}],
+      ['plane', {at:9,pos:[500,100,0]}], ['old', {at:0,pos:[50,0,0]}], ['far', {at:9,pos:[5000,0,0]}],
+    ]) } },
     world: {
       players: new Map([
         ['man', { team: 2, soldier: { x: 100, y: 0, z: 0 } }],

@@ -253,8 +253,11 @@ export const QUALITY = {
     rubble: { cell: 0.9, range: 18, band: 5 },
   },
   2: {
-    near: { cell: 0.34, range: 16, band: 5 },
-    far: { cell: 0.85, range: 65, band: 18 },
+    // Local mod (features/grass-range-bench, 2026-12-14): near 16 -> 24 m and
+    // far 65 -> 120 m, bands scaled as the tuner scales them; together about
+    // 0.8 fps of 39 on Bocage with 63 bots, GPU-bound. Was 16/5 and 65/18.
+    near: { cell: 0.34, range: 24, band: 7.5 },
+    far: { cell: 0.85, range: 120, band: 33 },
     distant: { cell: 1.4, range: 150, band: 30, thin: [65, 150, 0.35], scale: 1.3 },
     flowers: { cell: 0.6, range: 24, band: 6 },
     rocks: { cell: 2.0, range: 45, band: 8 },
@@ -273,8 +276,7 @@ const SPECK_OUT = [45, 62];
 
 const params = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 const forcedText = params.get('grass');
-// WebGPU: the TSL grass hung the page on first compile, so it stays off unless `?grasstsl=1` asks (unverified).
-const forced = GPU && params.get('grasstsl') !== '1' ? 0 : forcedText !== null && /^[012]$/.test(forcedText) ? Number(forcedText) : null;
+const forced = forcedText !== null && /^[012]$/.test(forcedText) ? Number(forcedText) : null;
 /** `?scatter=0`: the grass without its flowers and rocks (to measure them). */
 const NO_SCATTER = params.get('scatter') === '0';
 
@@ -1232,12 +1234,15 @@ function rebuildRings(g) {
  * the level's baked shading is in the map), into a texture the grass reads.
  */
 function bakeGround(renderer, scene, terrainMeshes, world) {
-  // WebGPU: no bake (it renders into a WebGLRenderTarget); grass-tsl.js uses the level's flat colour.
-  if (GPU) return null;
   const t0 = performance.now();
-  const rt = new THREE.WebGLRenderTarget(BAKE_SIZE, BAKE_SIZE, {
-    type: THREE.UnsignedByteType, colorSpace: THREE.SRGBColorSpace, depthBuffer: true,
-    generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
+  // WebGPU: a plain RenderTarget, its rows top-down (grass-tsl.js flips v to read it). It is written in linear
+  // colour (no sRGB encode into a target), so it is half float and linear, or the read would decode it twice.
+  const rt = new (GPU ? THREE.RenderTarget : THREE.WebGLRenderTarget)(BAKE_SIZE, BAKE_SIZE, {
+    type: GPU ? THREE.HalfFloatType : THREE.UnsignedByteType, colorSpace: GPU ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace, depthBuffer: true,
+    // shortcut: no mips on WebGPU, where r169 draws into a mipmapped target through a view of every level (invalid:
+    // the bake's commands were dropped and the grass read an empty map). Far grass may shimmer; upgrade when three
+    // draws into level 0 alone.
+    generateMipmaps: !GPU, minFilter: GPU ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter,
   });
   const cam = new THREE.OrthographicCamera(-world / 2, world / 2, world / 2, -world / 2, 1, 8000);
   cam.position.set(world / 2, 4000, -world / 2);
@@ -1250,7 +1255,7 @@ function bakeGround(renderer, scene, terrainMeshes, world) {
   for (const mesh of terrainMeshes) {
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const flat = mats.map(m => {
-      const key = m?.map ?? null;
+      const key = m?.map ?? m?.userData?.colourMap ?? null; // WebGPU's terrain node material keeps its map there
       if (!flats.has(key)) flats.set(key, new THREE.MeshBasicMaterial({ map: key, color: key ? 0xffffff : 0x556b2f, fog: false, side: THREE.DoubleSide }));
       return flats.get(key);
     });

@@ -220,6 +220,7 @@ export class SideKnowledge {
   constructor() {
     /** id -> t0 (+0x3c). */
     this.t0 = new Map();
+    this.sightings = new Map();
     /** id -> `aiTemplate.degeneration` (+0x40). */
     this.degeneration = new Map();
   }
@@ -237,9 +238,15 @@ export class SideKnowledge {
   }
 
   /** `setTime(now)` 0x085e8050: made on first contact, refreshed after. */
-  spotted(id, now) {
+  spotted(id, now, pos) {
     if (id === null || id === undefined) return;
     this.t0.set(id, now);
+    if (pos) {
+      let sight = this.sightings.get(id);
+      if (!sight) this.sightings.set(id, sight = { pos: [0, 0, 0], at: now });
+      sight.at = now;
+      for (let i = 0; i < 3; i++) sight.pos[i] = pos[i];
+    }
   }
 
   /** `setTime(now, q)` 0x085e8210: raise to quality `q` only when below it. */
@@ -262,11 +269,13 @@ export class SideKnowledge {
 
   forget(id) {
     this.t0.delete(id);
+    this.sightings.delete(id);
     this.degeneration.delete(id);
   }
 
   clear() {
     this.t0.clear();
+    this.sightings.clear();
     this.degeneration.clear();
   }
 }
@@ -561,7 +570,7 @@ export class BotSenses {
   _spotted(now, world, id, player) {
     const k = this.knowledge;
     if (!k) return;
-    k.spotted(id, now);
+    k.spotted(id, now, this.memory.get(id)?.pos);
     const owner = this.unitOwnerOf?.(player) ?? -1;
     if (owner === -1 || owner === null || owner === undefined) return;
     for (const [pid, p] of world.players) {
@@ -722,7 +731,7 @@ export class BotSenses {
    * mark the misses lost, erase the expired, drop friendlies and the dead,
    * and keep every entry's position live.
    */
-  updateMemory(now, world, me, eye, yaw, basis = null) {
+  updateMemory(now, world, me, eye, yaw, basis = null, observedOnly = false) {
     const fovs = this.isMobile ? FRUSTUM_FOV.mobile : FRUSTUM_FOV.infantry;
     const halfFov = fovs[0] / 2;
     const myTeam = me?.team ?? null;
@@ -735,7 +744,6 @@ export class BotSenses {
         if (!player || world.armorOf?.(id)?.destroyed) this.knowledge?.forget(id);
         continue;
       }
-      m.pos[0] = pos[0]; m.pos[1] = pos[1]; m.pos[2] = pos[2];   // the live transform
       const dx = pos[0] - eye[0], dz = pos[2] - eye[2];
       const d = Math.hypot(dx, pos[1] - eye[1], dz);
       const inView = d <= this.viewDistance && inFrustum(basis, yaw, dx, pos[1] - eye[1], dz, halfFov);
@@ -746,9 +754,13 @@ export class BotSenses {
         const ray = this._rays(world.collider, eye, player, pos, d);
         if (ray) { seen = true; m.offset = ray.offset ?? m.offset ?? null; }
       }
+      if (seen || !observedOnly) {
+        m.pos[0] = pos[0]; m.pos[1] = pos[1]; m.pos[2] = pos[2];
+      }
       if (seen) {
+        m.radioed = false;
         m.seen = true; m.lost = false; m.lostAt = null; m.lastSeen = now;
-        this.knowledge?.spotted(id, now);     // 0x08524b05: the entry's own information
+        this.knowledge?.spotted(id, now, pos);     // 0x08524b05: the entry's own information
       } else if (!m.lost) {
         m.seen = false; m.lost = true; m.lostAt = now;
       } else if (now - m.lostAt > MEMORY_EXPIRY) {

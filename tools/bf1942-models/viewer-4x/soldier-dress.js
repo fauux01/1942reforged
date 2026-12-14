@@ -219,9 +219,14 @@ export function createSoldierDress(ctx) {
       // under every pack wearer standing still. `gun-groups.js` hides a hull's
       // the same way.
       node.traverse(obj => { if (obj.userData?.effect) obj.visible = false; });
-      // Local mod (kit-gear-data.js `hideNodes`): a weapon worn as gear keeps
-      // its projectile copy out of sight.
-      if (graft.hideNodes) node.traverse(obj => { if (graft.hideNodes.test(obj.name)) obj.visible = false; });
+      // Local mod (kit-gear-data.js `hideNodes`): a weapon worn as gear loses
+      // its projectile copy (and its emitters): taken off, not hidden, so no
+      // gun code that walks the body finds and shows them.
+      if (graft.hideNodes) {
+        const off = [];
+        node.traverse(obj => { if (graft.hideNodes.test(obj.name)) off.push(obj); });
+        for (const obj of off) obj.removeFromParent();
+      }
       // Local mod (kit-gear-data.js `opaque`): solid and lit (kit-skin.js).
       if (graft.opaque) makeOpaque(node);
       if (ctx.shade) {

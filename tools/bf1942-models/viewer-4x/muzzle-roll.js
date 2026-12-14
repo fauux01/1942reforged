@@ -8,11 +8,7 @@
 
 /** `?muzzlefx=0` keeps the retail flash; anything else is the procedural one. */
 export const MUZZLE_FX = {
-  // shortcut: the quads crash the WebGPU node builder, so WebGPU keeps the retail flash until that is fixed.
-  on: typeof location === 'undefined' || (() => {
-    const q = new URLSearchParams(location.search);
-    return q.get('muzzlefx') !== '0' && q.get('renderer') !== 'webgpu';
-  })(),
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('muzzlefx') !== '0',
 };
 
 /** Every flash size below times this: one knob for the whole system. */

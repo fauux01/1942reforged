@@ -283,7 +283,7 @@ class Heap {
 const START_RESOLVE_CELLS = 20;
 
 export function findLocalPath(nav, fromX, fromZ, toX, toZ, {
-  radius = 24, obstacles = null, maxNodes = LOCAL_SEARCH_MAX_NODES, climb = null,
+  radius = 24, obstacles = null, maxNodes = LOCAL_SEARCH_MAX_NODES, climb = null, arrivalRadius = 0,
 } = {}) {
   const { width, height, cellSize: cs, heights, normalY } = nav;
   let sgx = clampi(Math.floor(fromX / cs), 0, width - 1);
@@ -300,12 +300,13 @@ export function findLocalPath(nav, fromX, fromZ, toX, toZ, {
     if (!s) return null;
     [sgx, sgz] = s;
   }
-  if (!cellOpen(nav, egx, egz, obstacles, fromX, fromZ)) {
+  const goalOpen = cellOpen(nav, egx, egz, obstacles, fromX, fromZ);
+  if (!goalOpen && !arrivalRadius) {
     const e = nearestFree(nav, egx, egz, START_RESOLVE_CELLS, obstacles, fromX, fromZ);
     if (!e) return null;
     [egx, egz] = e;
   }
-  if (sgx === egx && sgz === egz) return [[fromX, fromZ], [toX, toZ]];
+  if (sgx === egx && sgz === egz && !arrivalRadius) return [[fromX, fromZ], [toX, toZ]];
 
   // The box: around the start, stretched to include the goal -- both as
   // resolved. Sized before the resolve, a start or goal moved out of it
@@ -339,11 +340,16 @@ export function findLocalPath(nav, fromX, fromZ, toX, toZ, {
   const heap = new Heap(f);
   heap.push(start);
   const dirs = [[0, 1], [1, 0], [0, -1], [-1, 0]];   // the engine's four
-  let expanded = 0;
+  let expanded = 0, reached = -1;
   while (heap.size) {
     const cur = heap.pop();
     if (closed[cur]) continue;
-    if (cur === goal) break;
+    if (cur === goal && (!arrivalRadius || goalOpen)) { reached = cur; break; }
+    if (arrivalRadius) {
+      const x = (bx0 + cur % bw + 0.5) * cs;
+      const z = -(bz0 + Math.floor(cur / bw) + 0.5) * cs;
+      if ((x-toX)**2 + (z-toZ)**2 <= arrivalRadius**2) { reached = cur; break; }
+    }
     closed[cur] = 1;
     if (++expanded > maxNodes) return null;
     const cx = bx0 + (cur % bw), cz = bz0 + ((cur - (cur % bw)) / bw);
@@ -375,16 +381,19 @@ export function findLocalPath(nav, fromX, fromZ, toX, toZ, {
       }
     }
   }
-  if (came[goal] === -1 && goal !== start) return null;
+  if (reached < 0) return null;
   const cells = [];
-  for (let i = goal; i !== -1; i = came[i]) cells.push(i);
+  for (let i = reached; i !== -1; i = came[i]) cells.push(i);
   cells.reverse();
   const path = cells.map(i => {
     const gx = bx0 + (i % bw), gz = bz0 + ((i - (i % bw)) / bw);
     return [gx * cs + cs / 2, -(gz * cs + cs / 2)];
   });
-  path[0] = [fromX, fromZ];
-  path[path.length - 1] = [toX, toZ];
+  if (path.length === 1) path.unshift([fromX, fromZ]);
+  else path[0] = [fromX, fromZ];
+  if (!arrivalRadius || (reached === goal && goalOpen)) {
+    path[path.length - 1] = [toX, toZ];
+  }
   return smoothPath(nav, path, obstacles);
 }
 

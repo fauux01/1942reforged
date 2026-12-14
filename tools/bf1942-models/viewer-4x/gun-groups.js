@@ -10,7 +10,7 @@ import { burstsAtEndOfLife } from './projectile-damage.js';
 import { firesFromCamera, seatCameraOf } from './camera-dof.js';
 import { TRACER_MAX_RANGE, TRACER_SPEED_SCALE } from './round-launch.js';
 import { mountLoadedRounds } from './loaded-rounds.js';
-import { GFX } from './gfx-lab.js';
+import { GFX, GFX_LOOK } from './gfx-lab.js';
 
 const _extent = new THREE.Vector3();
 const _relative = new THREE.Matrix4();
@@ -326,7 +326,7 @@ export function collectGroups(guns, root, options = {}) {
           // Local mod (gfx-lab.js `GFX.tracerGlow`): past white, as the
           // ricochets' sparks are (impact-sparks.js, 3.0 at the head), so the
           // bloom takes it: a glowing streak, most of all against the night.
-          if (GFX.on && !material.userData.tracerGlow) {
+          if (GFX_LOOK && !material.userData.tracerGlow) {
             material.userData.tracerGlow = true;
             material.color.multiplyScalar(GFX.tracerGlow);
             // Local mod: no fade into the fog under the test (`GFX.tracerFog`).

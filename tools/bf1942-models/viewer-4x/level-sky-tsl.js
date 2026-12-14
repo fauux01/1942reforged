@@ -4,6 +4,7 @@
 // cloud uniform object, read live every render.
 import * as THREE from './vendor/three.module.js';
 import { skyFadeMixNode, skyViewDir } from './sky-fade-tsl.js';
+import { groundFogSky } from './ground-fog-tsl.js';
 
 export function createCloudNode(u) {
   const { Fn, float, vec2, vec4, uniform, texture, positionWorld, smoothstep, distance, MeshBasicNodeMaterial } = THREE;
@@ -15,7 +16,8 @@ export function createCloudNode(u) {
     const wxz = vec2(positionWorld.x, positionWorld.z);
     const c = texture(u.map.value, wxz.div(uSpan).add(uOffset));
     const fade = float(1).sub(smoothstep(uFadeStart, uFadeEnd, distance(wxz, uCam)));
-    return vec4(skyFadeMixNode(c.rgb, skyViewDir()), c.a.mul(fade));
+    const dir = skyViewDir();
+    return vec4(groundFogSky(skyFadeMixNode(c.rgb, dir), dir), c.a.mul(fade));
   })();
   return mat;
 }

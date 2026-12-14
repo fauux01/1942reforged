@@ -27,6 +27,7 @@
 // the far plane from the camera is not visited at all.
 
 import * as THREE from './vendor/three.module.js';
+import { lodView, pickLod } from './terrain-detail.js';
 
 /** Copies drawn on either side of the world, a ring of `+-RING` worlds. */
 export const RING = 2;
@@ -80,7 +81,9 @@ export function stitch(meshes, W, dim) {
     const b = worldBox(mesh);
     if (!touches(b, (x0, x1, z0, z1) => x0 <= eps || z1 >= -eps)) continue;
     const pos = mesh.geometry.getAttribute('position');
-    for (let n = 0; n < pos.count; n++) {
+    // terrain-detail.js: a skirt's vertices (after `skirtStart`) are not the ground.
+    const top = mesh.geometry.userData?.skirtStart ?? pos.count;
+    for (let n = 0; n < top; n++) {
       v.fromBufferAttribute(pos, n).applyMatrix4(mesh.matrixWorld);
       const xi = Math.round(v.x / s), zi = Math.round(-v.z / s);
       if (xi === 0 || zi === 0) first.set(key(xi, zi), v.y);
@@ -96,7 +99,8 @@ export function stitch(meshes, W, dim) {
     const pos = mesh.geometry.getAttribute('position');
     inv.copy(mesh.matrixWorld).invert();
     let dirty = false;
-    for (let n = 0; n < pos.count; n++) {
+    const top = mesh.geometry.userData?.skirtStart ?? pos.count;
+    for (let n = 0; n < top; n++) {
       v.fromBufferAttribute(pos, n).applyMatrix4(mesh.matrixWorld);
       const xi = Math.round(v.x / s), zi = Math.round(-v.z / s);
       if (xi !== dim && zi !== dim) continue;
@@ -137,13 +141,14 @@ export function createLevelEdge(page) {
   /** Collect the terrain meshes of a loaded level. After the shading passes
    *  have replaced their materials. The collider wraps and seams itself, so
    *  its order against the stitch no longer matters. */
-  function setup(root, { island = false } = {}) {
+  function setup(root, { island = false, dim: latticeDim = 0 } = {}) {
     dispose();
     // Local mod: an island level (heightfield.js `markIsland`) is open sea
     // past its edge, drawn by the sea plane alone: no copies of the island.
     if (island) return;
     const W = page.extras?.worldSize;
-    const dim = page.extras?.heightmap?.dim;
+    // The collider's lattice (terrain-detail.js makes it finer than the heightmap's).
+    const dim = latticeDim || page.extras?.heightmap?.dim;
     if (!(W > 0)) return;
     root.updateMatrixWorld(true);
     const seen = new Set();
@@ -171,7 +176,8 @@ export function createLevelEdge(page) {
     g.userData = {};
     const pos = new THREE.Vector3(), quat = new THREE.Quaternion(), scale = new THREE.Vector3();
     for (const src of edge.sources) {
-      const m = new THREE.Mesh(src.geometry, src.material);
+      // terrain-detail.js: its own draw range over the source's buffers (its own LOD).
+      const m = new THREE.Mesh(lodView(src.geometry), src.material);
       src.matrixWorld.decompose(pos, quat, scale);
       m.position.set(pos.x + i * W, pos.y, pos.z + k * W);
       m.quaternion.copy(quat);
@@ -226,6 +232,7 @@ export function createLevelEdge(page) {
       for (const m of g.children) {
         const src = m.userData.edgeOf;
         if (m.material !== src.material) m.material = src.material;
+        if (m.userData.box) pickLod(m.geometry, m.userData.box.distanceToPoint(cam.position));
         m.visible = !(fogFar < Infinity) || !m.userData.box || m.userData.box.distanceToPoint(cam.position) < fogFar;
       }
     }

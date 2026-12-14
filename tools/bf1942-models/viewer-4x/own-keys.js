@@ -34,7 +34,7 @@ export const OWN_CODES = {
  *  `common`). */
 export const OWN_KEYS = [
   { tab: 'infantry', label: 'Hold breath (aiming a scope)', row: 'CONTROLS_INFANTRY_WALK' },
-  { tab: 'infantry', label: 'Bazooka sight range up / down (aiming)', keys: [OWN_CODES.launcherRangeUp, OWN_CODES.launcherRangeDown] },
+  { tab: 'infantry', label: 'Bazooka / Panzerfaust sight range up / down (aiming)', keys: [OWN_CODES.launcherRangeUp, OWN_CODES.launcherRangeDown] },
   { tab: 'infantry', label: 'Open parachute (also)', keys: [OWN_CODES.parachuteAlt] },
   { tab: 'infantry', label: 'Call artillery (binoculars in hand)', keys: [OWN_CODES.binocularCall] },
   { tab: 'landSea', label: 'Tank gun sight', keys: [OWN_CODES.tankSight] },

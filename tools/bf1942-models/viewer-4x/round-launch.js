@@ -16,13 +16,23 @@ import { GRAVITY } from './physics.js';
 // `contact-response.js` for why a grenade does not rebound and what it does
 // instead. Imports nothing itself, so this costs the page no extra module.
 import { FuseRoundBody, contactMaterialFor } from './contact-response.js';
+
+/** Local mod (features/sticky-explosives): rounds that stick to a vehicle they strike. */
+const STICKS_TO_VEHICLES = /exppack/i;
+/** Whether static-index `owner` is part of a vehicle (a `PlayerControlObject`). */
+function isVehicleOwner(statics, owner) {
+  for (let n = statics?.ownerNodes?.[owner] ?? null; n; n = n.parent) {
+    if (n.userData?.templateKind === 'PlayerControlObject') return true;
+  }
+  return false;
+}
 import { releaseSpeed } from './bomb-release.js';
 import { runParts } from './torpedo-run.js';
 import { SHELL_TRAIL } from './smoke-ribbon.js';
 import { partsOnCentre, rocketMotorsOf, roundWingsOf } from './rocket-motor.js';
 import { adopt, shellMaterial, streakTail, tracerGeometry, tracerMaterial, youngStreak } from './round-visuals.js';
 import { recoilSpan } from './gun-cycle.js';
-import { GFX } from './gfx-lab.js';
+import { GFX, GFX_LOOK } from './gfx-lab.js';
 import { streakSlot } from './round-streaks.js';
 
 // Real muzzle velocities (400-1000 m/s) cross a parked model between two
@@ -536,7 +546,7 @@ function spawnTracer(guns, muzzle, group, bright, barrel = 0) {
       // Local mod (gfx-lab.js `GFX.tracerLength`): a longer tail under the
       // lighting test. The streak's head is the round (TRC-2), so only the
       // tail grows; the hit test is untouched.
-      lengthScale = Math.max(engineLength, 1e-3) * (GFX.on ? GFX.tracerLength : 1);
+      lengthScale = Math.max(engineLength, 1e-3) * (GFX_LOOK ? GFX.tracerLength : 1);
       acrossScale = 10;
     } else {
       lengthScale = acrossScale = Math.max(scaler * 0.04, 1);
@@ -938,6 +948,9 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
           // `isSticky 1` (FHSW's Haft-Hohlladung, sticky bomb, magnetic
           // mines, sticky socks): the first object it strikes keeps it.
           sticky: !!spec?.damage?.isSticky,
+          // Local mod (features/sticky-explosives): the engineer's pack rides
+          // any vehicle it lands on, so a charged jeep can be driven at the enemy.
+          stickTo: STICKS_TO_VEHICLES.test(spec?.template ?? '') ? owner => isVehicleOwner(guns.collider?.statics, owner) : null,
         })
       : null,
   };

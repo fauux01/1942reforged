@@ -183,3 +183,27 @@ comparison.
 
 Published 2026-12-05 ("Publish it"), deploy 943deff1: `tree-foliage.js` was the
 only file that differed from live, and it matches by sha256. Not committed.
+
+## WebGPU: the swap ran in every pass (2026-12-14)
+
+Owner's report: palms flickering at medium range on the WebGPU renderer.
+`WebGPURenderer` calls `scene.onBeforeRender` for every `render()`, so the
+swap hook ran three or four times a frame:
+- the sun shadow (`sun-shadow-tsl.js`), an orthographic camera ~450 m up,
+  every other frame;
+- the water reflection (`water-reflection.js`), a mirrored eye under the sea;
+- the late effects (`drawLateFx`), with the world hidden, which un-batched
+  every far card;
+- and the eye's own pass.
+
+Each one re-ran the near/far swap against its own camera, so the trees
+flipped between geometry and card between passes, and the far-card batches
+were rebuilt twice a frame. Standing still on Wake, they uploaded 675 times
+in 30 frames, and none were batched when a frame ended.
+
+Now only the eye's pass swaps. The hook returns for an orthographic camera,
+for a camera marked `userData.treeSwap = false` (the reflection's), and
+when the level root is hidden. After the fix: 0 uploads in 30 frames
+standing still, and 300 far palms drawn in their batches. WebGL never ran
+the hook for its shadow pass, which is why only the new engine flickered.
+

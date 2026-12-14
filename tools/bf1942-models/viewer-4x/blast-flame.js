@@ -16,6 +16,8 @@
 // nearest few, so nothing pops.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createFlameNode } from './blast-volume-tsl.js';
 import { blastNoise } from './blast-volume.js';
 import { blastFogUniforms, blastDepthUniforms, BLAST_FOG_DEFINES, BLAST_FOG_VERTEX, BLAST_FOG_FRAGMENT, BLAST_DEPTH_FRAGMENT } from './blast-fog.js';
 
@@ -85,12 +87,13 @@ void main() {
   float T = 1.0;
   // Not one pile (a pile read as a campfire, the owner, 2026-12-04) but a
   // few plumes where the fuel burns through, each narrowing to its tip and
-  // heaving on its own clock, about once a second (the noise has 64 cells to
-  // a unit: 0.02 a second is 1.3 cells). Their heights, once a pixel.
+  // heaving on its own clock, about every two seconds (the noise has 64 cells
+  // to a unit: 0.01 a second is 0.6 cells; halved from 0.02, the owner,
+  // 2026-12-14: far too fast). Their heights, once a pixel.
   float tops[ 3 ];
   float topMax = 0.0;
   for ( int k = 0; k < 3; k ++ ) {
-    float heave = smoothstep( 0.25, 0.75, texture( uNoise, vec3( uPlume[ k ].w, uTime * 0.02, uSeed * 0.13 ) ).r );
+    float heave = smoothstep( 0.25, 0.75, texture( uNoise, vec3( uPlume[ k ].w, uTime * 0.01, uSeed * 0.13 ) ).r );
     tops[ k ] = uPlume[ k ].z * ( 0.5 + 0.5 * heave );
     topMax = max( topMax, tops[ k ] );
   }
@@ -103,9 +106,9 @@ void main() {
     vec3 q = vec3( m.x / r, m.y / h, m.z / r );
     if ( q.y < 0.0 || q.y > min( 1.0, topMax * 1.2 ) ) continue;
     if ( length( q.xz ) > 1.25 ) continue;
-    // Billows about a metre across, rising at about 2.6 m/s, in metres: the
-    // same size in a small fire and a big one.
-    vec3 np = vec3( m.x * 0.06, m.y * 0.035 - uTime * 0.09, m.z * 0.06 ) + uSeed;
+    // Billows about a metre across, rising at about 1.3 m/s (halved from
+    // 2.6, 2026-12-14), in metres: the same size in a small fire and a big one.
+    vec3 np = vec3( m.x * 0.06, m.y * 0.035 - uTime * 0.045, m.z * 0.06 ) + uSeed;
     float n = clamp( ( fbm( np ) - 0.5 ) * 3.2, - 1.0, 1.0 );
     float n2 = clamp( ( texture( uNoise, np * 1.9 + 3.1 ).r - 0.5 ) * 3.2, - 1.0, 1.0 );
     vec2 w = q.xz + vec2( n, n2 ) * 0.18 * ( 0.2 + q.y );
@@ -162,7 +165,7 @@ export function createBlastFlames(page, shared, config) {
       uPlume: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       uWind: shared.uWind, uTime: shared.uTime, uGlow: shared.uGlow, ...blastFogUniforms(), ...blastDepthUniforms(),
     };
-    const mat = (inside) => new THREE.ShaderMaterial({
+    const mat = (inside) => GPU ? createFlameNode(uniforms, inside) : new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false,
       defines: { ...BLAST_FOG_DEFINES }, fog: true,
       side: inside ? THREE.BackSide : THREE.FrontSide, depthTest: !inside,

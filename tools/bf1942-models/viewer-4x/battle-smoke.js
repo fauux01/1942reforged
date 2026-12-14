@@ -47,6 +47,15 @@ export const SMOKE = {
    *  poured from where it lies at `rate` puffs a second for its burn time,
    *  each puff spreading to `size` and living `life`. */
   screen: { rate: 7, life: [10, 16], size: [1.2, 6.5], opacity: 0.85, shade: 2.1, spread: 1.6 },
+  /** Local mod (features/plane-wingtip-vapour, vehicle-motion-smoke.js): the
+   *  mist an aircraft whips off the sea flying low and fast. White, thin,
+   *  short; the rate is per second for the whole plane at full strength. */
+  seaSpray: { life: [0.8, 1.9], size: [0.5, 4.5], opacity: 0.15, shade: 2.3, rate: 150 },
+  /** Local mod (backblast.js): a launcher's jet out of the back of its tube,
+   *  grey-white, fast at first and dragged to a stop in a few metres; and the
+   *  dust it lifts off the ground behind, tan and low. */
+  backJet: { puffs: 18, life: [3, 5.5], size: [0.35, 3.4], opacity: 0.8, shade: 1.7, speed: [8, 22], spread: 0.2 },
+  backDust: { puffs: 18, life: [4, 8], size: [0.8, 4.8], opacity: 0.7, shade: 1.85, speed: [3, 9] },
   /** Its own rise and the wind's drift (m/s). */
   rise: 0.25,
   /** Nothing farther than this from the camera is started (m). */
@@ -200,6 +209,48 @@ export function createBattleSmoke(page) {
     hull(center, shade = null) { cloud(center, shade != null ? { ...SMOKE.hull, shade } : SMOKE.hull, 1); },
     /** Dust off a breaking wall, `scale` its size. */
     dust(center, scale = 1) { cloud(center, SMOKE.dust, scale, [0, 0, 0]); },
+    /** Local mod (backblast.js): a launcher's jet out of the tube's rear
+     *  `at` along the unit `dir`, `scale` its size. */
+    jet(at, dir, scale = 1) {
+      if (!at || !dir || !near(at[0], at[1], at[2]) || !attach()) return;
+      const sp = SMOKE.backJet;
+      const n = Math.round(sp.puffs * Math.min(1.6, Math.max(0.5, scale)));
+      for (let i = 0; i < n; i++) {
+        const v = rand(sp.speed[0], sp.speed[1]) * scale;
+        const jx = dir[0] + (Math.random() - 0.5) * 2 * sp.spread, jy = dir[1] + (Math.random() - 0.5) * 2 * sp.spread;
+        const jz = dir[2] + (Math.random() - 0.5) * 2 * sp.spread;
+        const out = Math.random() * 0.4;
+        add({
+          x: at[0] + dir[0] * out, y: at[1] + dir[1] * out, z: at[2] + dir[2] * out,
+          vx: jx * v, vy: jy * v + rand(0, 0.4), vz: jz * v,
+          rot: Math.random() * 6.28, spin: rand(-0.5, 0.5),
+          s0: sp.size[0] * scale, s1: sp.size[1] * scale * rand(0.7, 1.2),
+          life: rand(sp.life[0], sp.life[1]), age: 0,
+          // A hard drag: a jet that leaves at 20 m/s stands still in metres.
+          alpha: sp.opacity * rand(0.7, 1.1), shade: sp.shade * rand(0.8, 1.05), drag: 3.2,
+        });
+      }
+    },
+    /** Local mod (backblast.js): dust thrown off the ground at `at`, blown
+     *  along the unit `dir` and out to the sides, `scale` its size. */
+    kick(at, dir, scale = 1) {
+      if (!at || !(scale > 0.05) || !near(at[0], at[1], at[2]) || !attach()) return;
+      const sp = SMOKE.backDust;
+      const n = Math.round(sp.puffs * Math.min(1.6, Math.max(0.4, scale)));
+      for (let i = 0; i < n; i++) {
+        const side = (Math.random() - 0.5) * 1.6;
+        const hx = (dir?.[0] ?? 0) - (dir?.[2] ?? 0) * side, hz = (dir?.[2] ?? 0) + (dir?.[0] ?? 0) * side;
+        const v = rand(sp.speed[0], sp.speed[1]) * scale;
+        add({
+          x: at[0] + (Math.random() - 0.5) * 0.8, y: at[1] + Math.random() * 0.3, z: at[2] + (Math.random() - 0.5) * 0.8,
+          vx: hx * v, vy: rand(0.3, 1.4), vz: hz * v,
+          rot: Math.random() * 6.28, spin: rand(-0.3, 0.3),
+          s0: sp.size[0] * scale, s1: sp.size[1] * scale * rand(0.7, 1.25),
+          life: rand(sp.life[0], sp.life[1]), age: 0,
+          alpha: sp.opacity * rand(0.7, 1.1), shade: sp.shade * rand(0.85, 1.05), drag: 1.8,
+        });
+      }
+    },
     /** A flak burst in the sky (no ground under it, so no face to leave). */
     flak(center) { cloud(center, SMOKE.flak, 1.3, [0, 0, 0]); },
     /**

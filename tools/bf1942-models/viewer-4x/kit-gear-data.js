@@ -77,6 +77,10 @@ export const MOUNT_OVERRIDES = {
  * `rotation` unused);
  * `onlyIfWorn: 'back'`: hung only on a kit that wears a part in that slot
  * (the mine strapped to a pack, on an engineer who has one);
+ * `onlyIfKit`: a pattern on the kit's name: gear for one kit's own item
+ * (the German assault's Panzerfaust, not other German assault kits');
+ * `count.nodes`: the count shows and hides those nodes of the model, not
+ * the whole item (the Panzerfaust's warhead, its tube left on his back);
  * `onlyIfPrimary`: a pattern on the kit's primary weapon (`kits.json`
  * `primary`): gear for one gun, kept off a kit of the same nation and class
  * that carries another (Road to Rome's British assault has a BAR);
@@ -124,6 +128,15 @@ export const ITEMS = {
   // On his back, rockets up, its foot at the belt. Offsets are in the pack
   // bone's own frame (the `back` slot's half-turn turns the item only).
   rocketFrame: { glb: 'gear/German_rocket_frame.kit.glb', mount: 'pack', offset: [-0.1, 0, 0.22], rotation: [90, 0, -90] },
+  // The assault's Panzerfaust (`kit-swaps.js` `adds`, features/panzerfaust)
+  // on his back, on the left of his pack: the slung primary stands on its
+  // right (`slung-weapon.js`). Its own model, gone while in his hands; its
+  // warhead (`count.nodes`) gone once fired, the empty tube left on his back.
+  panzerfaust: {
+    glb: 'Panzerfaust.glb', mount: 'back', offset: [-0.15, -0.06, 0.13], rotation: [-90, 0, 0],
+    onlyIfKit: /^German_Assault(_Desert)?(__|$)/, hideNodes: /projectile|trail|^Em_|fume|muzzle/i,
+    behaviour: { hideWhenHeld: /^Panzerfaust$/i, count: { weapon: 'Panzerfaust', index: 0, nodes: /rocket/i } },
+  },
   // The gunner's ammunition belt over his left shoulder and across his
   // chest (the owner's, 2026-11-30, modelled by Codex on our skeleton).
   mg42AmmoBelt: { glb: 'gear/German_mg42_ammo_belt.kit.glb', mount: 'body', offset: [0, 0, 0], rotation: [0, 0, 0], skinned: true },
@@ -353,7 +366,8 @@ export const LOADOUTS = {
   German: {
     all: ['gasMaskCanister', 'bayonetFrog', 'breadBag', 'canteen', 'holsteredP38'],
     // The assault: Secret Weapons' commando pack (its Heer elite wear it).
-    Assault: ['entrenchingTool', 'messTin', 'commandoPack', 'stickGrenade1', 'stickGrenade2'],
+    Assault: ['entrenchingTool', 'messTin', 'commandoPack', 'stickGrenade1', 'stickGrenade2',
+      ...(typeof location !== 'undefined' && new URLSearchParams(location.search).get('panzerfaust') === '0' ? [] : ['panzerfaust'])],
     'Anti-tank': ['entrenchingTool', 'rocketFrame', 'stickGrenade1', 'stickGrenade2'],
     // No grenades in the engineer's kit.
     Engineer: ['entrenchingTool', 'wrench', 'packMine'],
@@ -366,7 +380,7 @@ export const LOADOUTS = {
     variants: {
       // The gunner: no grenades in his kit (`kit-swaps.js` `variants`).
       mg42: {
-        add: ['mg42DrumCarrier', 'mg42SpareBarrel', 'mg42AmmoBelt'], remove: ['commandoPack', 'stickGrenade1', 'stickGrenade2'],
+        add: ['mg42DrumCarrier', 'mg42SpareBarrel', 'mg42AmmoBelt'], remove: ['commandoPack', 'stickGrenade1', 'stickGrenade2', 'panzerfaust'],
         // His right hip is the drum carrier's. His back is stacked as a
         // gunner's in the owner's reference photo (2026-11-30): the gas mask
         // canister lying across it high, on top of the mess tin and over the

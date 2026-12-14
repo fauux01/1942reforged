@@ -22,6 +22,7 @@
 const WALK_EVERY = 45;          // frames between walks of the scene (1.5 s at 30 fps)
 const UPLOAD_BUDGET_MS = 4;     // a frame's upload time, at most (one texture always goes)
 const COMPILES_PER_WALK = 12;   // meshes compiled per walk
+const WALK_SLICE_MS = 1;        // WebGPU: a frame's share of the walk (`textureWalk`)
 const RESCAN_WALKS = 8;         // walks between whole reads of a material's keys
 
 export function createWarmTrickle(page) {
@@ -31,9 +32,15 @@ export function createWarmTrickle(page) {
   const compiling = new WeakSet();
   const pending = new WeakSet();         // in `roots`
   let frame = 0;
-  let uploads = 0, compiles = 0;
+  let uploads = 0, compiles = 0, walkMax = 0;
+  const built = m => !!page.renderer.properties.get(m).programs; // WebGL only: WebGPU compiles nothing here (walk)
 
   function uploaded(texture) {
+    // WebGPU keeps its own record (three r169 `Textures`); the WebGL one read every texture as owed.
+    if (page.renderer.isWebGPURenderer) {
+      const d = page.renderer._textures?.get(texture);
+      return d?.initialized === true && d.version === texture.version;
+    }
     return !!page.renderer.properties.get(texture).__webglTexture;
   }
 
@@ -66,13 +73,30 @@ export function createWarmTrickle(page) {
     if (m.uniforms) for (const key in m.uniforms) noteTexture(m.uniforms[key]?.value);
   }
 
+  /** WebGPU's walk (textures only, see `walk`): the scene a few hundred nodes at a time, `WALK_SLICE_MS` a frame. Whole,
+   *  it was 8-9 ms of one frame in 45 on Berlin with 63 bots. */
+  function* textureWalk(root) {
+    walks++;
+    const stack = [root];
+    let n = 0;
+    while (stack.length) {
+      const obj = stack.pop();
+      const mats = obj.material;
+      if (Array.isArray(mats)) { for (const m of mats) if (m) noteMaterial(m); } else if (mats) noteMaterial(mats);
+      for (let i = obj.children.length - 1; i >= 0; i--) stack.push(obj.children[i]);
+      if (++n % 256 === 0) yield;
+    }
+  }
+  let texWalk = null;
+
   function walk() {
     const scene = page.scene;
     const props = page.renderer.properties;
     const fresh = new Set();
     walks++;
     scene.traverse(obj => {
-      if (obj.isSkinnedMesh && obj.skeleton && !obj.skeleton.boneTexture) obj.skeleton.computeBoneTexture();
+      // WebGL only (level-warmup.js says why).
+      if (obj.isSkinnedMesh && obj.skeleton && !obj.skeleton.boneTexture && !page.renderer.isWebGPURenderer) obj.skeleton.computeBoneTexture();
       const mats = obj.material;
       if (!mats) return;
       if (Array.isArray(mats)) { for (const m of mats) if (m) noteMaterial(m); }
@@ -81,10 +105,16 @@ export function createWarmTrickle(page) {
     // Programs only for what can be drawn now (a hidden LOD or a parked
     // stand-in is linked by its own warm-up, or never needed); textures for
     // everything, hidden or not, so a wreck's pictures are up before it shows.
+    // WebGPU: textures only. three r169's `compileAsync` builds node materials synchronously, so a compile here only
+    // moved a build into this frame, and the walk queued every mesh out of view (1,370 on Berlin, walks of 10-17 ms).
+    // The frame that first draws a material builds it, about 3 ms since three.webgpu.js patch #20.
+    if (page.renderer.isWebGPURenderer) return;
     scene.traverseVisible(obj => {
       if (!(obj.isMesh || obj.isPoints || obj.isLine) || compiling.has(obj) || pending.has(obj)) return;
       for (const m of [obj.material].flat()) {
-        if (m && !props.get(m).programs) { fresh.add(obj); break; }
+        if (!m || built(m)) continue;
+        fresh.add(obj);
+        break;
       }
     });
     for (const r of fresh) { pending.add(r); roots.push(r); }
@@ -104,7 +134,16 @@ export function createWarmTrickle(page) {
     tick() {
       if (!page.scene || !page.renderer) return;
       frame++;
-      if (frame % WALK_EVERY === 0) walk();
+      if (page.renderer.isWebGPURenderer) {
+        if (!texWalk && frame % WALK_EVERY === 0) texWalk = textureWalk(page.scene);
+        if (texWalk) {
+          const t0 = performance.now();
+          let r;
+          do r = texWalk.next(); while (!r.done && performance.now() - t0 < WALK_SLICE_MS);
+          if (r.done) texWalk = null;
+          walkMax = Math.max(walkMax, performance.now() - t0);
+        }
+      } else if (frame % WALK_EVERY === 0) { const t0 = performance.now(); walk(); walkMax = Math.max(walkMax, performance.now() - t0); }
       if (!owed.length) return;
       const start = performance.now();
       while (owed.length) {
@@ -116,6 +155,6 @@ export function createWarmTrickle(page) {
         if (performance.now() - start > UPLOAD_BUDGET_MS) break;
       }
     },
-    stats: () => ({ owed: owed.length, uploads, compiles, roots: roots.length }),
+    stats: () => ({ owed: owed.length, uploads, compiles, roots: roots.length, walkMax: +walkMax.toFixed(1) }),
   };
 }

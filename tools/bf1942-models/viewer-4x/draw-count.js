@@ -49,6 +49,8 @@ function kindOf(obj, scene) {
 
 /** `renderer` three's; `scene` and `camera()` the world's. */
 export function createDrawCount(renderer, { scene, camera }) {
+  // WebGPURenderer has no renderBufferDirect or shadowMap.render to wrap: no per-kind count there.
+  if (!renderer.renderBufferDirect) return { frame() {}, summary: () => null };
   const frames = [];          // per frame: { kind: count }, `S kind` for the shadow pass
   let current = {};
   let inShadow = false;

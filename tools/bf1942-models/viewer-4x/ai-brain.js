@@ -78,7 +78,7 @@ export const DIGEST_FIELDS = [
   // Where he is and how he stands (the tick syncs them from the world).
   'position', 'yaw', 'pitch', 'stance',
   // The fire: the trigger, the weapon, the cone, the target.
-  'isFiring', 'weaponIndex', 'aimDeviation', 'deviation', 'firingTarget', 'targetPosition', 'firingTargetTime',
+  'isFiring', 'aimDownSights', 'weaponIndex', 'aimDeviation', 'deviation', 'firingTarget', 'targetPosition', 'firingTargetTime',
   // The seats asked for, the stuck redeploy, whether he thought this pass.
   'enterRequest', 'exitRequest', 'switchRequest', '_needsRespawn', '_thought',
   // The order, as the body reads it (a tactical grenade's warning), and the

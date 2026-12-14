@@ -99,7 +99,7 @@ export function supplyFieldTick(world, dt) {
  *  only by a depot riding his own hull, `root`). */
 function supplySoldiers(world) {
   const out = [];
-  for (const player of world.players.values()) {
+  for (const [id, player] of world.players) {
     if (!player.soldier || !player.armor || player.armor.destroyed) continue;
     const root = player.occupancy?.root ?? null;
     if (root) {
@@ -112,10 +112,13 @@ function supplySoldiers(world) {
         armor: player.armor,
         refillAmmo: player.supply.refillAmmo,
         root,
+        id,
         results: [player.supplyResult],
       });
     } else {
       const target = supplyTarget(world, player);
+      // Who he is, for a thrown bag's points (supply-bags.js).
+      target.id = id;
       target.results = [player.supplyResult];
       out.push(target);
     }

@@ -14,18 +14,14 @@
 // (`SideKnowledge.t0`, which every bot's sightings refresh) within `range` m.
 // Each goes into his memory as a sighting not now in view (`seen: false`,
 // `lost: true`), the record the engine keeps for an enemy that went out of
-// sight: its point follows the enemy's live place, the Fire behaviour scores
+// sight. Its point comes from the latest report. The Fire behaviour scores
 // it (`spottedEnemies` is every entry, seen or lost), and it is erased 60 s
 // later unless he sees it. The attack itself is the engine's
 // (`BBPFire3d`: the approach, the aim, guns or bombs by the weapon it picks,
 // the break), and once his nose finds the target his own senses take over.
 //
-// Which enemies: a fighter takes enemy aircraft first, then hulls, then men;
-// a plane that carries bombs takes hulls first (the gun emplacements, tanks
-// and artillery its bombs are for), then men, then aircraft. Nearer first
-// within each.
-
-import { playerPosition } from './bot-sense.js';
+// Named retail pilots rank contacts by their role. Unknown mod aircraft keep
+// their loadout-based radio preference and the existing vehicle scorer.
 
 export const AIR_TASKING = {
   /** How often a pilot is told (s). */
@@ -49,6 +45,80 @@ export function carriesBombs(bot) {
   });
 }
 
+// Only the pilot flies the role. Other seats keep their own turret targets.
+const ROLES = {
+  b17: 'bomber', ju88: 'bomber', ju88a: 'bomber',
+  bf110: 'strike', mosquito: 'strike', il2: 'strike', ilyushin: 'strike',
+  sbd: 'dive', aichival: 'dive', d3a: 'dive', stuka: 'dive', ju87: 'dive',
+  sbdt: 'torpedo', aichivalt: 'torpedo',
+  spitfire: 'fighter', bf109: 'fighter', corsair: 'fighter', zero: 'fighter',
+  mustang: 'fighter', yak9: 'fighter',
+};
+
+export function aircraftRole(template) {
+  return ROLES[String(template ?? '').split('.')[0].toLowerCase().replace(/[-_ ]/g, '')] ?? null;
+}
+
+const PRIORITY = {
+  fighter: { bomber: 5, air: 4, light: 2, man: 1 },
+  bomber: { installation: 4, ship: 4, armour: 4, light: 3, base: 2 },
+  strike: { armour: 4, ship: 3, light: 3, man: 2 },
+  dive: { ship: 5, installation: 4, armour: 4, light: 3, base: 2, man: 1 },
+  torpedo: { ship: 5, light: 2, man: 1 },
+};
+
+function contactKind(info, player) {
+  if (info?.air || info?.type === 'Air' || player?.kind === 'air')
+    return aircraftRole(info?.template) === 'bomber' ? 'bomber' : 'air';
+  if (info?.large || info?.type === 'NavalArmour') return 'ship';
+  if (info?.type === 'HeavyArmour') return 'armour';
+  return info?.vehicle || info?.seats?.length || player?.occupancy || player?.vehicle ? 'light' : 'man';
+}
+
+export function objectiveFlag(world, id) {
+  if (typeof id !== 'string' || !id.startsWith('air-objective/')) return null;
+  return world?.flags?.[Number(id.slice('air-objective/'.length))] ?? null;
+}
+
+function hostileFlag(flag, team) {
+  return flag?.position && flag.team && flag.team !== team && !flag.inactive;
+}
+
+// Pick one contact and the pilot's actual fire channel together. A carried
+// torpedo is called "Bombs" by both retail AI templates for the -T variants.
+export function choosePilotTarget(bot, role, now) {
+  const weapons = bot.weapons;
+  const rack = weapons.findIndex(w => w.ammo !== 0 && (w.indirect || /bomb|torpedo/i.test(w.name)));
+  const guns = weapons.findIndex((w,i) => i !== rack && w.ammo !== 0 && !w.indirect && !/bomb|torpedo/i.test(w.name));
+  let best = { targetId: null, targetPos: null, weaponIndex: -1, score: 0, urgency: 0 };
+  function consider(id, pos, kind, visible) {
+    const rank = PRIORITY[role][kind];
+    if (!rank || !pos) return;
+    const gunPass = role === 'fighter' || ((role === 'strike' || role === 'torpedo') && ['light','man'].includes(kind));
+    const weaponIndex = gunPass ? guns : rack;
+    if (weaponIndex < 0) return;
+    const d = Math.hypot(pos[0]-bot.position[0], pos[1]-bot.position[1], pos[2]-bot.position[2]);
+    const score = rank + 1 / (1 + d / 400) + (bot.firingTarget === id ? 0.18 : 0);
+    if (score > best.score) best = { targetId:id, targetPos:pos, weaponIndex, score, urgency:1, visible };
+  }
+  for (const rec of bot.senses.memory.values()) {
+    const player = bot.world.players.get(rec.id);
+    if (!player || player.team === bot.team || bot.world.armorOf?.(rec.id)?.destroyed) continue;
+    if (!rec.seen && now - rec.lastSeen > AIR_TASKING.fresh) continue;
+    consider(rec.id, rec.pos, contactKind(bot._unitInfo(rec.id), player), rec.seen);
+  }
+  if (role === 'bomber' || role === 'dive' || role === 'torpedo') {
+    for (const [i, flag] of (bot.world.flags ?? []).entries()) {
+      if (!hostileFlag(flag, bot.team)) continue;
+      const ship = flag.vehicle && flag.spawns?.some(s => /fletcher|hatsuzuki|hornet|hiryu|enterprise|shokaku|princeow|yamato|carrier|battleship/i.test(s.vehicle));
+      const installation = flag.vehicle && flag.spawns?.some(s => /radartower|factory/i.test(s.vehicle));
+      if (ship || installation || !flag.vehicle)
+        consider('air-objective/' + i, flag.position, ship ? 'ship' : installation ? 'installation' : 'base', false);
+    }
+  }
+  return best;
+}
+
 /** What an enemy is to a pilot: 'air', 'hull' or 'man'. */
 function kindOf(bot, id, player) {
   const info = bot._unitInfo?.(id) ?? null;
@@ -70,32 +140,49 @@ export function radioPilot(bot, now) {
   if (!senses || !knowledge || !world?.players) return null;
   if (now - (bot._airTaskAt ?? -Infinity) < AIR_TASKING.every) return null;
   bot._airTaskAt = now;
+  const role = aircraftRole(bot.vehicle.template);
   let radioed = 0;
-  for (const m of senses.memory.values()) {
-    if (m.seen) return null;                 // he has his own target in sight
-    if (m.radioed) radioed++;
+  for (const [id, m] of senses.memory) {
+    if (m.seen && !role) return null;                 // he has his own target in sight
+    if (m.radioed) {
+      const sight = knowledge.sightings?.get(id);
+      if (!sight || now - sight.at > AIR_TASKING.fresh) senses.memory.delete(id);
+      else {
+        m.pos = [...sight.pos]; m.lastSeen = sight.at; radioed++;
+      }
+    }
   }
-  if (radioed >= AIR_TASKING.maxRadioed) return null;
+  if (!role && radioed >= AIR_TASKING.maxRadioed) return null;
   const me = bot._player?.();
   const myTeam = me?.team ?? bot.team ?? null;
   const at = bot.position;
   const order = carriesBombs(bot) ? AIR_TASKING.bomberOrder : AIR_TASKING.fighterOrder;
   const picks = [];
-  for (const [id, t0] of knowledge.t0) {
-    if (now - t0 > AIR_TASKING.fresh || senses.memory.has(id)) continue;
+  for (const [id, sight] of knowledge.sightings ?? []) {
+    const existing = senses.memory.get(id);
+    if (now - sight.at > AIR_TASKING.fresh || (existing && !(role && existing.radioed && !existing.seen))) continue;
     const player = world.players.get(id);
     if (!player || player.team === myTeam || world.armorOf?.(id)?.destroyed) continue;
-    const pos = playerPosition(player);
+    const pos = sight.pos;
     if (!pos) continue;
     const d = Math.hypot(pos[0] - at[0], pos[1] - at[1], pos[2] - at[2]);
     if (d > AIR_TASKING.range) continue;
     const kind = kindOf(bot, id, player);
-    picks.push({ id, pos, d, rank: order[kind] ?? 3, team: player.team ?? 0, kind });
+    const priority = role && PRIORITY[role][contactKind(bot._unitInfo?.(id), player)];
+    if (role && !priority) continue;
+    picks.push({ id, pos, d, rank: role ? -priority : order[kind] ?? 3, team: player.team ?? 0, kind });
   }
   picks.sort((a, b) => a.rank - b.rank || a.d - b.d);
   const added = [];
-  for (const p of picks.slice(0, AIR_TASKING.maxRadioed - radioed)) {
-    senses.memory.set(p.id, { id: p.id, seen: false, lastSeen: knowledge.t0.get(p.id), lost: true, lostAt: now,
+  const selected = picks.slice(0, AIR_TASKING.maxRadioed - (role ? 0 : radioed));
+  if (role) {
+    for (const [id, rec] of senses.memory) {
+      if (rec.radioed && !rec.seen && !selected.some(p => p.id === id)) senses.memory.delete(id);
+    }
+  }
+  for (const p of selected) {
+    if (senses.memory.has(p.id)) continue;
+    senses.memory.set(p.id, { id: p.id, seen: false, lastSeen: knowledge.sightings.get(p.id).at, lost: true, lostAt: now,
                               pos: [...p.pos], team: p.team, shots: [], hits: [], local: null, offset: null,
                               radioed: true });
     added.push(`${p.kind}:${p.id}`);
@@ -229,7 +316,7 @@ export const LEVEL_BOMB = {
  * goal, clearance, fire, miss, dist, fall, agl }`: `goal` is where to fly.
  */
 export function levelBombStep(state, { position, velocity, forward, target, targetVel = [0, 0, 0], gravity = 14.73,
-                                       ground = null, now = null }) {
+                                       ground = null, now = null, role = null, water = null, overWater = false, targetRadius = 0 }) {
   const g = Math.abs(gravity) || 14.73;
   const ty = Number.isFinite(target[1]) ? target[1] : (ground ?? 0);
   const dt = now !== null && Number.isFinite(state.lastNow) ? Math.min(1, Math.max(0, now - state.lastNow)) : LEVEL_BOMB.firstDt;
@@ -253,27 +340,59 @@ export function levelBombStep(state, { position, velocity, forward, target, targ
   if (state.phase === 'break') {
     const from = state.breakFrom ?? position;
     const run = Math.hypot(position[0] - from[0], position[2] - from[2]);
-    if (run >= LEVEL_BOMB.breakDistance) { state.phase = 'run'; state.fired = false; }
+    const nearExit = state.exitPoint && Math.hypot(position[0] - state.exitPoint[0], position[2] - state.exitPoint[2]) < 80;
+    if (run >= LEVEL_BOMB.breakDistance || nearExit) {
+      state.phase = 'run';
+      state.fired = false;
+      state.exitPoint = null;
+      state.passDirection = null;
+      state.lowSince = null;
+    }
     else {
       const f = Math.hypot(forward[0], forward[2]) || 1;
-      return { phase: 'break', fire: false, miss, dist, fall, agl, clearance: LEVEL_BOMB.clearance,
-               goal: [position[0] + forward[0] / f * LEVEL_BOMB.breakDistance, ty + LEVEL_BOMB.breakHeight,
-                      position[2] + forward[2] / f * LEVEL_BOMB.breakDistance] };
+      state.exitPoint ??= [from[0] + forward[0] / f * LEVEL_BOMB.breakDistance, ty + LEVEL_BOMB.breakHeight,
+                           from[2] + forward[2] / f * LEVEL_BOMB.breakDistance];
+      return { phase: 'break', fire: false, miss, dist, fall, agl, clearance: LEVEL_BOMB.clearance, goal: state.exitPoint };
     }
   }
   // The target falling behind (after a release, or within `passedWithin`):
   // the pass is over. Overflown without lining up (close, and not ahead):
   // go round.
-  if ((along < 0 && (state.fired || dist < LEVEL_BOMB.passedWithin))
+  // A plane can circle just outside the pass radius indefinitely. Give it
+  // another approach when it has stopped closing on the current objective.
+  if (now != null && (state.bestDist == null || dist < state.bestDist - 15)) {
+    state.bestDist = dist;
+    state.closedAt = now;
+  }
+  const stalled = now != null && now - state.closedAt > 6;
+  const skim = role === 'torpedo';
+  if (stalled || (skim && (state.fired || dist < 65)) || (role === 'dive' && dist < 70 && h < 30) || (along < 0 && (state.fired || dist < LEVEL_BOMB.passedWithin))
       || (!state.fired && dist < 40 && along < LEVEL_BOMB.alignCos)) {
     state.phase = 'break';
+    state.bestDist = null;
     state.breakFrom = [...position];
-    return levelBombStep(state, { position, velocity, forward, target, targetVel, gravity, ground, now: null });
+    return levelBombStep(state, { position, velocity, forward, target, targetVel, gravity, ground, role, water, overWater, targetRadius, now: null });
   }
   const reach = 0.5 * vh * dt;
-  const fire = h > 5 && along >= LEVEL_BOMB.alignCos && across <= LEVEL_BOMB.lateral
-    && short <= reach + 2 && short >= -LEVEL_BOMB.tolerance;
+  if (skim) {
+    const low = overWater && Number.isFinite(water) && position[1] > water && position[1] < water + 28;
+    if (!low || dt > 0.8) state.lowSince = null;
+    if (low) state.lowSince ??= now;
+    const fire = low && along > 0.94 && now - state.lowSince >= 1 && dist < 260 && dist > 70 && !state.fired;
+    if (fire) state.fired = true;
+    return { phase:'run', fire, miss, dist, fall, agl, clearance:10,
+      goal:[target[0], (water ?? ty) + 15, target[2]] };
+  }
+  const diving = role === 'dive';
+  // Keep flying through the objective during the dive. Turning back to its
+  // centre as it passes underneath makes the pilot bank instead of descending.
+  if (diving && along > 0.6 && dist < 370 && !state.passDirection)
+    state.passDirection = [dx / Math.max(1, dist), dz / Math.max(1, dist)];
+  const pass = state.passDirection;
+  const fire = (!diving || velocity[1] < -2) && h > 5 && along >= LEVEL_BOMB.alignCos && across <= LEVEL_BOMB.lateral + targetRadius
+    && short <= reach + 2 + targetRadius && short >= -LEVEL_BOMB.tolerance - targetRadius;
   if (fire) state.fired = true;
   return { phase: 'run', fire, miss, dist, fall, agl, clearance: LEVEL_BOMB.clearance,
-           goal: [target[0], ty + LEVEL_BOMB.altitude, target[2]] };
+           goal: pass ? [target[0] + pass[0] * 120, ty + 10, target[2] + pass[1] * 120]
+             : [target[0], ty + (diving ? Math.min(165, 12 + dist * 0.36) : LEVEL_BOMB.altitude), target[2]] };
 }

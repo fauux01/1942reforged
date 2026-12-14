@@ -17,6 +17,7 @@ import { BEHAVIOUR } from './bot-decision.js';
 import { PLAN_ACTION, approachGoal } from './bot-plans.js';
 import { candidateRunwayClear } from './bot-pilot.js';
 import { craftBailReason, levelZones, LANDING_CRAFT_RE } from './doctrine-landing.js';
+import { boardingCraft, DECK_BOARD, heldCraft, onShipDeck } from './craft-davits.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
 
 /** The Change walk's arrival: `getMaxPathPosRemovalDistance` 0x0852b780,
@@ -86,11 +87,17 @@ export const PARA_DROP = { minHeight: 40, radius: 200, hullHealth: 0.25, urgency
  */
 export function mount(bot, m, now = bot._now ?? 0) {
   bot.vehicle = m;
+  bot._hullStuck = null;
+  bot._hullBackUntil = null;
+  bot._hullBackSteer = null;
   // `isAirBorn` (+0x1d5) is cleared only when the controlled object
   // changes (`updateBotVehicle` 0x0852c899) or the bot is built (ctor
   // 0x0851d475); `event_airborn` 0x0852eca0 sets it from the flight law.
   // A landed plane keeps it.
   bot._airborne = false;
+  bot._bombRun = null;
+  bot._patrolLeg = null;
+  bot._returningToBattle = false;
   // A helicopter pilot's collective integral (`helicopterControl`) is the
   // hull's, not the bot's: it starts again at a hover's.
   bot._heliState = null;
@@ -136,6 +143,13 @@ export function dismount(bot, now = bot._now ?? 0) {
  * spotted list (`+7 & 8`, 0x0855ff38), and an immobile unit's own
  * vt+0x6c answer (0x0855ffaf).
  */
+/** A seat with no gun at all (a C-47's passenger): no AI weapon table and no gun group on the seat. The SBD's,
+ *  SBD-T's and Il-2's rear gunner seats carry an empty table (`vehicle-ai.json` `SBD_PCO1`, `Ilyushin_PCO1`), so the
+ *  table alone made their gunners bail out within 200 m of every objective, with nothing wrong. */
+export function gunlessSeat(m) {
+  return !(m.weapons?.length) && !(m.groups?.length) && !(m.manned?.length);
+}
+
 export function bailAllowedAt(nav, pos, unit) {
   return !nav || isWalkable(nav, pos[0], pos[2]) || !!unit?.noPathfinding;
 }
@@ -252,7 +266,7 @@ export function urgencyChange(bot, mod, now) {
       // plane; the numbers are `PARA_DROP`'s.
       const gy = world?.collider?.surfaceHeight?.(bot.position[0], bot.position[2]);
       const high = Number.isFinite(gy) && bot.position[1] - gy >= PARA_DROP.minHeight;
-      const passenger = !(m.weapons?.length);
+      const passenger = gunlessSeat(m);
       // Over the objective: inside the order's area, or within `radius` of
       // its point (a flag's area is 40 m across, which a C-47 crosses in a
       // second or two).
@@ -322,6 +336,9 @@ export function urgencyChange(bot, mod, now) {
   const nav = bot.navGrid;
   const origin = aiOrigin(bot);
   const list = [];
+  // Local mod (craft-davits.js): a man on a ship's deck walks to a landing craft in its davit, as far as `reach`.
+  const onDeck = onShipDeck(bot.position, world?.collider);
+  const boarding = onDeck ? boardingCraft(bot.position, cands) : null;
   // The seats a press of Use can reach: each has a door of its own. The
   // engine also weighs a door-less seat here (AI-139), one its Use never
   // seats him in; the list leaves those out (bot-units.js `doorless`).
@@ -339,16 +356,20 @@ export function urgencyChange(bot, mod, now) {
     if (c.onOwnMap === false) continue;
     const d = Math.hypot(c.pos[0] - bot.position[0], c.pos[2] - bot.position[2]);
     // Local mod: an aircraft is weighed further out (`CHANGE.airSearchRadius`).
-    const reach = c.kind === 'air' ? CHANGE.airSearchRadius : CHANGE.searchRadius;
+    const deckCraft = onDeck && heldCraft(c);
+    if (deckCraft && c.vehicleId !== boarding && d > DECK_BOARD.near) continue;
+    const reach = deckCraft ? DECK_BOARD.reach : c.kind === 'air' ? CHANGE.airSearchRadius : CHANGE.searchRadius;
     if (d > reach) continue;
     // The score's distance and the 12 m reach test are 3D from his origin
     // (0x0855e0c0: the three differences into `fVar3`, then `144.0 < fVar3`
     // and `(R^2 - fVar3) / R^2`); the 50 m cut stays the page's x/z one
     // (`BFEnvironment::getHardware` 0x085e2fa0 asks the grid, not read).
     const d3 = Math.hypot(c.pos[0] - origin[0], c.pos[1] - origin[1], c.pos[2] - origin[2]);
-    if (nav && !unitReachable(nav, c, d3)) continue;
+    // The foot map paints some decks shut: a craft hanging off his own ship is reached by the deck, not the map.
+    if (nav && !deckCraft && !unitReachable(nav, c, d3)) continue;
     // `BBChange::runwayClear` 0x0855f850 on a plane (bot-pilot.js).
     if (c.kind === 'air' && !candidateRunwayClear(bot, c)) continue;
+    if (bot._strandedHull?.id === c.vehicleId && now < bot._strandedHull.until) continue;
     const leftAge = bot._leftVehicle?.id === c.vehicleId ? now - bot._leftVehicle.at : Infinity;
     // `modifyForDriver` 0x0855f7d0 scales a secondary seat's whole urgency
     // (0x0855e0c0: `calculateVehicleUrgency(seat) x radio x (f + 0.5) x
@@ -358,7 +379,8 @@ export function urgencyChange(bot, mod, now) {
                             occupiedByBot: !!c.movedByBot,
                             spawnAge: c.spawnAge ?? Infinity, leftAge }) * (c.seatFactor ?? 1)
       // Local mod (air-tasking.js): a piloted aircraft's free seat on the ground.
-      * (c.kind === 'air' && !c.drives && groundedWithPilot(c.vehicleId) ? AIR_TASKING.crewSeatFactor : 1);
+      * (c.kind === 'air' && !c.drives && groundedWithPilot(c.vehicleId) ? AIR_TASKING.crewSeatFactor : 1)
+      * (deckCraft ? DECK_BOARD.boost : 1);
     list.push({ id: c.id, u, dist: d3, scoreDist: d3 * CHANGE.searchRadius / reach, cand: c });
   }
   const r = changeUrgency({ staying: foot, candidates: list, mod, ramp, areaFactor });

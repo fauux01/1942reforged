@@ -66,7 +66,10 @@ HERE = Path(__file__).resolve().parent
 #: (the LAN game and a room are `map.html?room=`).
 ENTRIES = ("welcome.html", "play/index.html", "map.html",
            # registered by URL string, which the tracer cannot follow
-           "texture-cache-sw.js")
+           "texture-cache-sw.js",
+           # the WebGPU build of three, named only in the import map map.html
+           # writes from a script (WebGPU is the default since 2026-12-14)
+           "vendor/three.webgpu.js")
 #: Trees the game builds names into from data (a level's directory, a model's
 #: template): shipped whole, never traced.
 DATA_TREES = ("maps", "models", "textures")

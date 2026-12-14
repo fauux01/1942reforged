@@ -6,6 +6,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { buildHeightfield, heightfieldFromSamples, markIsland } from './heightfield.js';
+import { detailHeightfield } from './terrain-detail.js';
 import { buildCollisionIndex } from './static-index.js';
 import { addLentCollisionCopies } from './collision-meshes.js';
 import { staticProbes } from './static-settle.js';
@@ -320,11 +321,18 @@ export function createLevelTerrain(page) {
     // sea floor of 29 levels) still has ground under it; else the lattice off
     // the drawn tiles, holes and all.
     const raw = terrain.heightmap;
-    const heightfield = (raw && heightfieldFromSamples(raw.rgba, raw))
+    let heightfield = (raw && heightfieldFromSamples(raw.rgba, raw))
       || buildHeightfield(terrain.terrainMeshes, {
         worldSize,
         dim: page.extras?.terrain?.materials?.dim || 0,
       });
+    // Local mod (terrain-detail.js): smoothed, with detail where the grass and
+    // scatter masks are painted, at half the spacing. Before anything stands on it.
+    heightfield = detailHeightfield(heightfield, {
+      masks: terrain.detailMasks, materials: terrain.terrainMaterials,
+      labels: page.extras?.terrain?.materials?.labels, worldSize,
+      waterLevel: page.extras?.waterLevel, root, extras: page.extras || {},
+    }) || heightfield;
     // Local mod: an island level meets open sea past its edge (heightfield.js
     // `markIsland`), and level-edge.js draws no copies of it.
     terrain.island = markIsland(heightfield, page.extras?.waterLevel);

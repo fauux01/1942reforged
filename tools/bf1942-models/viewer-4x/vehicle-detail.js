@@ -234,6 +234,11 @@ export function createVehicleDetail(page) {
             if (o.isMesh && (o.userData?.collision || /_collision/i.test(o.name) || o.userData?.effect)) drop.push(o);
           });
           for (const o of drop) o.removeFromParent();
+          // A picture, not the hull's structure: the far glb carries the template's nodes, floats and seats with
+          // their physics, and every walk of the hull (`floatNodesOf`, the seat survey) counted them a second time.
+          // An LCVP's eight floats rode her 0.6 m over her own law's draft once the far rung had loaded
+          // (features/bot-boats-and-beaching, 2026-12-14).
+          group.traverse(o => { delete o.userData.templateKind; delete o.userData.physics; delete o.userData.control; });
           group.traverse(o => { if (o.isMesh) o.material = Array.isArray(o.material) ? o.material.map(x => x.clone()) : o.material.clone(); });
           page.bindDynamicShading?.(group);
           group.visible = false;
@@ -303,6 +308,10 @@ export function createVehicleDetail(page) {
       let g = null;
       try { g = mergeMeshes(list, VEHICLE_DETAIL.mergeLayer, 'hull-merge'); } catch (error) { console.warn('hull merge', error); }
       if (!g) continue;
+      // Casting as its parts did: three's default (off) cast nothing until the sun's next caster scan (about a
+      // second), so a parked plane's shadow blinked out each time its cockpit graft re-merged it.
+      g.mesh.castShadow = list.some(o => o.castShadow);
+      g.mesh.receiveShadow = list.some(o => o.receiveShadow);
       holder.add(g.mesh);
       merges.push(g);
       for (const mem of g.members) members.push({ mesh: mem.mesh, mat: mem.mat, sum: matrixSum(mem.mesh.matrixWorld) });

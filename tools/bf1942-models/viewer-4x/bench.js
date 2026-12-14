@@ -32,6 +32,7 @@
 // noise. `src.toggles`: name -> (on) => void, each a change the page can
 // switch at run time.
 
+const TRACE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('benchtrace');
 const SETTLE_MS = 1500;
 const MEASURE_MS = 5000;
 const AB_SETTLE_MS = 400;
@@ -166,6 +167,9 @@ export function createBench(src) {
       jsP90: cost.length ? +quantile(cost, 0.9).toFixed(1) : null,
       jsMax: cost.length ? +cost[cost.length - 1].toFixed(1) : null,
       hitches: gaps.filter(g => g > 40).length,
+      // The gaps between frames (what the screen got): over the JavaScript's own cost is time waited on the GPU.
+      frameMs: gaps.length ? +quantile([...gaps].sort((a, b) => a - b), 0.5).toFixed(1) : null,
+      frameP90: gaps.length ? +quantile([...gaps].sort((a, b) => a - b), 0.9).toFixed(1) : null,
       // The GPU's own time a frame (the page's timer query), where the
       // browser reports it.
       gpuMs: run.gpu.length ? +quantile([...run.gpu].sort((a, b) => a - b), 0.5).toFixed(1) : null,
@@ -176,7 +180,7 @@ export function createBench(src) {
   }
 
   function abSet(item, on) {
-    if (item.key) { try { src.toggles[item.key](on); } catch (e) { console.warn('bench toggle', item.key, e); } }
+    if (item.key) { try { ab.toggles[item.key](on); } catch (e) { console.warn('bench toggle', item.key, e); } }
   }
   function abEnter(at) {
     const item = ab.list[ab.index];
@@ -278,7 +282,12 @@ export function createBench(src) {
     /** The A/B run (the header): `onDone(rows)` at its end. */
     startAB(onDone) {
       if ((run && !run.done) || (ab && !ab.done)) return false;
-      const toggles = src.toggles ?? {};
+      // The page's own switches, and the phase run's big parts as switches too: what each costs, inside one fight.
+      const toggles = { ...(src.toggles ?? {}) };
+      for (const k of ['shadows', 'effects', 'botsHidden', 'botAi']) {
+        let undo = null;
+        toggles[`part: ${k}`] = on => { if (!on && !undo) undo = SWITCHES[k](); else if (on && undo) { undo(); undo = null; } };
+      }
       const list = [];
       const add = (change, key) => {
         for (let p = 0; p < AB_PAIRS; p++) {
@@ -288,7 +297,7 @@ export function createBench(src) {
       };
       add('nothing switched', null);
       for (const key of Object.keys(toggles)) add(key, key);
-      ab = { list, index: 0, at: 0, samples: [], windows: {}, rows: [], done: false, onDone };
+      ab = { list, toggles, index: 0, at: 0, samples: [], windows: {}, rows: [], done: false, onDone };
       src.pacer?.suspend?.(true);
       abEnter(performance.now());
       return true;
@@ -368,6 +377,12 @@ export function scenarioResult(frames, extra = {}) {
     draws: { mean: r1(mean(calls)), max: calls.length ? Math.max(...calls) : null },
     tris: { mean: tris.length ? Math.round(mean(tris)) : null, max: tris.length ? Math.max(...tris) : null },
     parts: partMeans,
+    // `?benchtrace`: each frame as [gap, js cost, draw, sim, present], and a heavy frame's every timed part, for reading
+    // what the slow ones share (features/webgpu-renderer, the lag spikes).
+    ...(TRACE ? {
+      trace: frames.map(f => [r1(f.gap), r1(f.cost), r1(f.parts?.draw), r1(f.parts?.sim), r1(f.parts?.['p:present'])]),
+      heavy: frames.filter(f => f.cost > 18).map(f => ({ cost: r1(f.cost), ...Object.fromEntries(Object.entries(f.parts ?? {}).map(([k, v]) => [k, r1(v)])) })),
+    } : {}),
     ...extra,
   };
 }

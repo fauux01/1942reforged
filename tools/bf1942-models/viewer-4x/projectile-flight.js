@@ -23,7 +23,7 @@ import { spawnPuff, youngStreak } from './round-visuals.js';
 import { fuseArmed, fuseTarget } from './proximity-fuse.js';
 import { wingPush } from './rocket-motor.js';
 import { stepBallistic } from './ballistics.js';
-import { GFX } from './gfx-lab.js';
+import { GFX, GFX_LOOK } from './gfx-lab.js';
 import { endRoundStreak, stepRoundStreak } from './round-streaks.js';
 // Every projectile template is in `c_CGProjectiles` (ledger FF-2), and the
 // engine never tests a round against a part in that group: barbed wire,
@@ -743,7 +743,7 @@ export function advanceTracers(guns, dt) {
       // old uniform scale in `lengthScale`.
       const real = tracer.acrossScale || tracer.lengthScale;
       const distance = tracer.mesh.position.distanceTo(guns.camera.position);
-      const floor = (distance * metresPerPxAt1m * (GFX.on ? GFX.tracerPixels : TRACER_MIN_SCREEN_PX))
+      const floor = (distance * metresPerPxAt1m * (GFX_LOOK ? GFX.tracerPixels : TRACER_MIN_SCREEN_PX))
         / tracer.width;
       const across = Math.max(real, floor);
       tracer.mesh.scale.set(across, across, tracer.lengthScale);
@@ -756,7 +756,7 @@ export function advanceTracers(guns, dt) {
       // dimming is gentler, the coverage to a power under 1, so a far stream
       // still reads as a faint glowing line, not a speck (the owner: "I want
       // tracers to be dramatic at night").
-      const coverage = GFX.on ? Math.pow(real / across, GFX.tracerFade) : real / across;
+      const coverage = GFX_LOOK ? Math.pow(real / across, GFX.tracerFade) : real / across;
       for (const fade of tracer.mesh.userData.tracerFade ?? []) {
         fade.material.opacity = fade.opacity * coverage;
       }

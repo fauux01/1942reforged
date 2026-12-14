@@ -29,7 +29,7 @@ import { createPoseComposer, findBone, ungraft } from './pose-compose.js';
 import { TORSO_ROOT_BONE, aimOfPitch, bendTorso, makeAimBend, stanceBends, unbendTorso } from './replay-gait.js';
 import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
-import { GFX, SHADOW_ONLY_LAYER } from './gfx-lab.js';
+import { GFX, GFX_LOOK, SHADOW_ONLY_LAYER } from './gfx-lab.js';
 import { BURN_CLIPS } from './burning.js';
 
 /**
@@ -514,20 +514,46 @@ export function createFootBody(page) {
     root.traverse(obj => obj.skeleton?.dispose?.());
   }
 
-  function disposeFootBody() {
-    for (const held of [footBodies.footBody, footBodies.footCanopy]) {
-      if (!held) continue;
-      if (held.mixer) {
-        held.mixer.stopAllAction();
-        held.mixer.uncacheRoot(held.mixer.getRoot());
-      }
-      page.scene.remove(held.scene);
-      // The scenes are `skeletonClone`s of a cached original, so their GPU
-      // resources are their own and the cache's stay for the next life.
-      disposeFootBodyScene(held.scene);
+  function disposeHeld(held) {
+    if (held.mixer) {
+      held.mixer.stopAllAction();
+      held.mixer.uncacheRoot(held.mixer.getRoot());
     }
+    held.scene.parent?.remove(held.scene);
+    // The scenes are `skeletonClone`s of a cached original, so their GPU
+    // resources are their own and the cache's stay for the next life.
+    disposeFootBodyScene(held.scene);
+  }
+
+  // The bodies built this level, one per weapon held (and the pose a graft wears), kept when the hands change: each
+  // weapon switch built a new one, its clone, shading and rig, and a new canopy beside it (features/webgpu-renderer,
+  // 2026-12-14). Taken out of the scene while another is held. Keyed to the level, whose light the shading bakes in.
+  const bodyCache = [];
+  const BODY_CACHE_MAX = 6;
+  const cachedBody = (soldierName, weapon, statesFrom) => bodyCache.find(b => b.dir === page.currentDir
+    && b.soldier === soldierName && b.weapon === weapon && (!b.graftOf || b.graftOf === statesFrom));
+
+  /** The body in hand put aside (kept in `bodyCache`), and what another level built given back. */
+  function parkFootBody() {
+    footBodies.footBody?.scene.parent?.remove(footBodies.footBody.scene);
     footBodies.footBody = null;
-    footBodies.footCanopy = null;
+    for (let i = bodyCache.length - 1; i >= 0; i--) {
+      if (bodyCache[i].dir !== page.currentDir) disposeHeld(bodyCache.splice(i, 1)[0]);
+    }
+    if (footBodies.footCanopy && footBodies.footCanopy.dir !== page.currentDir) {
+      disposeHeld(footBodies.footCanopy);
+      footBodies.footCanopy = null;
+    }
+  }
+
+  /** `held` in hand, kept in the cache; the oldest kept beyond the cap freed. */
+  function holdFootBody(held) {
+    footBodies.footBody = held;
+    const at = bodyCache.indexOf(held);
+    if (at >= 0) bodyCache.splice(at, 1);
+    bodyCache.push(held);
+    while (bodyCache.length > BODY_CACHE_MAX) disposeHeld(bodyCache.shift());
+    if (held.scene.parent !== page.scene) page.scene.add(held.scene);
   }
 
   // What the soldiers the page draws wear (`soldier-dress.js`): one dresser,
@@ -597,6 +623,16 @@ export function createFootBody(page) {
       slingFootBody(held, primary);
       return footBodies.footBody;
     }
+    const kept = cachedBody(soldierName, weapon, statesFrom);
+    if (kept) {
+      ++footBodies.footBodyToken; // a load in flight for another weapon is stale
+      parkFootBody();
+      Object.assign(kept, { aiming: false, stab: null, want: null });
+      holdFootBody(kept);
+      dressFootBody();
+      slingFootBody(kept, primary);
+      return kept;
+    }
     const mine = ++footBodies.footBodyToken;
     const [pair, weaponClips, canopy] = await Promise.all([
       footPosePair(soldierName, weapon, statesFrom),
@@ -607,7 +643,7 @@ export function createFootBody(page) {
     const clips = pair?.graftOf ? await footBodyClips(pair.graftOf) : weaponClips;
     if (mine !== footBodies.footBodyToken) return null;
     if (!pair) return null;
-    disposeFootBody();
+    parkFootBody();
     const body = skeletonClone(pair.scene);
     page.bindDynamicShading(body);
     const rig = buildFootBodyRig(body, [...pair.animations, ...clips], weapon);
@@ -627,12 +663,13 @@ export function createFootBody(page) {
       lower: new MorphBlend(trackNodes(body, standHalves[0]?.getClip()).filter(Boolean)),
       upper: new MorphBlend(trackNodes(body, standHalves[1]?.getClip()).filter(Boolean)),
     };
-    footBodies.footBody = { scene: body, mixer: rig.mixer, families: rig.families, halves,
+    holdFootBody({ scene: body, mixer: rig.mixer, families: rig.families, halves,
                  stabs: rig.stabs, swings: rig.swings, fires: rig.fires, reloads: rig.reloads, aim: rig.aim, aiming: false, stab: null, want: null, soldier: soldierName, weapon, weaponNode, kit: null,
-                 graftOf: pair.graftOf ?? null };
+                 graftOf: pair.graftOf ?? null, dir: page.currentDir });
     dressFootBody();
     slingFootBody(footBodies.footBody, primary);
-    if (canopy) {
+    // One canopy a level, kept across weapon switches (`parkFootBody` gives back another level's).
+    if (canopy && !footBodies.footCanopy) {
       const chute = skeletonClone(canopy.scene);
       page.bindDynamicShading(chute);
       // The asset was painted for the level it loaded on and is kept for the
@@ -653,7 +690,7 @@ export function createFootBody(page) {
       chute.visible = false;
       page.scene.add(chute);
       footBodies.footCanopy = { scene: chute, mixer, actions, attach: canopy.attach,
-                     want: null };
+                     want: null, dir: page.currentDir };
     }
     return footBodies.footBody;
   }
@@ -790,7 +827,7 @@ export function createFootBody(page) {
     // camera draws, every frame while it lasts (a weapon or kit swapped in
     // first person brings new meshes), and back to their own when the view
     // goes third person, or the man dies or boards.
-    const ownShadow = !visible && GFX.on && GFX.ownShadow && !dead && !blastWant
+    const ownShadow = !visible && GFX_LOOK && GFX.ownShadow && !dead && !blastWant
       && page.optOnFoot.checked && !page.optPilot.checked && page.footView3p.firstPerson
       && !footBodies.footBodyForceHidden && !footBodies.corpseTaken;
     shadowOnly(footBodies.footBody, ownShadow);

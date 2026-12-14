@@ -30,11 +30,25 @@ export const TRACERS = {
   range: 600, max: 1024,
   /** Where a streak starts ahead of the eye (m): the muzzle, roughly. */
   muzzleAhead: 1.1,
+  /** Local mod (features/first-person-tracers): the player's own streak in
+   *  first person. His rounds leave the eye down the view axis, so a streak
+   *  on the true path is seen end-on, a dot under the cross. His is drawn
+   *  from the gun's muzzle instead, closing onto the true path by
+   *  `converge` m, `ownPixels` wide at the least, `ownLength` m long and
+   *  `ownGain` times as bright: a line out to where the round went. */
+  converge: 25, ownPixels: 6, ownLength: 30, ownGain: 2.5,
+  /** Seen end-on, the shortest an own streak is drawn: this many widths. */
+  ownComet: 4,
+  /** Past `ownNear` m the own streak narrows and dims with distance, down to
+   *  `minPixels` and 1x, so a round flying away shrinks into the distance
+   *  instead of sitting on the target as a fixed blob; on a hit it fades
+   *  out over `ownFade` s rather than vanishing. */
+  ownNear: 25, ownFade: 0.07,
 };
 
-const NONE = /knife|bayonet|grenade|medpack|medikit|wrench|bazooka|panzers?c?hreck|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|flame|molotov|smoke|kit$/i;
+const NONE = /knife|bayonet|grenade|medpack|medikit|wrench|bazooka|panzers?c?hreck|panzerfaust|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|flame|molotov|smoke|kit$/i;
 const MG = /^(mg\d|mg$|dp($|28)|bar|bren|browning|m1919|m1917|type ?9[69]|lewis|fg42|breda|madsen|vickers|maxim|chauchat|zb26|m60|m249)/i;
-const RIFLE = /k98|kar|no4|enfield|mosin|garand|gewehr|g43|svt|springfield|arisaka|carbine|m1a1|sniper|ptrs|lee|mas36|mannlicher|m1903|type ?38|type ?99rifle/i;
+const RIFLE = /k98|kar|no4|enfield|mosin|garand|gewehr|g43|svt|springfield|arisaka|carbine|m1a1|sniper|ptrs|lee|mas36|mannlicher|m1903|type ?38|type ?99rifle|^type ?5$/i;
 const PISTOL = /colt|walther|p38|luger|tt33|nambu|webley|pistol|revolver|m1911/i;
 
 /** Whether `name` is a gun at all (not a pack, a knife, a charge...). */
@@ -153,6 +167,8 @@ export function createTracers(page) {
       color: new THREE.Color(...streakColour()), fog: false, side: THREE.DoubleSide,
     });
     mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, TRACERS.max);
+    // A brightness per streak (the player's own burn brighter), written each tick.
+    mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TRACERS.max * 3).fill(1), 3);
     mesh.name = 'tracers';
     mesh.frustumCulled = false;
     mesh.count = 0;
@@ -190,6 +206,32 @@ export function createTracers(page) {
     add(point.clone().addScaledVector(n, 0.03), r, 8 + Math.random() * 45, t.speed * (0.45 + Math.random() * 0.2),
         t.length * 0.8, { depth: (t.depth ?? 0) + 1, bounces: true, width: t.width });
   }
+  /** The player's own streak flies down his view axis, and a quad seen
+   *  end-on draws nothing: when the streak (unit `_x`, `span` m, `_head` to
+   *  `_mid`, `_toCam`) spans less than `ownComet` widths across the view, it
+   *  is laid across the view instead, that long, its bright end at the head,
+   *  pointing the way it moves on screen (down, as it drops, when it moves
+   *  not at all). Returns the length to draw; moves `_x`, `_mid`, `_toCam`. */
+  function across(span, w, cam) {
+    const rr = _toCam.lengthSq();
+    if (rr < 1e-8) return span;
+    _z.copy(_x).addScaledVector(_toCam, -_x.dot(_toCam) / rr);
+    const min = w * TRACERS.ownComet;
+    if (_z.length() * span >= min) return span;
+    if (_z.lengthSq() > 1e-10) _x.copy(_z).normalize();
+    else _x.set(0, -1, 0).addScaledVector(_toCam, _toCam.y / rr).normalize();
+    _mid.copy(_head).addScaledVector(_x, -min / 2);
+    _toCam.subVectors(cam.position, _mid);
+    return min;
+  }
+  /** The own streak's width in pixels, `near` 1 close up and falling as 1/distance past `ownNear`. */
+  function ownPx(near) { return TRACERS.minPixels + (TRACERS.ownPixels - TRACERS.minPixels) * near; }
+  /** Streak `i`'s brightness: the player's own up to `ownGain` close up
+   *  (`near`), times what is left of its fade; the rest 1. */
+  function gain(i, own, near = 1, left = 1) {
+    const a = mesh.instanceColor.array, k = own ? (1 + (TRACERS.ownGain - 1) * near) * Math.max(0, left) : 1;
+    a[i * 3] = k; a[i * 3 + 1] = k; a[i * 3 + 2] = k;
+  }
   /** One streak from `o` along unit `d`, `len` m at most (the world may stop
    *  it sooner). `onArrive(point, hit)` when its head gets there. */
   function add(o, d, len, speed, length, { start = 0, onArrive = null, bounces = false, depth = 0, width = null, hit = undefined } = {}) {
@@ -211,7 +253,7 @@ export function createTracers(page) {
      * `dir`; `dist` where it stopped when the caller knows (a body), else the
      * world is asked; `speed` its muzzle speed (m/s). True when it was a tracer.
      */
-    shot(shooter, weapon, origin, dir, dist = null, speed = null, { bounce: canBounce = true } = {}) {
+    shot(shooter, weapon, origin, dir, dist = null, speed = null, { bounce: canBounce = true, own = false } = {}) {
       const every = tracerEvery(weapon);
       if (!every || !origin || !dir) return false;
       const key = `${shooter}|${weapon}`;
@@ -224,8 +266,10 @@ export function createTracers(page) {
       // A body stops it short of the world: no glance off a man.
       const body = Number.isFinite(dist) && dist > 0 && (!world || dist < world.t - 0.05);
       const v = Math.max(TRACERS.minSpeed, (speed > 0 ? speed : TRACERS.defaultSpeed) * TRACERS.speedScale);
-      return !!add(o, d, body ? dist : (world?.t ?? TRACERS.range), v, TRACERS.length,
+      const t = add(o, d, body ? dist : (world?.t ?? TRACERS.range), v, own ? TRACERS.ownLength : TRACERS.length,
         { start: TRACERS.muzzleAhead, bounces: canBounce && !body, hit: body ? null : world });
+      if (t) t.own = own;
+      return !!t;
     },
     /** A streak with no shot behind it (a ricochet off `o` along `dir`,
      *  `len` m at `speed` m/s, `length` m long). */
@@ -250,19 +294,34 @@ export function createTracers(page) {
      * it to the round's head and heading each frame, `end` it where the round
      * stopped. Returns the handle, or null.
      */
-    follow() {
+    follow(muzzle = null) {
       if (!attach()) return null;
       if (live.length >= TRACERS.max) live.shift();
+      // `muzzle` (a point, read now): the player's own round in first person.
+      const own = !!muzzle;
       const t = { follow: true, head: new THREE.Vector3(), d: new THREE.Vector3(0, 0, 1), flown: 0,
-                  speed: 0, length: TRACERS.length, done: false, started: false };
+                  speed: 0, length: own ? TRACERS.ownLength : TRACERS.length, done: false, started: false,
+                  own, mx: muzzle?.x ?? 0, my: muzzle?.y ?? 0, mz: muzzle?.z ?? 0, ox: 0, oy: 0, oz: 0 };
       t.move = (x, y, z, vx, vy, vz, flown) => {
         t.head.set(x, y, z);
         t.speed = Math.hypot(vx, vy, vz);
         if (t.speed > 0) t.d.set(vx / t.speed, vy / t.speed, vz / t.speed);
+        if (t.own && !t.started) {
+          // The muzzle less the true path's point as far out as it is (it
+          // sits ~0.9 m ahead of the eye): the offset that fades by `converge`.
+          const back = flown - 0.9;
+          t.ox = t.mx - (x - t.d.x * back); t.oy = t.my - (y - t.d.y * back); t.oz = t.mz - (z - t.d.z * back);
+        }
         t.flown = flown;
         t.started = true;
+        t.since = 0;
       };
-      t.end = () => { t.done = true; };
+      // `at` {x,y,z}: where it struck, its head put there to fade.
+      t.end = (at = null) => {
+        t.done = true; t.fade = t.own ? TRACERS.ownFade : 0;
+        if (at && t.started) { t.flown += t.head.distanceTo(_tail.set(at.x, at.y, at.z)); t.head.copy(_tail); }
+        t.since = 0;
+      };
       live.push(t);
       return t;
     },
@@ -291,21 +350,38 @@ export function createTracers(page) {
           // Riding a real round: its head is the round, its tail a stride
           // back down its heading (a frame's travel or `length`, whichever is
           // longer: the streak the eye sees of a round that fast).
-          if (t.done) { live.splice(i, 1); continue; }
+          if (t.done && (t.fade -= dt) <= 0) { live.splice(i, 1); continue; }
           if (!t.started) continue;
-          const back = Math.min(Math.max(t.length, t.speed * 0.016), Math.max(0, t.flown - TRACERS.muzzleAhead));
+          // The world steps rounds at 30 Hz and frames come at 60: between
+          // steps the head runs on at the round's speed, at most one step, so
+          // it flies smoothly instead of standing still every other frame.
+          const ahead = t.done ? 0 : t.speed * Math.min(t.since = (t.since ?? 0) + dt, 1 / 30);
+          const flown = t.flown + ahead;
+          const back = Math.min(Math.max(t.length, t.speed * 0.016), Math.max(0, flown - TRACERS.muzzleAhead));
           if (back <= 0.05) continue;
-          _head.copy(t.head);
+          _head.copy(t.head).addScaledVector(t.d, ahead);
           _tail.copy(t.head).addScaledVector(t.d, -back);
+          if (t.own) {
+            // Each end moved toward the muzzle by what is left of the offset.
+            const wh = Math.max(0, 1 - flown / TRACERS.converge), wt = Math.max(0, 1 - (flown - back) / TRACERS.converge);
+            _head.x += t.ox * wh; _head.y += t.oy * wh; _head.z += t.oz * wh;
+            _tail.x += t.ox * wt; _tail.y += t.oy * wt; _tail.z += t.oz * wt;
+          }
           _mid.addVectors(_head, _tail).multiplyScalar(0.5);
-          _x.copy(t.d);
+          _x.subVectors(_head, _tail);
+          const span = _x.length();
+          if (span <= 1e-3) continue;
+          _x.multiplyScalar(1 / span);
           _toCam.subVectors(cam.position, _mid);
           const camDist = _toCam.length();
+          const near = t.own ? Math.min(1, TRACERS.ownNear / Math.max(camDist, 1e-3)) : 0;
+          const w = Math.max(TRACERS.width, camDist * pix * (t.own ? ownPx(near) : TRACERS.minPixels));
+          const drawn = t.own ? across(span, w, cam) : span;
           _y.crossVectors(_x, _toCam).normalize();
           if (_y.lengthSq() < 1e-6) continue;
           _z.crossVectors(_x, _y);
-          const w = Math.max(TRACERS.width, camDist * pix * TRACERS.minPixels);
-          _m.makeBasis(_x.multiplyScalar(back), _y.multiplyScalar(w), _z).setPosition(_mid);
+          _m.makeBasis(_x.multiplyScalar(drawn), _y.multiplyScalar(w), _z).setPosition(_mid);
+          gain(n, t.own, near, t.done ? t.fade / TRACERS.ownFade : 1);
           mesh.setMatrixAt(n++, _m);
           continue;
         }
@@ -328,15 +404,19 @@ export function createTracers(page) {
         _x.copy(t.d);
         _toCam.subVectors(cam.position, _mid);
         const camDist = _toCam.length();
+        const near = t.own ? Math.min(1, TRACERS.ownNear / Math.max(camDist, 1e-3)) : 0;
+        const w = Math.max(t.width ?? TRACERS.width, camDist * pix * (t.own ? ownPx(near) : TRACERS.minPixels * (t.width ? 0.7 : 1)));
+        const drawn = t.own ? across(len, w, cam) : len;
         _y.crossVectors(_x, _toCam).normalize();
         if (_y.lengthSq() < 1e-6) continue;
         _z.crossVectors(_x, _y);
-        const w = Math.max(t.width ?? TRACERS.width, camDist * pix * TRACERS.minPixels * (t.width ? 0.7 : 1));
-        _m.makeBasis(_x.multiplyScalar(len), _y.multiplyScalar(w), _z).setPosition(_mid);
+        _m.makeBasis(_x.multiplyScalar(drawn), _y.multiplyScalar(w), _z).setPosition(_mid);
+        gain(n, t.own, near);
         mesh.setMatrixAt(n++, _m);
       }
       mesh.count = n;
       mesh.instanceMatrix.needsUpdate = true;
+      mesh.instanceColor.needsUpdate = true;
     },
     get count() { return live.length; },
   };

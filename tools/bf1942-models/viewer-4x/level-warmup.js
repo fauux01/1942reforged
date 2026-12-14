@@ -40,7 +40,9 @@ export function createLevelWarmup(page) {
    *  here rather than on its first draw (`WebGLRenderer.setProgram`). */
   function uploadTextures(root) {
     root.traverse(obj => {
-      if (obj.isSkinnedMesh && obj.skeleton) {
+      // WebGL's bone texture only: it pads `boneMatrices` to a square texture's size, and WebGPU's bone uniform
+      // buffer, sized from the bone count, then overflows (an invalid bind group drops every frame after it).
+      if (obj.isSkinnedMesh && obj.skeleton && !page.renderer.isWebGPURenderer) {
         if (!obj.skeleton.boneTexture) obj.skeleton.computeBoneTexture();
         uploadTexture(obj.skeleton.boneTexture);
       }
@@ -66,7 +68,13 @@ export function createLevelWarmup(page) {
    *  them: `GunFire.collect` clones a rig's flash materials right after the
    *  rig's compile starts, and the clones reuse these programs by key. */
   function warmSubtree(root, cam = page.camera, target = page.scene) {
+    // WebGPU's compileAsync (three r169) projects like a frame: hidden and off-screen objects were skipped, so the
+    // pooled effects and the water built on their first draw (0.4-0.9 s each). Shown and unculled for the call; its
+    // projection and node builds run before it returns, so the restore is right after.
+    const shown = [];
+    if (page.renderer.isWebGPURenderer) root.traverse(o => { shown.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
     const compiled = page.renderer.compileAsync(root, cam, target);
+    for (const [o, v, f] of shown) { o.visible = v; o.frustumCulled = f; }
     const programs = new Set();
     root.traverse(obj => {
       for (const m of [obj.material].flat()) {

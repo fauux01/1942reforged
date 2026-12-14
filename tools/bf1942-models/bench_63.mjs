@@ -52,7 +52,7 @@ const port = Number(arg('port', 9341));
 const profile = flag('profile');
 
 function pageUrl() {
-  const q = new URLSearchParams({ ...(flag('ab') ? { shots: '1' } : {}), map, mode: 'CoOp', team: '1', botSkill: '0.5', mute: '1', bench: '1',
+  const q = new URLSearchParams({ ...(flag('ab') || flag('phases') ? { shots: '1' } : {}), map, mode: 'CoOp', team: '1', botSkill: '0.5', mute: '1', bench: '1',
     benchwarm: String(warm), benchsecs: String(secs), seed });
   for (const [k, v] of new URLSearchParams(extra)) q.set(k, v);
   return `${base.replace(/\/$/, '')}/map.html?${q}`;
@@ -148,6 +148,15 @@ async function runOnce(n) {
     const t1 = Date.now();
     while (!abRows && Date.now() - t1 < 600000) await new Promise(r => setTimeout(r, 500));
     result.ab = abRows;
+  }
+  if (flag('phases') && result) {
+    // The page's phase run (bench.js `start`): each big part switched off in turn, in the same fight.
+    let rows = null;
+    b.listeners.push((m) => { if (m.method === 'Runtime.consoleAPICalled') { const t = m.params.args.map(a => a.value ?? '').join(' '); if (t.startsWith('[phases] ')) rows = JSON.parse(t.slice(9)); } });
+    await b.send('Runtime.evaluate', { expression: "window.__bench.start(rows => console.info('[phases] ' + JSON.stringify(rows)))" });
+    const t1 = Date.now();
+    while (!rows && Date.now() - t1 < 300000) await new Promise(r => setTimeout(r, 500));
+    result.phases = rows;
   }
   const shot = arg('shot', null);
   if (shot && result) {

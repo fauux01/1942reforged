@@ -137,7 +137,10 @@ export function createImpactSparks(page) {
       streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({
         map: streakTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
         fog: false, side: THREE.DoubleSide,
-      }), SPARKS.max);
+        // shortcut: 1000 streaks on WebGPU, where r169 picks a uniform buffer for an instanced mesh whose count is under
+        // 1000 when it builds (0 here) and binds the whole matrix array, over the 64 KB limit at 4000 (a GPU error that
+        // drops the draw). Sparks past 1000 draw no streak there; upgrade when three sizes that buffer by capacity.
+      }), GPU ? Math.min(1000, SPARKS.max) : SPARKS.max);
       streaks.name = 'spark-streaks';
       streaks.frustumCulled = false;
       streaks.count = 0;
@@ -369,6 +372,7 @@ export function createImpactSparks(page) {
           const o = i * 3, v = sparks.vel, p = sparks.pos;
           const speed = Math.hypot(v[o], v[o + 1], v[o + 2]);
           if (speed < 1e-4) continue;
+          if (k >= streaks.instanceMatrix.count) break;
           const sc = sparks.size[i] || 1;
           const len = Math.min(SPARK_STREAK.max * sc, Math.max(SPARK_STREAK.min, speed * SPARK_STREAK.blur * sc));
           _sx.set(v[o] / speed, v[o + 1] / speed, v[o + 2] / speed);

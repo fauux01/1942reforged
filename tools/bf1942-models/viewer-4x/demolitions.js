@@ -161,6 +161,16 @@ export function createDemolitions(page) {
     return count;
   }
 
+  /** Local mod (features/sticky-explosives): the plunger from a seat with no
+   *  gun of its own (the jeep driver's Fire), so a charged jeep can be driven
+   *  at the enemy and set off. No hand, no clip: just the packs. */
+  function detonateSeated() {
+    if (!demolitions.thrownPackGroup) return 0;
+    const count = page.guns.detonateProjectiles(demolitions.thrownPackGroup);
+    if (!page.guns.liveProjectiles(demolitions.thrownPackGroup)) demolitions.thrownPackGroup = null;
+    return count;
+  }
+
   /** A charge just left the hand, from `group`: the group the plunger reaches
    *  from now on. */
   function packThrown(group) {
@@ -175,6 +185,7 @@ export function createDemolitions(page) {
   Object.assign(demolitions, {
     altFireDemolitions,
     armDemolitions,
+    detonateSeated,
     fireDetonator,
     forgetThrownPacks,
     isDetonator,

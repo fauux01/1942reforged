@@ -2,9 +2,10 @@
 // blast-fx.js's two GLSL passes (smoke, then fire) as TSL node materials.
 // Same per-instance attributes (aA..aF), motion, sizes, flipbooks and
 // colours; the camera's own axes arrive as plain uniforms so no shared render
-// group is touched. Fog is the scene's distance fog; the height and ground
-// fog of the GLSL path belong to the post chain, which is not ported yet.
+// group is touched. Fog is the scene's distance and height fog and the ground
+// fog (blast-fog.js), through fog-tsl.js `fogAt`.
 import * as THREE from './vendor/three.module.js';
+import { fogAt } from './fog-tsl.js';
 
 /** The materials for one blast system.
  *  `u`: its uniforms ({ map, flip, flameTex, uTime, uWind, uLight, uGlow }, by reference).
@@ -28,9 +29,6 @@ export function createBlastMaterials(u, modes, flipFrames) {
   const camBack = uniform(new THREE.Vector3()).onRenderUpdate(({ camera }, s) => { s.value.setFromMatrixColumn(camera.matrixWorld, 2); });
   const camPos = uniform(new THREE.Vector3()).onRenderUpdate(({ camera }, s) => { s.value.setFromMatrixPosition(camera.matrixWorld); });
   const viewProj = uniform(new THREE.Matrix4()).onRenderUpdate(({ camera }, s) => { s.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); });
-  const fogColor = uniform(new THREE.Color(0.5, 0.5, 0.5)).onRenderUpdate(({ scene }, s) => { if (scene?.fog) s.value.copy(scene.fog.color); });
-  const fogNear = uniform(1e9).onRenderUpdate(({ scene }) => (scene?.fog?.near ?? 1e9));
-  const fogFar = uniform(2e9).onRenderUpdate(({ scene }) => (scene?.fog?.far ?? 2e9));
 
   const aA = attribute('aA', 'vec4'), aB = attribute('aB', 'vec4'), aC = attribute('aC', 'vec4');
   const aD = attribute('aD', 'vec4'), aE = attribute('aE', 'vec4'), aF = attribute('aF', 'vec4');
@@ -67,7 +65,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
     const isFb = eq(mode, FIREBALL), isFlip = eq(mode, FLIP), isFlame = eq(mode, FLAME), isGlow = eq(mode, GLOW), isDebris = eq(mode, DEBRIS), isDirt = eq(mode, DIRT);
 
     const size0 = mix(aC.x, aC.y, ease);
-    const flameFl = sin(uTime.mul(17.0).add(aF.y.mul(40.0))).mul(0.5).add(sin(uTime.mul(29.0).add(aF.y.mul(13.0))).mul(0.5));
+    const flameFl = sin(uTime.mul(8.5).add(aF.y.mul(40.0))).mul(0.5).add(sin(uTime.mul(14.5).add(aF.y.mul(13.0))).mul(0.5));
     const size = select(isFb, mix(aC.x, aC.y, float(1).sub(pow(float(1).sub(t), 3.0))),
       select(isFlip, mix(aC.x, aC.y, float(1).sub(pow(float(1).sub(t), 2.0))),
         select(isFlame, size0.mul(flameFl.mul(0.15).add(0.85)), size0))).toVar();
@@ -121,7 +119,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
         uvA: varying(uvA, 'bUv'), uvB: varying(uvB, 'bUv2'), frameMix: varying(frameMix, 'bFrame'), alpha: varying(vAlpha, 'bAlpha'),
         t: varying(t, 'bT'), mode: varying(mode, 'bMode'), tint: varying(tint, 'bTint'), emit: varying(aF.x, 'bEmit'),
         seed: varying(aF.y, 'bSeed'), quad: varying(q, 'bQuad'),
-        depth: varying(dot(rel, camBack.negate()), 'bDepth'),
+        depth: varying(dot(rel, camBack.negate()), 'bDepth'), world: varying(world, 'bWorld'),
       },
     };
   };
@@ -130,10 +128,11 @@ export function createBlastMaterials(u, modes, flipFrames) {
     const h = clamp(h0, 0, 1);
     return vec3(smoothstep(0.05, 0.4, h), smoothstep(0.3, 0.75, h), smoothstep(0.7, 1.0, h)).mul(float(0.2).add(h.mul(h).mul(2.4)));
   };
-  // The scene's distance fog on a premultiplied (colour, cover): colour through what the fog lets by, plus its light weighted by the cover.
-  const fogged = (rgb, cover, depth) => {
-    const f = smoothstep(fogNear, fogFar, depth);
-    return vec4(rgb.mul(float(1).sub(f)).add(fogColor.mul(f).mul(cover)), cover);
+  // The game's fog to the card's point (blast-fog.js GF_PREMULT), on a premultiplied (colour, cover): colour through
+  // what the fog lets by, plus the fog's colour and light weighted by the cover.
+  const fogged = (rgb, cover, depth, at) => {
+    const { F, C } = fogAt(at, depth);
+    return vec4(rgb.mul(float(1).sub(F)).add(C.mul(F).mul(cover)), cover);
   };
 
   const make = (fire) => {
@@ -170,7 +169,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
         // FLAME: the looping flame flipbook, each sprite at its own phase.
         const qx = select(v.seed.greaterThan(0.5), float(1).sub(v.quad.x), v.quad.x);
         const qy = clamp(v.quad.y, 0, 1);
-        const fr = fract(uTime.mul(2.6).add(v.seed.mul(7.3))).mul(16.0);
+        const fr = fract(uTime.mul(1.3).add(v.seed.mul(7.3))).mul(16.0);
         const f0 = floor(fr);
         const f1 = mod(f0.add(1), 16.0);
         const cellOf = f => vec2(mod(f, 4.0), floor(f.div(4.0)));
@@ -188,7 +187,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
         const emit = select(mode.equal(FLIP), fEmit, select(mode.equal(FIREBALL), bEmit, select(mode.equal(FLAME), lEmit, gEmit)));
         const occ = select(mode.equal(FLIP), fSmoke, select(mode.equal(FIREBALL), soot, select(mode.equal(FLAME), lDens.mul(0.1), float(0))));
         If(emit.x.add(emit.y).add(emit.z).add(occ).lessThan(0.002), () => { Discard(); });
-        return fogged(emit, occ, v.depth);
+        return fogged(emit, occ, v.depth, v.world);
       })();
     } else {
       m.fragmentNode = Fn(() => {
@@ -204,7 +203,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
           .add(vec3(1.0, 0.38, 0.08).mul(0.5).mul(v.emit).mul(exp(v.t.mul(-9.0))).mul(float(1).sub(tx.g.mul(0.5))).mul(uGlow));
         const col = select(isDebris, colDebris, colSmoke);
         If(a.lessThan(0.004), () => { Discard(); });
-        return fogged(col.mul(a), a, v.depth);
+        return fogged(col.mul(a), a, v.depth, v.world);
       })();
     }
     return m;

@@ -479,9 +479,10 @@ if (/^\d+$/.test(new URLSearchParams(location.search).get('seed') ?? '')) {
 </div>
 
 <script>
-// features/webgpu-renderer: ?renderer=webgpu loads three's WebGPU bundle (same r169) in place of the WebGL build.
+// features/webgpu-renderer: WebGPU is the default (2026-12-14); `?renderer=webgl`, or a browser without
+// WebGPU, keeps the WebGL build. Loads three's WebGPU bundle (same r169) in place of the WebGL build.
 (() => {
-  const gpu = new URLSearchParams(location.search).get('renderer') === 'webgpu';
+  const gpu = (new URLSearchParams(location.search).get('renderer') !== 'webgl' && !!navigator.gpu);
   const s = document.createElement('script');
   s.type = 'importmap';
   s.textContent = JSON.stringify({ imports: gpu ? { three: './vendor/three.webgpu.js', './vendor/three.module.js': './vendor/three.webgpu.js' } : { three: './vendor/three.module.js' } });
@@ -497,7 +498,7 @@ if (/^\d+$/.test(new URLSearchParams(location.search).get('seed') ?? '')) {
 // without the real-time shadows and the post effects, the classic look.
 window.BF_GFX_DEFAULT = (() => {
   // WebGPU: the GLSL lighting and post chain are not ported yet (features/webgpu-renderer), the classic look.
-  if (new URLSearchParams(location.search).get('renderer') === 'webgpu') return false;
+  if ((new URLSearchParams(location.search).get('renderer') !== 'webgl' && !!navigator.gpu)) return false;
   try { return JSON.parse(localStorage.getItem('bf42-mesh-video') || '{}').enhanced !== false; }
   catch (_) { return true; }
 })();
@@ -511,6 +512,8 @@ import { BRAIN as SOLDIER_BRAIN } from './soldier-brain.js';
 import { createPostFx, postFxOptions } from './post-fx.js';
 import { GPU, createRenderer } from './gpu-renderer.js';
 import { createGpuPost } from './gpu-post.js';
+import { SUN_SHADOW, updateSunShadow } from './sun-shadow-tsl.js';
+import { updateTerrainShadow } from './terrain-shadow-tsl.js';
 import { createColorTuner } from './color-tuner.js';
 import { mountMg42Tuner } from './mg42-hold.js';
 import { GLTFLoader } from './glb-loader.js';
@@ -618,6 +621,8 @@ const mgFeel = createMgFeel({
   get seatAltFire() { return pageInput?.seatAltFire ?? false; },
   get gameHud() { return hudFeed?.gameHud ?? null; },
   get collider() { try { return level.collider ?? null; } catch { return null; } }, get canvas() { return renderer.domElement; }, get renderer() { return renderer; },
+  // WebGPU's post target is bound inside gpuPost.render(), after beforeWorld asks.
+  get postTarget() { return GPU && renderQuery.get('post') !== '0'; },
 });
 if (new URLSearchParams(location.search).has('shots')) window.__mgFeel = mgFeel;
 // Local mod: the tank gunner's telescope, Z (tank-sight.js, `?tankguns=1`).
@@ -632,7 +637,7 @@ if (new URLSearchParams(location.search).has('shots')) window.__tankSight = tank
 // Local mod: a sniper scope's eye, sway, kick and glass (scope-feel.js).
 const scopeFeel = createScopeFeel({
   get camera() { return camera; }, get handWeapon() { return soldierKit?.handWeapon ?? null; },
-  get postFx() { return postFx; }, scopeSoldier: () => soldierKit?.handWeapon?.soldier ?? null,
+  get postFx() { return postFx ?? gpuPost?.fx ?? null; }, scopeSoldier: () => soldierKit?.handWeapon?.soldier ?? null,
   get canvas() { return renderer.domElement; }, hudCanvas: document.getElementById('hud-canvas'),
   get thirdPerson() { try { return !guns.firstPerson; } catch { return false; } },
   get soldier() { try { return localPlayer.soldier ?? null; } catch { return null; } },
@@ -764,6 +769,8 @@ import { COCKPIT_GLASS, COCKPIT_GLASS_LAYER } from './level-shading.js';
 import { loadCockpitSwaps } from './vehicle-base.js';
 import { installGfx, createGfxLab, casts as gfxCasts, SHADOW_ONLY_LAYER, GFX as gfxSettings, bindGfxMaterial } from './gfx-lab.js';
 import { createAmbientParticles } from './ambient-particles.js';
+import { createWeather } from './weather.js';
+import { groundFogUniforms, tunedLightLevel } from './ground-fog-tsl.js';
 import { createPipScope } from './pip-scope.js';
 import { createHurtVignette } from './hurt-vignette.js';
 import { createModernHudFeed } from './modern-hud.js';
@@ -777,6 +784,7 @@ import { createAudioEnvironment } from './audio-environment.js';
 import { COMBAT_AUDIO, ENVIRONMENTS } from './combat-audio.js';
 import { createCombatAudioPanel } from './combat-audio-panel.js';
 import { createSuppression } from './suppression.js';
+import { BACKBLAST, backblastOf, behind as backblastBehind, coneShare as backblastCone, createBackblast } from './backblast.js';
 import { viewMotion } from './view-motion.js';
 import { createSpotting } from './spotting.js';
 import { MODE_SHOUT, createBotShouts } from './bot-shouts.js';
@@ -829,6 +837,7 @@ import { createHandWeapon } from './hand-weapon.js';
 import { createKitDropsPage } from './kit-drops-page.js';
 import { wearPagePaint } from './level-skin.js';
 import { createDeployablesPage } from './deployables-page.js';
+import { createSupplyBags } from './supply-bags-page.js';
 import { createRoundSpawners } from './round-spawners.js';
 import { createGuidedRocket } from './guided-rocket.js';
 import { createSeatPose } from './seat-pose.js';
@@ -848,6 +857,8 @@ import { createHullBodies } from './hull-bodies.js';
 import { createVehicleHits } from './vehicle-hits.js';
 import { createMotionSmoke } from './vehicle-motion-smoke.js';
 import { createBoatWakes, BOAT_WAKES } from './boat-wakes.js';
+import { createWaterSim, WATER_SIM } from './water-sim-tsl.js';
+import { createOceanFft, OCEAN_FFT } from './ocean-fft.js';
 import { createShockWaves, SHOCK_WAVES } from './shock-waves.js';
 import { FLAME_JET, BLAST_FX, TIERS as BLAST_TIERS, PLANE_WRECK_BURN, classifyBlast, createBlastFx, vehicleTier } from './blast-fx.js';
 import { createLevel } from './level-load.js';
@@ -877,6 +888,8 @@ import { initSpectator, renderSpectatorViewmodel } from './spectator.js';
 import { createWaterReflection, WATER_REFLECT } from './water-reflection.js';
 import { createUnderwater } from './underwater.js';
 import { updateGrass, GRASS } from './grass.js';
+import { updateTerrainLod, TERRAIN_DETAIL, terrainLodTriangles } from './terrain-detail.js';
+window.__terrainDetail = { TERRAIN_DETAIL, terrainLodTriangles };
 // Local mod (features/grass-density-map, "Tuner"): `?grasstune` opens the
 // grass tuner over the game (local, kept in this browser).
 if (new URLSearchParams(location.search).has('grasstune') && !/(^|\.)1942reforged\.com$/i.test(location.hostname)) {
@@ -971,7 +984,7 @@ if (renderQuery.get('twopass') !== '1') {
     set(_) { /* the constructor's and copy()'s `false`: one pass regardless */ },
   });
 }
-// WebGPU (?renderer=webgpu) has no post chain or GLSL patches yet: features/webgpu-renderer.
+// WebGPU (the default; `?renderer=webgl` for WebGL) has no post chain or GLSL patches yet: features/webgpu-renderer.
 if (GPU) postFxOpts.enabled = false;
 const renderer = await createRenderer({
   antialias: msaa.antialias && !postFxOpts.enabled,
@@ -989,7 +1002,7 @@ const postFx = (() => {
   return o.enabled ? createPostFx(renderer, { msaa: postMsaa, ...o }) : null;
 })();
 // Local mod: gunfire and blasts light the scene (combat-light.js), patched
-// into the fog chunks after the post chain's height fog and before any program.
+// into the fog chunks after the post chain's height fog and before any program. WebGPU adds it in fog-tsl.js.
 if (renderQuery.get('flash') !== '0' && !GPU) installCombatLight();
 // Local mod: the lighting (gfx-lab.js), on unless `?gfx=0`, after both fog patches.
 if (!GPU) installGfx();
@@ -1006,7 +1019,7 @@ if (renderQuery.get('colortune') === '1') {
     pageInput.release();
     pageInput.keys.clear();
   } });
-  else console.warn('[colortune] Color tuning requires post effects; remove fx=0 from the URL.');
+  else if (!GPU) console.warn('[colortune] Color tuning requires post effects; remove fx=0 from the URL.');
 }
 if (postFx && renderQuery.get('perf') === '1') window.__postFx = postFx;
 // The frame's draw calls summed over every pass (the post chain draws a
@@ -1098,6 +1111,16 @@ const gfxLab = createGfxLab({
   },
 });
 if (gfxLab && renderQuery.has('shots')) window.__gfxLab = gfxLab;
+// Local mod (weather.js): the lab builds the rain and snow, and WebGPU builds no lab, so they are built here (the level's
+// row sets them, gfx-lab.js `applyLevelRow`), lit by the tuned light and sun ground-fog-tsl.js keeps.
+const gpuWeather = GPU ? createWeather({
+  scene, renderer, sun: () => groundFogUniforms().sun.value, lightLevel: tunedLightLevel,
+  page: {
+    get extras() { try { return level.extras; } catch { return null; } },
+    get collider() { try { return level.collider ?? null; } catch { return null; } },
+    get levelSky() { try { return level.levelSky ?? null; } catch { return null; } },
+  },
+}) : null;
 // In the scene graph, not just pointed at it, so things may hang off it: the
 // audio listener is a child of the camera, and a parentless camera's
 // children are never rendered at all. (The on-foot arms are not — they hang
@@ -1370,6 +1393,7 @@ const pageInput = createPageInput(bag(
   {
     // Local mod: E three times takes a friendly bot's seat.
     takeBotSeat: () => takeBotSeat(),
+    throwSupplyBag: () => supplyBags.throwLocal(),
     // Local mod (airlift.js): E in a C-47's cabin is the door.
     airliftJump: () => (airlift?.riding(LOCAL_PLAYER) ? airlift.jumpEarly(LOCAL_PLAYER) : false),
     resetFlightInput: () => resetFlightInput(),
@@ -1705,7 +1729,7 @@ const localPlayer = createLocalPlayer(bag(
   from(() => seatCamera, `buildSeatView forgetSeatViews mannedActive seatedCamera view viewFor`),
   from(() => seatPose, `disposeSeatPose followSeat loadSeatPose stepSeatIk`),
   from(() => soldierHud, `triggerHitIndicator`),
-  from(() => soldierKit, `disposeHandWeapon handWeapon releaseFireTrigger takeMenuPress`),
+  from(() => soldierKit, `detonateSeated disposeHandWeapon handWeapon releaseFireTrigger takeMenuPress`),
   from(() => soldierView, `EMPTY_KEYS onFootCamera`),
   from(() => spawning, `buildSpawnFlags deployTeamId showFlagPicker spawnAtFlag`),
   from(() => touchControls, `clampMobileInput feedMobileLook feedMobileTurretAim mobileJumpHeld
@@ -2081,7 +2105,49 @@ guns.onFired = group => {
   const seated = vehicles.firerOf(group);
   const firer = seated ?? (group?.firer === LOCAL_PLAYER ? LOCAL_PLAYER : null);
   if (firer != null) roundRecorder.groupFired(firer, group);
+  // Local mod (backblast.js): a shoulder launcher's blast out of its back.
+  if (!seated) launcherBackblast(group);
 };
+/** Local mod (backblast.js, features/launcher-backblast): the jet and dust
+ *  out of the back of a launcher `group` just fired, the men it hurts behind
+ *  it (vehicle-hits.js `backblastDamage`), and, for the human close behind
+ *  it, the grit in his eyes, the shake and the ringing. */
+if (params.has('shots')) window.__launcherBackblast = group => launcherBackblast(group);
+const backblastFx = createBackblast({ smoke: () => battleSmoke, groundAt: (x, z) => level?.groundHeight?.(x, z) });
+function launcherBackblast(group) {
+  const spec = backblastOf(group?.weapon?.name ?? group?.weapon);
+  if (!spec) return;
+  const muzzle = group.muzzles?.[0];
+  const ray = group.aimRay?.(muzzle);
+  let eye, dir;
+  if (ray) { eye = [ray.origin.x, ray.origin.y, ray.origin.z]; dir = [ray.dir.x, ray.dir.y, ray.dir.z]; }
+  else if (muzzle) {
+    const p = muzzle.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, 0, -1).applyQuaternion(muzzle.getWorldQuaternion(new THREE.Quaternion()));
+    eye = p.toArray(); dir = d.toArray();
+  } else return;
+  const len = Math.hypot(...dir) || 1;
+  const back = dir.map(v => -v / len);
+  // The tube's rear end: behind his eye along the tube, at his shoulder.
+  const rear = [eye[0] + back[0] * spec.back, eye[1] + back[1] * spec.back - 0.1, eye[2] + back[2] * spec.back];
+  backblastFx.draw(spec, rear, back);
+  // A replayed round draws and bills nothing (its recording's hit points are the truth).
+  if (group.replay) return;
+  const done = vehicleHits.backblastDamage(group, rear, back, spec);
+  // The human behind it (not the man who fired, unless a wall threw it back
+  // at him): grit in his eyes, his view shaken, his ears ringing.
+  const s = localPlayer.soldier;
+  if (!s || localPlayer.soldierDead || localPlayer.occupancy) return done;
+  const mine = group?.firer === LOCAL_PLAYER;
+  const { distance, angle } = backblastBehind(rear, back, [s.x, s.y + 1.6, s.z]);
+  const cone = mine ? (done.wall != null ? 1 - done.wall / BACKBLAST.wall : 0) : backblastCone(spec, angle);
+  const reach = spec.reach * 1.4;
+  if (!(cone > 0) || (!mine && !(distance < reach))) return done;
+  const k = mine ? cone : cone * (1 - distance / reach);
+  lensGrime.hit(rear, spec.reach * k, camera, { groundAt: (x, z) => level?.groundHeight?.(x, z) });
+  blastShake.hit(rear, spec.reach * k * 0.6, camera.position);
+  suppression.add(Math.min(1, 0.4 + k), rear);
+  return done;
+}
 // `guns.firstPerson` is the human's view and only his own guns spend it: a
 // bot-crewed hull's gun (or a bot's rocket, `group.firer`) flashes the outside
 // mesh, never the `em_1P_*` sprite his camera would get (round-launch.js
@@ -2639,7 +2705,7 @@ if (params.has('shots')) window.__roundRecorder = roundRecorder;
 /** Bot parameters from the URL (skirmish.js passes ?botCount= and ?botSkill=). */
 // Local mod (features/benchmark-63-bots): `?bench` with no count is the
 // 63-bot benchmark (63 bots and the player fill a 64-slot server).
-const BOT_COUNT = Math.max(0, Math.min(256, Number(params.get('botCount')) || (params.has('bench') ? 63 : 0))); // local mod: 32 -> 256
+const BOT_COUNT = Math.max(0, Math.min(256, params.has('botCount') ? Number(params.get('botCount')) || 0 : (params.has('bench') ? 63 : 0))); // botCount=0 is no bots, even in the bench // local mod: 32 -> 256
 const BOT_SKILL = Math.max(0.10, Math.min(1.0, Number(params.get('botSkill')) || 0.75));
 /**
  * The slot count of the server this page's round stands for, which scales its
@@ -3363,6 +3429,9 @@ function levelObjectives() {
  *  the bodies and the hulls), the bots' AI (`ai`, part of `sim`'s frame
  *  but timed on its own), the bots' drawn bodies (`bodies`) and the draw. */
 const PERF_HUD = params.get('perf') === '1';
+// The frame's draw calls: WebGLRenderer's `render.calls`; on WebGPU that is a running total of render() calls and the
+// frame's draws are `render.drawCalls` (reset with each animation frame).
+const frameDraws = info => info.render.drawCalls ?? info.render.calls;
 // The per-part timings are kept under the diagnostics panel too (its readout
 // and benchmark, diagnostics.js); a handful of clock reads a frame.
 // Local mod (features/graphics-presets): `let`, since OPTIONS > VIDEO's
@@ -3419,7 +3488,7 @@ function resetFlightInput() {
 function perfLines() {
   const r = (k) => (perfMean[k] ?? 0).toFixed(1);
   return [`sim ${r('sim')}  ai ${r('ai')}  bodies ${r('bodies')}  draw ${r('draw')}  rec ${(perfMean.rec ?? 0).toFixed(2)} ms`,
-    `bots ${referee?.bots?.length ?? 0}  deferred ${referee?.aiDeferred ?? 0}  draws ${renderer.info.render.calls}  tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k`];
+    `bots ${referee?.bots?.length ?? 0}  deferred ${referee?.aiDeferred ?? 0}  draws ${frameDraws(renderer.info)}  tris ${(renderer.info.render.triangles / 1000).toFixed(0)}k`];
 }
 
 /** Local mod: the starting tickets' multiplier (`?tickets=`, default 2). */
@@ -3600,6 +3669,7 @@ function restartRound(fromRoom = null) {
   fenceBreak.reset();
   sandbags.reset();
   deployables.restartRound();
+  supplyBags.clear();
   roundSpawners.reset();
   ctfPage.reset();
   // `restartMap` (ROUND-10): `clearWorld` again, then every pad reset, so each
@@ -3796,6 +3866,8 @@ const soldierKit = createHandWeapon(bag(
 // parts and kits at rest drawn a few calls a cell (rest-batch.js).
 const restBatch = createRestBatch({ parent: () => scene, camera: () => camera, shadowLayer: SHADOW_ONLY_LAYER });
 if (params.has('shots')) window.__restBatch = () => restBatch.stats();
+// Local mod (round 6): the renderer and scene, for a node-build profile under ?shots.
+if (params.has('shots')) { window.__renderer = renderer; window.__scene = scene; window.__camera = camera; }
 const kitDrops = createKitDropsPage(bag(
   from(() => footBodies, `soldierDress`),
   from(() => level, `bindDynamicShading collider groundHeight`),
@@ -3829,6 +3901,33 @@ const deployables = createDeployablesPage(bag(
     get params() { return params; }, get vehicles() { return vehicles; },
   },
 ));
+
+// Local mod (supply-bags-page.js, features/supply-bags): the medic's and the
+// engineer's thrown bags, and the bots that throw them. The heals pay toward
+// HEAL ASSIST as the medic's own; an ammo bag pays RESUPPLY.
+const supplyBags = createSupplyBags(bag(
+  from(() => level, `bindDynamicShading collider groundHeight world`),
+  from(() => localPlayer, `occupancy soldier soldierDead`),
+  from(() => room, `roomJoined`),
+  from(() => soldierKit, `currentKit healingPack loadouts`),
+  {
+    get scene() { return scene; }, get camera() { return camera; }, get loader() { return loader; },
+    get bust() { return bust; }, get MODELS_BASE() { return MODELS_BASE; },
+    get LOCAL_PLAYER() { return LOCAL_PLAYER; },
+    bots: () => referee.bots,
+    playerTeamOf: id => playerTeamOf(id),
+    playSupplyGive: () => pageAudio.playSupplyGive(),
+    onBagHeal: (owner, target, healed, armor) => refereeEnv.onHeal(owner, target, healed, armor),
+    onBagResupply: (owner, target) => {
+      const team = playerTeamOf(owner);
+      if (team && team === playerTeamOf(target)) matchBonus.resupply({ id: owner, team, target });
+    },
+  },
+));
+if (params.has('shots')) window.__supplyBags = () => ({ ...supplyBags.stats, bags: supplyBags.bags(),
+  mine: supplyBags.carry.men.get(LOCAL_PLAYER) ?? null,
+  men: [...supplyBags.carry.men].map(([id, m]) => [id, m.kind, m.n]) });
+if (params.has('shots')) window.__throwBag = aim => supplyBags.throwLocal(aim);
 
 // The ObjectSpawners a round carries (`round-spawners.js`): FH's mobile guns'
 // deploy round stands the static gun where it fell, from the nodes the level
@@ -4029,7 +4128,10 @@ guns.onBulletRound = (group, round) => {
   const shooter = group.firer ?? (hand ? LOCAL_PLAYER : null);
   // A hand weapon's round, the human's or a bot's: every nth a tracer by the
   // page's count (tracers.js). A vehicle gun's tracer is its own baked streak.
-  if (group.weapon && !round.bright && tracers.pick(shooter ?? 'gun', group.weapon)) round.streak = tracers.follow();
+  // Local mod (features/first-person-tracers): his own, in first person, drawn from the gun's muzzle.
+  if (group.weapon && !round.bright && tracers.pick(shooter ?? 'gun', group.weapon)) {
+    round.streak = tracers.follow(hand && guns.firstPerson && placeHandMuzzle() ? _muzzleAt : null);
+  }
   round.path = trajectories.start(trajectoryColor(shooter));
   if (round.path) { const h = bulletHead(round); trajectories.point(round.path, h.x, h.y, h.z); }
 };
@@ -4040,7 +4142,7 @@ guns.onBulletMove = round => {
   if (round.path) trajectories.point(round.path, h.x, h.y, h.z);
 };
 guns.onBulletEnd = (round, kind, at) => {
-  round.streak?.end();
+  round.streak?.end(at);
   round.streak = null;
   if (round.path) trajectories.end(round.path, kind, at ? { x: at.x, y: at.y, z: at.z } : bulletHead(round));
   round.path = null;
@@ -4202,10 +4304,21 @@ const motionSmoke = createMotionSmoke({
   smoke: () => battleSmoke,
 });
 // Local mod: the white wake behind a boat under way (boat-wakes.js).
+// WebGPU: water hulls push, a wave simulation round the camera (water-sim-tsl.js; `?watersim=0` turns it off).
+const waterSim = WATER_SIM.on ? createWaterSim(renderer) : null;
+const oceanFft = OCEAN_FFT.on ? createOceanFft(renderer) : null;
 const boatWakes = createBoatWakes({
   get scene() { return scene; }, get camera() { return camera; }, get world() { return level.world; },
   get vehicles() { return vehicles; }, get damageVisuals() { return wrecks?.damageVisuals; },
+  simSpan: () => (waterSim && WATER_SIM.on ? waterSim.span : 0),
+  floatHosts: () => hullBodies.floatHosts,
 });
+if (params.has('shots')) window.__wingtips = () => [...(wrecks?.damageVisuals ?? new Map())]
+  .filter(([, v]) => v.wing?.prev).map(([owner, v]) => ({ owner, name: v.node?.name, load: +v.wing.load.toFixed(2), share: +v.wing.share.toFixed(2),
+    shares: v.wing.shares.map(x => +x.toFixed(2)), factor: v.wing.factor.map(x => +x.toFixed(2)),
+    lines: v.wing.lines.filter(Boolean).length, points: v.wing.lines.map(l => l?.trail ? l.trail.points.length : null),
+    live: v.wing.lines.map(l => !!l?.trail?.live), tips: v.wing.tips?.map(t => t.toArray().map(n => +n.toFixed(1))) ?? null }));
+if (params.has('shots') && waterSim) window.__waterSim = () => ({ ...waterSim.stats(), on: WATER_SIM.on, config: WATER_SIM, hullList: boatWakes.hulls() });
 if (params.has('shots')) { window.__boatWakes = () => boatWakes.stats(); window.__boatWakeConfig = BOAT_WAKES; }
 /**
  * Local mod: the guns that have fired lately, for their barrels' smoke
@@ -4221,13 +4334,18 @@ const _muzzleAt = new THREE.Vector3(), _muzzleDir = new THREE.Vector3(), _camRig
  * light. Third-person keeps the body's actual muzzle (groupMuzzle below). */
 const _camAt = new THREE.Vector3(), _camQ = new THREE.Quaternion();
 function handMuzzle() {
+  if (!placeHandMuzzle()) return null;
+  return [[_muzzleAt.x, _muzzleAt.y, _muzzleAt.z], [_muzzleDir.x, _muzzleDir.y, _muzzleDir.z]];
+}
+/** `handMuzzle` without its arrays: `_muzzleAt` / `_muzzleDir` set, or false. */
+function placeHandMuzzle() {
   camera.updateWorldMatrix(true, false);
   camera.getWorldDirection(_muzzleDir);
   camera.getWorldPosition(_camAt);
   const hw = soldierKit.handWeapon;
   if (muzzleEmitterOf(hw) && soldierKit.vmCamera) {
     soldierKit.prepareViewmodelCamera();
-    if (!projectMuzzlePoint(hw, soldierKit.vmCamera, camera, _muzzleAt)) return null;
+    if (!projectMuzzlePoint(hw, soldierKit.vmCamera, camera, _muzzleAt)) return false;
   } else {
     // Bare rigs with no 1P effect keep the old approximate muzzle.
     camera.getWorldQuaternion(_camQ);
@@ -4235,7 +4353,7 @@ function handMuzzle() {
     _muzzleAt.copy(_camAt).addScaledVector(_muzzleDir, 0.9).addScaledVector(_camRight, 0.13);
     _muzzleAt.y -= 0.12;
   }
-  return [[_muzzleAt.x, _muzzleAt.y, _muzzleAt.z], [_muzzleDir.x, _muzzleDir.y, _muzzleDir.z]];
+  return true;
 }
 if (params.has('shots')) window.__handMuzzle = () => handMuzzle();
 muzzleFx.attach(scene, camera, (x, z) => level?.groundHeight?.(x, z));
@@ -4412,7 +4530,7 @@ const botShouts = createBotShouts({
 if (params.has('shots')) { window.__spotting = spotting; window.__botShouts = botShouts; window.__viewMotion = viewMotion; }
 // Local mod: suppressed, the screen's edges dark and blurred (suppression.js).
 const suppression = createSuppression({
-  get camera() { return camera; }, postFx: () => postFx,
+  get camera() { return camera; }, postFx: () => postFx ?? gpuPost?.fx ?? null,
   collider: () => level.world?.collider ?? null,
   active: () => !!localPlayer.soldier && !localPlayer.soldierDead && !localPlayer.occupancy,
 });
@@ -4552,6 +4670,7 @@ const smokePlumes = createSmokePlumes({
   wind: () => ambientAir.wind,
 });
 if (params.has('shots')) window.__plumes = () => smokePlumes.stats;
+if (params.has('shots')) window.__sunDir = () => sun.position.clone().sub(sun.target.position).normalize().toArray();
 // Local mod (pip-scope.js): the picture-in-picture sniper scope's view.
 const pipScope = createPipScope({
   renderer, scene, get camera() { return camera; },
@@ -4579,6 +4698,8 @@ const ambientAir = createAmbientParticles({
 if (params.has('shots')) window.__combatLight = () => ({ lit: combatLight.count, pending: combatLight.pending, chained: combatLight.chained });
 if (params.has('shots')) window.__flash = (kind, at, scale = 1) => combatLight.flash(kind, at, scale);
 if (params.has('shots')) window.__tracers = () => ({ live: tracers.count });
+// Test hook: the rounds' clock (1 normal), so a screenshot can catch a tracer in flight.
+if (params.has('shots')) window.__roundTimeScale = (k = 1) => (guns.timeScale = k);
 const botBodies = createBotVisuals(bag(
   from(() => footBodies, `canopyAsset disposeFootBodyScene footBodyClips footBodyLoader footStateMachine
     soldierBody soldierDress`),
@@ -4605,7 +4726,8 @@ const underwater = createUnderwater({
   waterLevel: () => level.collider?.waterLevel ?? level.extras?.waterLevel,
   bedHeight: (x, z) => level.collider?.heightfield?.height?.(x, z),
   levelName: () => level.extras?.level ?? '',
-  depthPass: () => !!postFx?.depthPass?.(),
+  // WebGPU's post always reads the world's depth (gpu-post.js draws the underwater view), so the mesh hides there too.
+  depthPass: () => (GPU ? !!gpuPost : !!postFx?.depthPass?.()),
 });
 if (params.has('shots')) window.__underwater = async () => (await import('./underwater.js')).UNDERWATER;
 // Local mod (features/spectator-mode): the spectator's view of the round.
@@ -5869,6 +5991,9 @@ const lateWarmed = new WeakMap();   // late root -> what it was warmed for (leve
 const LATE_WARM = params.get('latewarm') !== '0';
 function warmLateFx(late, camera) {
   if (!LATE_WARM) return;
+  // WebGPU has no sync `compile` (r169): `level.warmSubtree` builds its shaders (hidden ones too) inside its
+  // `compileAsync` call, here, before the pass that draws them; the first blast built 0.4-0.6 s of them.
+  const compile = (obj) => { if (GPU) level.warmSubtree(obj, camera, scene); else renderer.compile(obj, camera, scene); };
   const levelRoot = level.currentRoot ?? null;
   // The effect pool (`effects.warm`, one particle of every kind in the
   // library) is built by the level's warm-up only if the library had loaded
@@ -5888,7 +6013,7 @@ function warmLateFx(late, camera) {
     try {
       // Bound first, as play will have them (`bindGfxMaterial`).
       if (gfxLab) root.traverse(obj => { for (const m of [obj.material].flat()) if (m) bindGfxMaterial(m); });
-      renderer.compile(root, camera, scene);
+      compile(root);
     } catch (e) { console.warn('[late warm]', e?.message ?? e); }
   }
   // The page's own pools, built on their first use (the first impact of a
@@ -5904,7 +6029,7 @@ function warmLateFx(late, camera) {
         // variant compiled here is not the one drawn (blast-volume.js and
         // blast-flame.js compiled again at their first fire, 2026-12-04).
         tagLateFog(obj);
-        renderer.compile(obj, camera, scene);
+        compile(obj);
       }
     } catch (e) { console.warn('[late warm pools]', e?.message ?? e); }
   }
@@ -6008,6 +6133,8 @@ function drawLateWorld(list, camera) {
   for (const obj of list) shown.push(obj);
   lateWorldScene.fog = scene.fog;
   lateWorldScene.environment = scene.environment;
+  // WebGPU: the distance and ground fog are the scene's fog node (fog-tsl.js), not `scene.fog`.
+  if (GPU) lateWorldScene.fogNode = scene.fogNode;
   const autoClear = renderer.autoClear;
   const shadows = renderer.shadowMap.autoUpdate;
   const autoReset = renderer.info.autoReset;
@@ -6187,6 +6314,7 @@ function simulate(dt, input, look, wire) {
   kitDrops.tick(step.ticks / 30);
   // The deployed mortars' clocks and the kit pads, on the same ticks.
   deployables.tick(step.ticks / 30);
+  supplyBags.tick(step.ticks / 30);
   // What the rounds' ObjectSpawners stand up (FH's mobile guns' deploy),
   // ahead of the pass that shows what stands.
   roundSpawners.tick(step.ticks / 30);
@@ -6225,6 +6353,8 @@ function simulate(dt, input, look, wire) {
   { const c = level.world?.collider; if (c && c.breakThrough !== breakThrough) c.breakThrough = breakThrough; }
   motionSmoke.tick(dt);
   boatWakes.tick(dt);
+  if (oceanFft && level.world?.collider?.waterLevel != null) oceanFft.step(performance.now() / 1000);
+  if (waterSim && level.world?.collider?.waterLevel != null) waterSim.step(dt, camera.position.x, camera.position.z, boatWakes.hulls());
   shockWaves.tick(dt);
   battleSmoke.tick(dt);
   flameNozzle.tick(dt);
@@ -6308,7 +6438,8 @@ function simulate(dt, input, look, wire) {
 /** The world's presentation: hull bodies, damage, effects, their sound, the
  *  level's own per-frame visuals and the page's audio. */
 const staticBatch = createStaticBatch({ scene: () => scene, camera: () => camera, renderer: () => renderer, root: () => level.currentRoot ?? null,
-  casts: () => (gfxLab ? gfxCasts : null), shadowLayer: SHADOW_ONLY_LAYER });
+  // WebGPU's sun shadow (sun-shadow-tsl.js) takes the same depth-only cell merges: without them each colour merge cast on its own (219 of a shadow pass's 613 draws, Berlin).
+  casts: () => (gfxLab || SUN_SHADOW.on ? gfxCasts : null), shadowLayer: SHADOW_ONLY_LAYER });
 if (params.has('shots')) { window.__staticBatch = () => staticBatch.stats(); window.__staticBatchCtl = staticBatch; }
 const vehicleDetail = createVehicleDetail({
   camera: () => camera, renderer: () => renderer, root: () => level.currentRoot ?? null,
@@ -6414,7 +6545,7 @@ if (params.has('shots')) {
   // Both draw-call savings switched at run time, for an on/off picture diff.
   window.__drawSavings = on => { VEHICLE_DETAIL.on = on; TREE_BATCH.on = on; return on; };
 }
-const WARM_TRICKLE = params.get('warmtrickle') !== '0';
+let WARM_TRICKLE = params.get('warmtrickle') !== '0';
 const warmTrickle = createWarmTrickle({ get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } });
 if (params.has('shots')) window.__warmTrickle = () => warmTrickle.stats();
 const wheelSnap = createWheelSnap({
@@ -6523,6 +6654,7 @@ function draw3d(dt) {
   modernHud?.frame();
   commandWheel?.frame();
   if (postFx) postFx.gLoad = cockpitMotion.load;
+  if (gpuPost) gpuPost.fx.gLoad = cockpitMotion.load;
   // A replay's first person: the followed man's own camera shake (his hit
   // shake, replay-camera.js `shakeView`), on the drawn view and his arms.
   const unshakeReplay = replayController?.shakeView?.();
@@ -6555,8 +6687,10 @@ function draw3d(dt) {
   supportTarget.tick(dt);
   restBatch.tick();
   gfxLab?.tick(camera);
+  gpuWeather?.tick(camera);
   // Local mod (grass.js): the grass's grids follow the eye, before any pass
   // draws the world.
+  updateTerrainLod(camera);
   updateGrass(camera);
   // Local mod (pip-scope.js): the sniper scope's own view, into its target,
   // before the late effects are taken out of the scene for the world's pass.
@@ -6571,10 +6705,13 @@ function draw3d(dt) {
   // under it: the occlusion reads the solid world's depth and darkens the
   // finished picture, so a cloud in front of a wall's foot took the wall's
   // shading (the owner, 2026-11-15). Only while there is an occlusion pass.
-  const lateOn = postFx?.active && gfxLab;
+  // On WebGPU, after gpu-post.js's occlusion and fog (features/webgpu-renderer).
+  const gpuLate = GPU && renderQuery.get('post') !== '0';
+  const lateOn = (postFx?.active && gfxLab) || gpuLate;
   const late = lateOn ? hideLateFx() : null;
   // Local mod (level-shading.js `bindLateWorld`): the fences and wire that
   // write no depth, out of the world's pass too, drawn after the ground fog.
+  // On WebGPU too: their own scene takes the world's fog node (`drawLateWorld`).
   const lateWorld = lateOn ? hideLateWorld() : null;
   // Local mod: aimed down a stationary gun's sights, its near parts out of
   // the world's pass, drawn blurred after it (mg-feel.js).
@@ -6585,7 +6722,41 @@ function draw3d(dt) {
   const walkWorld = scene.matrixWorldAutoUpdate;
   if (WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
   try {
-    if (GPU && renderQuery.get('post') !== '0') (gpuPost ??= createGpuPost(renderer, scene, camera, () => level.extras?.level ?? params.get('map') ?? '')).render();
+    if (GPU && renderQuery.get('post') !== '0') {
+    if (!gpuPost) {
+      gpuPost = createGpuPost(renderer, scene, camera, () => level.extras?.level ?? params.get('map') ?? '');
+      if (renderQuery.get('colortune') === '1') createColorTuner(gpuPost.color, { releaseInput: () => { pageInput.release(); pageInput.keys.clear(); } });
+    }
+    gpuPost.waterLevel ??= () => level.collider?.waterLevel ?? level.extras?.waterLevel ?? null;
+    if (gpuPost.fogFor !== level.extras) {
+      gpuPost.fogFor = level.extras;
+      const ys = (level.extras?.controlPoints ?? []).map(cp => cp.position?.[1] ?? cp.pos?.[1]).filter(Number.isFinite).sort((a, b) => a - b);
+      gpuPost.fogBase = ys.length ? ys[ys.length >> 1] : (level.extras?.waterLevel ?? 0);
+      gpuPost.extras = level.extras;
+      gpuPost.heightAt = (x, z) => level.collider?.heightfield?.height(x, z);
+      gpuPost.groundBase = undefined;
+    }
+    // The ground fog's base, as gfx-lab.js's: the level's lowest ground, or its water where that is higher.
+    if (gpuPost.groundBase === undefined && level.collider?.heightfield) {
+      let lo = Infinity;
+      for (const h of level.collider.heightfield.heights) if (h < lo) lo = h;
+      const water = level.extras?.waterLevel;
+      gpuPost.groundBase = Math.max(Number.isFinite(lo) ? lo : 0, Number.isFinite(water) ? water : -Infinity);
+      gpuPost.heightfield = level.collider.heightfield;
+    }
+    if (SUN_SHADOW.on) {
+          const row = gfxSettings.sunByLevel[String(level.extras?.level ?? params.get('map') ?? '').toLowerCase()];
+          const az = (row?.az ?? 0) * Math.PI / 180, el = (row?.el ?? 0) * Math.PI / 180;
+          const toSun = row
+            ? new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
+            : sun.position.clone().sub(sun.target.position).normalize();
+          // Drawn this frame, its pass walked the scene's matrices a moment ago: the world's pass need not again.
+          if (updateSunShadow(renderer, scene, camera, toSun, row?.shadowRadius ?? gfxSettings.radius)) scene.matrixWorldAutoUpdate = false;
+          // The hills' long shadow (terrain-shadow-tsl.js): traced again only when the level or the sun changes.
+          updateTerrainShadow(renderer, level.collider?.heightfield, toSun);
+        }
+    gpuPost.render();
+  }
     else renderer.render(scene, camera);
   } finally { scene.matrixWorldAutoUpdate = walkWorld; }
   // The name tags off this very camera, the view motions still on it, so a
@@ -6604,7 +6775,9 @@ function draw3d(dt) {
   // seat or life is a cut: that frame is drawn sharp.
   {
     const key = `${guns.firstPerson ? 1 : 0}|${localPlayer.occupancy?.seatId ?? ''}|${localPlayer.soldierDead ? 1 : 0}|${seatCamera?.view?.mode ?? ''}`;
-    postFx?.motionBlur?.(camera, { cut: key !== motionBlurKey, seated: !!localPlayer.occupancy || !localPlayer.soldier });
+    const blurOpts = { cut: key !== motionBlurKey, seated: !!localPlayer.occupancy || !localPlayer.soldier };
+    postFx?.motionBlur?.(camera, blurOpts);
+    gpuPost?.motionBlur?.(camera, blurOpts);
     motionBlurKey = key;
   }
   mgFeel.afterWorld(scene, camera);
@@ -6625,6 +6798,7 @@ function draw3d(dt) {
   unshakeReplay?.();
   // Local mod: aimed down the sights, the world's edges soft (ads-focus.js).
   if (postFx) postFx.adsEdge = soldierKit.handWeapon?.adsFocus?.edge ?? mgFeel.focus?.edge ?? 0;
+  if (gpuPost) gpuPost.fx.adsEdge = soldierKit.handWeapon?.adsFocus?.edge ?? mgFeel.focus?.edge ?? 0;
   // Local mod (post-fx.js FP_VIGNETTE): the vignette in a first-person view
   // alone, on foot or in a seat's inside view; not in third person, the free
   // camera or dead.
@@ -6632,11 +6806,18 @@ function draw3d(dt) {
     && !!(localPlayer.soldier || localPlayer.occupancy);
   // Local mod (mg42-hold.js `MG42_FEEL`): the carried MG 42's fire closes it in.
   if (postFx) postFx.fpVignetteExtra = !localPlayer.occupancy ? soldierKit?.handWeapon?.mg42Vignette ?? 0 : 0;
+  if (gpuPost) {
+    gpuPost.fx.fpView = !!guns.firstPerson && !localPlayer.soldierDead && !!(localPlayer.soldier || localPlayer.occupancy);
+    gpuPost.fx.fpVignetteExtra = !localPlayer.occupancy ? soldierKit?.handWeapon?.mg42Vignette ?? 0 : 0;
+  }
   // Local mod (post-fx.js METER, features/gfx-lab "The eye in a vehicle"):
   // seated in a vehicle's first-person view, the eye reads the world past
   // 3 m, not the dark interior around the seat.
-  if (postFx) postFx.eyeNear = guns.firstPerson && !localPlayer.soldierDead && localPlayer.occupancy ? 3 : 0;
+  const eyeNear = guns.firstPerson && !localPlayer.soldierDead && localPlayer.occupancy ? 3 : 0;
+  if (postFx) postFx.eyeNear = eyeNear;
+  if (gpuPost) gpuPost.fx.eyeNear = eyeNear;
   postFx?.end();
+  gpuPost?.finish();
   if (PERF_ON) { perfAdd('draw', performance.now() - drawAt); perfFrame(); }
   // In the task that drew it, while the drawing buffer is whole: a replay's
   // timeline keeps a small frame of the view as playback passes a chapter.
@@ -6883,7 +7064,7 @@ function worldCounts() {
   const info = renderer.info;
   const heap = performance.memory?.usedJSHeapSize;
   return {
-    draws: info.render.calls, tris: info.render.triangles,
+    draws: frameDraws(info), tris: info.render.triangles,
     objects: worldWalk.objects, meshes: worldWalk.meshes, meshesShown: worldWalk.shown,
     geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs?.length ?? null,
     heapMB: Number.isFinite(heap) ? Math.round(heap / 1048576) : null,
@@ -6892,6 +7073,8 @@ function worldCounts() {
 }
 if (params.has('shots')) window.__worldCounts = worldCounts;
 // Local mod (bench.js): the diagnostics panel's one-minute benchmark.
+// A new kit's merged material compiled and its atlas uploaded before a far man is drawn with it (bot-merge.js `prepare`).
+BOT_MERGE.prepare = async mesh => { await mesh.userData.bfAtlasReady; await level.warmSubtree(mesh); };
 const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,
   // The A/B run's switches (bench.js `startAB`): the draw-call savings worth
@@ -6915,6 +7098,10 @@ const makeBench = () => createBench({
     // Local mod (blast-fx.js, features/blast-effects): the graded blasts and
     // fires. Its "saving" is its cost.
     'blast fx': on => { BLAST_FX.on = on; },
+    // Local mod (round 5): the sun map's statics drawn from their cache (sun-shadow-tsl.js).
+    // ... and the warm-up carried on through the round (warm-trickle.js).
+    'warm trickle': on => { WARM_TRICKLE = on && params.get('warmtrickle') !== '0'; },
+    'shadow cache': on => { if (SUN_SHADOW.cache) SUN_SHADOW.cache.on = on && SUN_SHADOW.on; },
   },
 });
 // Local mod (features/graphics-presets): built at once under `?diag` or
@@ -6972,6 +7159,7 @@ installBenchScenario({
       counts,
       drawsBy: drawCount?.summary() ?? null,
       corpses: (() => { try { return botBodies.corpseStates?.() ?? null; } catch { return null; } })(),
+      warm: (() => { try { return warmTrickle.stats(); } catch { return null; } })(),
       round: (() => { try { return { tickets: { ...round?.tickets }, teams: JSON.parse(JSON.stringify(round?.teams ?? null)) }; } catch { return null; } })(),
     };
   },
@@ -7025,7 +7213,7 @@ const mainLoop = (time) => {
     programKeeper?.keep();
     const frameCost = performance.now() - workAt;
     framePacing.drew(paceAt, frameCost);
-    bench?.frame(paceAt, frameCost, perfFrames[perfFrames.length - 1], renderer.info.render.calls, renderer.info.render.triangles);
+    bench?.frame(paceAt, frameCost, perfFrames[perfFrames.length - 1], frameDraws(renderer.info), renderer.info.render.triangles);
     drawCount?.frame();
     frameErrorCount = 0;
     if (frameErrorShown || stallShown) {

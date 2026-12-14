@@ -489,3 +489,21 @@ The owner: "nice publish the changes". `npm run build && npm run deploy` from
 The six scripts and a sample of the textures read back from 1942reforged.com
 byte for byte. The build takes the whole tree, so anything else changed and
 not yet published went up with it (`post-fx.js`, for one).
+
+## The flame volume at half speed (2026-12-14)
+
+The owner: the new flame animation was far too fast. Both of its clocks are
+halved, in `blast-flame.js` (WebGL) and `blast-volume-tsl.js` (WebGPU) alike:
+the billows now rise at about 1.3 m/s (noise scroll `uTime * 0.045`, was
+0.09), and each plume heaves about every two seconds (`uTime * 0.01`, was
+0.02). Shapes, sizes, colours and the sprite tongues far off are unchanged.
+That volume is off by default (`?blastflame=1`), so this changed nothing
+in play. What a burning wreck or ground fire really draws is the tongues
+(`blast-fx.js` MODE_FLAME), and those are halved too, in both renderers:
+the flame flipbook loops 1.3 times a second (was 2.6), the size flicker runs
+at 8.5 and 14.5 rad/s (was 17 and 29), each tongue lives 1.6-3.2 s (was
+0.8-1.6) and the white-hot glow at the foot 0.24-0.44 s rising at 0.3-0.7
+m/s (was 0.12-0.22 s at 0.6-1.4 m/s). The emission rates are halved with
+them (tongues 5 / 8 a second, glow 6 / 9), so the fire is as dense as
+before. Checked in the pane under WebGPU on a burning Kubelwagen on El
+Alamein: the same full fire.

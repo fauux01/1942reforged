@@ -87,6 +87,80 @@ degrees up the beach with the stern 0.0 to 0.2 m over the sand and in the
 water; one in the shallows floats level. Craft under way are unchanged (the
 settle runs only on the bed).
 
+## 4. Landing craft in the davits, the draft and the deck bots (2026-12-14)
+
+Asked: sit the craft lower without the waves flooding the low deck; a craft at its
+ship should hang in the davit, not wait on or under the water and drop when driven;
+deck bots should take a craft (or wait by the davits for the next one) instead of
+jumping in to swim; a bot helm should wait for a crew; a beached craft should lie on
+the slope.
+
+**The davit.** The 2026-11-09 offset that stood a held craft at water + 1 m is gone
+(`hull-bodies.js`): it hangs where the level bakes it, and falls when its throttle
+lets it go, as before. `respawnVehicleBody` re-held a respawned craft only after it
+had already refloated it on the sea; it now checks the hold first, so a new craft
+appears in the davit, not on the water under it.
+
+**The far copy doubled the floats.** `vehicle-detail.js` adds a far-distance clone of
+the whole template under the hull, and it kept the template's physics, control and
+`templateKind` data. `floatNodesOf` then found 8 floats on an LCVP, not 4, so it rode
+0.6 m high. The clone now drops that data. With the real floats the LCVP's root
+floats at -1.45 (was -0.87) and the Daihatsu at 0.99 (was 1.29). That was most of the
+"floating" look.
+
+**Draft and the dry deck** (`landing-craft-draft.js`, INVENTION, `?craftDraft=0`
+off). Each craft's floats get a lift scale that sinks it `deeper` m more (LCVP 0,
+Daihatsu 0.25). Each craft's footprint is measured from its vertices within 0.35 m of
+the waterline (not the rudder or prop) and inset 0.3 m, and the sea
+(`water-look-tsl.js` `dryAt`) is cut out inside the 8 footprints nearest the camera
+of craft that are afloat, so a wave never shows inside the hold.
+
+**Deck bots** (`craft-davits.js`, INVENTION; `tests/test_craft_davits.py`).
+- A man on foot on a deck over open water (`onShipDeck`) weighs a craft still in its
+  davit out to 150 m, and times 3 (`bot-mount.js`), but only one such craft at a
+  time: the one with the most aboard and a free seat (`boardingCraft`), so the crew
+  gathers in it.
+- With none in reach, his order becomes the deck beside the nearest davit he has seen
+  a craft in (`deckOrder`, in `bot-referee.js` over whatever the strategic AI
+  ordered), where he waits, free to board.
+- Midway's craft carry spawns that seat a bot in the nearest door, so each craft got a
+  lone helm. `crewSeat` (bot-units.js `spawnSeat`) now gives a man spawned at a held
+  craft a seat of the craft his ship's crew is filling.
+- A bot helm in a held craft holds the throttle (`holdForCrew`, `bot-plans.js`
+  `steerBoat`) until 4 are aboard or every seat is taken, at most 40 s, and goes
+  with whoever is aboard once nobody new has boarded for 10 s (`idle`): no waiting
+  for men to die and respawn to fill a craft.
+- Any held craft within 30 m (`near`) is a deck man's to board, not only the one
+  the crew gathers in, and a deck man within Use's reach (12.4 m) of a free seat of
+  a friendly held craft presses Use for it (`boardFromDeck`, from `deckOrder`). Men
+  stood on the pier beside an empty craft: their walk to a craft hanging off the
+  edge below the rail stalled short of the door.
+
+**The beached stern.** `Ship.restOnBed` holds an end no lower than the draft
+`_restDraft`, which was read off the pose the craft had when first driven. A craft
+boarded in its davit read the 3 m it hung over the water as its draft, and beached,
+its stern stood up to 3 m over the sand. The draft is now the floats' closed form
+(`equilibriumRootY`), whatever the pose.
+
+**Seen on Midway.**
+- Held craft at 20.5-28 m (water 20). A released Daihatsu settled at 20.80 and an
+  LCVP at 18.57, against 18.55 from the float law.
+- 24 bots: craft left with 1-2 aboard, because only one or two bots spawn per ship
+  in the wait. 64 bots: craft left their davits with 3, 4, 3 and 5 aboard.
+- With the AI on the page, a deck bot walked to the shared craft (Change 7.6).
+
+- Singleplayer Midway (`&mode=SinglePlayer`), 24 bots, after the second pass: craft
+  left with 4, 3 and 2 aboard, after 2-13 s; no swimmers; over 75 s nobody stood
+  within 12 m of a held craft without boarding. One earlier worker run had two men
+  beside an LCVP for 34 s; a Use press made for one from the page seated him at
+  once, and the next run did not repeat it, so the cause in the worker is not found.
+
+**Only measured, not seen.**
+- The beached stern after the draft fix.
+- The waterline footprint fix to the LCVP stern's pale strip.
+- With the AI worker on, the page's `__botCtl` carries only the digest, so
+  `deckWait` cannot be read there.
+
 ## Test hooks added
 
 - `__craftHulls(re)`: each driven landing craft's pitch, roll and the gap

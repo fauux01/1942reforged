@@ -16,7 +16,7 @@
 // turret Browning rests facing aft) is aimed by where it points.
 
 import { keepOffWire } from './bot-wire.js';
-import { loadOf } from './stamina.js';
+import { loadOf, createStamina, STAMINA } from './stamina.js';
 import { hullYieldToFriends, wallAhead } from './bot-route.js';
 import { sCurveExact } from './bot-sense.js';
 import { weaponGroup, gunBallistics, groupBallistics } from './bot-pilot.js';
@@ -203,6 +203,7 @@ export function resetInput(bot) {
   bot.moveStrafe = 0;
   bot.walkInput = false;
   bot.jumpRequest = false;
+  bot.aimDownSights = false;
   bot.lookX = 0;
   bot.lookY = 0;
   bot.isFiring = false;
@@ -261,7 +262,7 @@ function shortHalt(bot) {
   if (!bot._tacticalDoctrine || !v?.drives || v.kind !== 'tank') return;
   const now = bot._now ?? 0;
   const gun = bot.weapons?.[bot.weaponIndex];
-  if (!gun || gun.burst || !bot.firingTarget || !bot.targetVisible || bot._fireCooldown > 0 || now < (bot._haltNext ?? -Infinity)) {
+  if (now < (bot._hullBackUntil ?? -Infinity) || !gun || gun.burst || !bot.firingTarget || !bot.targetVisible || bot._fireCooldown > 0 || now < (bot._haltNext ?? -Infinity)) {
     bot._haltAt = null;
     return;
   }
@@ -275,7 +276,7 @@ function shortHalt(bot) {
   bot.moveStrafe = 0;
 }
 
-export function writeInput(bot) {
+export function writeInput(bot, dt = 0) {
   // The trigger is the chosen weapon's own `weaponTemplate.weaponFire`
   // (`createMobileLessAttackPlan` 0x085a0080 builds its `BAPATrigger` on the
   // template's +0x44, which `weaponTemplate.weaponFire` writes, ConsoleClass627
@@ -289,6 +290,17 @@ export function writeInput(bot) {
   shortHalt(bot);
   // ...and a hull never runs down its own side's men, whatever drove it.
   hullYieldToFriends(bot);
+  const load = botLoad(bot);
+  let pace = 1;
+  if (bot._brain?.owns && !bot.vehicle && STAMINA.on) {
+    const moving = bot.moveForward !== 0 || bot.moveStrafe !== 0;
+    const stamina = bot._stamina ??= createStamina();
+    const run = !bot.walkInput && !bot.aimDownSights && (bot.isUnderFire || bot._grenadeFlee
+      || ['rush','advance','bound','backoff'].includes(bot._brain.lastMode));
+    const standing = bot.stance === 'stand' && bot.stanceInput !== 'prone' && bot.stanceInput !== 'crouch';
+    const sprint = stamina.update(dt, { run, moving, canRun: standing, load });
+    if (moving && standing) { bot.walkInput = !sprint; pace = sprint ? STAMINA.runScale : STAMINA.walkScale; }
+  }
   const input = {
     forward: clamp(bot.moveForward, -1, 1),
     strafe: clamp(bot.moveStrafe, -1, 1),
@@ -301,7 +313,7 @@ export function writeInput(bot) {
     // Local mod (stamina.js `LOADS`): a heavy gun in his kit slows him on his
     // feet, as it slows the human; 1 for the rest, so a body never keeps a
     // share it no longer carries.
-    speedScale: (() => { const load = botLoad(bot); return load ? (bot.walkInput ? load.walk : load.run) : 1; })(),
+    speedScale: pace * (load ? (bot.walkInput ? load.walk : load.run) : 1),
   };
   if (bot.vehicle?.kind === 'air') {
     // The world's air branch: `forwardKeys` is the held throttle axis (a

@@ -24,3 +24,24 @@ export function billboardMaterial(u, blending) {
   m.uniforms = u;
   return m;
 }
+
+/** A texture the owning module swaps (`u[key].value`), read live: returns
+ *  `at(uv, bias)`, one sample node each (a node's own `.uv()` clone drops the
+ *  live update); `fallback` while the value is null. Each call is its own
+ *  binding, so loop a many-tap filter rather than unroll it (16 per stage). */
+export function liveTex(u, key, fallback, cube = false) {
+  const make = cube ? THREE.cubeTexture : THREE.texture;
+  return (uvNode = null, bias = null) => make(u[key].value ?? fallback, uvNode, null, bias).onRenderUpdate(() => u[key].value ?? fallback);
+}
+
+/** Any uniform the owning module rewrites or replaces (`u[key].value`), read live. */
+export const liveVal = (u, key) => THREE.uniform(u[key].value).onRenderUpdate((_, s) => { const v = u[key].value; if (v?.isVector2 || v?.isVector3 || v?.isVector4 || v?.isColor || v?.isMatrix4) s.value.copy(v); else return v; });
+
+/** The camera's view matrix and its inverse, as own uniforms (see cameraNodes). */
+export function viewNodes() {
+  const { uniform } = THREE;
+  return {
+    view: uniform(new THREE.Matrix4()).onRenderUpdate(({ camera }, s) => { s.value.copy(camera.matrixWorldInverse); }),
+    world: uniform(new THREE.Matrix4()).onRenderUpdate(({ camera }, s) => { s.value.copy(camera.matrixWorld); }),
+  };
+}

@@ -97,6 +97,7 @@ export function nearEnemyBase(bot, p, r) {
 export const ROLES = {
   /** Trails his team (doctrine-fireteam.js `medicBack`) and fights with it. */
   medic: {},
+  engineer: { engageRange: 55, moveScale: 1.15 },
   /** A lone wolf: goes to vantage points of his own on the enemy's flank
    *  (not with his team), shoots flat out to `engageRange`, backs off from a
    *  man nearer than `tooClose`. */
@@ -213,7 +214,7 @@ export function tickSoldier(bot, now, dt) {
   const seen = !!t && (t.visible || now - (t.seenAt ?? -Infinity) < (R.memory ?? BRAIN.memory));
   const engage = R.engageRange ?? BRAIN.engageRange;
   if (t?.visible) { B.threat = [...t.targetPos]; B.threatAt = now; }
-  if (B.threat && Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < 5) B.threat = null;
+  if (B.threat && (now - B.threatAt > BRAIN.huntFor || Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < 5)) B.threat = null;
   // ...never into the enemy's base: the hunt took the Germans on Berlin to
   // the door of the Soviet spawn, and the Soviets could not get out of it.
   const hunt = !!B.threat && now - B.threatAt < BRAIN.huntFor && Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < BRAIN.huntRange
@@ -477,6 +478,7 @@ export function tickSoldier(bot, now, dt) {
       if (!(now < B.strafeAt)) { B.strafe = -B.strafe; B.strafeAt = now + span(BRAIN.strafeEvery); }
       bot.moveForward = 0;
       bot.moveStrafe = B.strafe;
+      bot.aimDownSights = false;
       behaviour = 'Fire';
       break;
     }
@@ -509,7 +511,10 @@ export function tickSoldier(bot, now, dt) {
     }
     case 'hold': {
       if (fight) {
-        if (!B.cover || B.coverFor !== o) { B.cover = coverToward(bot, goal, fight.targetPos, o.radius ?? 6); B.coverFor = o; }
+        if (B.coverFor !== o || B.coverEnemy !== fight.targetId || now >= (B.coverNext ?? 0)) {
+          B.cover = coverToward(bot, goal, fight.targetPos, o.radius ?? 6);
+          B.coverFor = o; B.coverEnemy = fight.targetId; B.coverNext = now + 2;
+        }
         if (B.cover && Math.hypot(B.cover[0] - bx, B.cover[2] - bz) > 1.2) {
           legsTo(bot, B, B.cover, dt);
           fireOnTheMove(bot, B, fight, now);
@@ -546,10 +551,7 @@ function chooseTarget(bot, now) {
   }
   if (changed) {
     bot.firingTargetTime = now;
-    if (now - (bot._reactAt ?? -Infinity) > TACTICAL.reactEvery) {
-      bot._reactAt = now;
-      bot._reactUntil = now + TACTICAL.reactMin + Math.random() * (TACTICAL.reactMax - TACTICAL.reactMin);
-    }
+    bot._reactUntil = now + TACTICAL.reactMin + bot.random() * (TACTICAL.reactMax - TACTICAL.reactMin);
   }
   bot.firingTarget = t.targetId;
   bot.targetPosition = t.targetPos;
@@ -655,9 +657,10 @@ function detourPoint(bot, point) {
  *  but turned to his new facing (he runs his route looking at the enemy). */
 function fireOnTheMove(bot, B, t, now) {
   const steer = bot._dbgSteer;
+  const recovering = bot.moveForward < 0 || now < (bot._unstickUntil ?? -Infinity);
   const moving = bot.moveForward > 0 || bot.moveStrafe !== 0;
   shoot(bot, B, t, now);
-  if (!moving || !steer) { bot.moveForward = 0; bot.moveStrafe = 0; return; }
+  if (recovering || !moving || !steer) return;
   let dx = steer[0] - bot.position[0], dz = steer[1] - bot.position[2];
   const d = Math.hypot(dx, dz);
   if (d < 0.3) { bot.moveForward = 0; bot.moveStrafe = 0; return; }
@@ -714,7 +717,11 @@ function shoot(bot, B, t, now) {
   const ready = wantWeapon(bot, B, want, now);
   // The sniper's rifle: the scope comes up first, and it turns slowly once up.
   const scoped = B.role === 'sniper' && bot.weaponIndex === 0 && !B.nade;
-  execMouseTurretAimAt(bot, { targetId: t.targetId, targetPos: t.targetPos, maxCounts: scoped ? R.scopeCounts : undefined });
+  const weapon = bot.weapons?.[bot.weaponIndex];
+  bot.aimDownSights = ready && t.visible && d >= 12 && armed(weapon) && !B.nade
+    && bot.moveForward === 0 && bot.moveStrafe === 0;
+  execMouseTurretAimAt(bot, { targetId: t.targetId, targetPos: t.targetPos,
+    maxCounts: scoped ? R.scopeCounts : bot.aimDownSights ? 2 : undefined });
   if (!ready) return;
   if (scoped) {
     const moving = bot.moveForward !== 0 || bot.moveStrafe !== 0;
@@ -793,7 +800,7 @@ function coverToward(bot, goal, threat, within = null) {
   const nav = bot._nav();
   const [bx, by, bz] = bot.position;
   const myGoal = goal ? Math.hypot(goal[0] - bx, goal[2] - bz) : 0;
-  let best = null, bestScore = Infinity;
+  const candidates = [];
   for (const c of bot._coverCandidates() ?? []) {
     let ux = c.pos[0] - threat[0], uz = c.pos[2] - threat[2];
     const n = Math.hypot(ux, uz) || 1;
@@ -806,9 +813,16 @@ function coverToward(bot, goal, threat, within = null) {
     if (within !== null ? dGoal > within : dGoal > myGoal + BRAIN.coverBack) continue;
     if (nav && !isWalkable(nav, sx, sz)) continue;
     const score = dGoal + 0.5 * dMe - 2 * (c.value ?? 1);
-    if (score < bestScore) { bestScore = score; best = [sx, by, sz]; }
+    candidates.push({ score, point: [sx, nav ? navHeight(nav, sx, sz) : by, sz] });
   }
-  return best;
+  candidates.sort((a,b) => a.score - b.score);
+  // A nearby prop only counts as cover if its geometry blocks the view.
+  for (const {point} of candidates.slice(0, 3)) {
+    if (!Number.isFinite(point[1])) point[1] = by;
+    if (!bot._lineClear([threat[0], threat[1]+1.4, threat[2]],
+                        [point[0], point[1]+0.8, point[2]])) return point;
+  }
+  return null;
 }
 
 const ROCKET = /bazooka|panzers?c?hreck|piat|rocket|faust/i;
@@ -824,6 +838,7 @@ export function roleOf(bot) {
   const k = String(bot.kit ?? '');
   // The kit's name first: an engineer's wrench heals too (a hull).
   if (/medic/i.test(k) || (!k && bot.weapons?.some(w => w?.healing && /med|aid/i.test(w.name ?? '')))) return 'medic';
+  if (/engineer/i.test(k)) return 'engineer';
   if (/scout|sniper/i.test(k)) return 'sniper';
   if (/(^|_)AT($|_)|anti.?tank/i.test(k) || bot.weapons?.some(w => ROCKET.test(w?.name ?? ''))) return 'at';
   if (/assault|support|gunner|(^|_)MG/i.test(k) && bot.weapons?.some(w => w?.burst)) return 'gunner';

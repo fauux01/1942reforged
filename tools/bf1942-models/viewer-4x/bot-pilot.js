@@ -4,7 +4,7 @@
 // Plain functions of the `BotController` (bot.js), which delegates its
 // methods here.
 
-import { waitsForCrew, levelBombStep, LEVEL_BOMB, AIR_TASKING_STATS } from './air-tasking.js';
+import { aircraftRole, objectiveFlag, waitsForCrew, levelBombStep, LEVEL_BOMB, AIR_TASKING_STATS } from './air-tasking.js';
 import { playerPosition } from './bot-sense.js';
 import { GRAVITY } from './point-body.js';
 import { BALLISTICS, aircraftRoundLaw, tankRoundLaw } from './ballistics.js';
@@ -55,6 +55,22 @@ export function execPlaneMoveTo(bot, target, action, clearance = PLANE.cruiseCle
   if (!st) return true;
   const collider = bot.world?.collider;
   const position = [st.position.x, st.position.y, st.position.z];
+  if (bot._airborne && !fliesHelicopter(bot) && (action?.orbit || action?.waypointObject?.kind === 'WPAltitudeMoveTo')) {
+    // Fly through the ordered sector. A point under the plane cannot be
+    // reached by turning toward it once it lies inside the turning circle.
+    const order = action.waypointObject?.point ?? bot.waypoints?.point;
+    const size = bot._worldMapSize();
+    const cx = order?.[0] ?? size[0] / 2, cz = order?.[1] ?? -size[1] / 2;
+    const span = Math.min(320, size[0] / 5, size[1] / 5);
+    let leg = bot._patrolLeg;
+    if (!leg || Math.hypot(cx-leg.cx,cz-leg.cz) > span || Math.hypot(position[0]-leg.x,position[2]-leg.z) < span * 0.55) {
+      const side = leg ? -leg.side : (position[0] < cx ? 1 : -1);
+      const x = Math.max(span, Math.min(size[0]-span, cx + side * span));
+      const z = Math.max(-size[1]+span, Math.min(-span, cz + side * span * 0.65));
+      leg = bot._patrolLeg = { cx, cz, side, x, z };
+    }
+    target = [leg.x, bot._groundAt(leg.x,leg.z) + (leg.side > 0 ? 95 : 145), leg.z];
+  }
   const tgy = collider?.surfaceHeight?.(target[0], target[2]);
   if (fliesHelicopter(bot)) {
     return execHeliMoveTo(bot, [target[0], target[1] ?? (Number.isFinite(tgy) ? tgy : st.position.y), target[2]],
@@ -97,6 +113,25 @@ function planePower(drive, throttle) {
 
 const clamp1 = v => (v < -1 ? -1 : v > 1 ? 1 : v);
 
+// Keep the return order until the plane has room to turn back. Switching at
+// a single boundary sent Wake pilots back out along the same unfinished leg.
+function returnToBattle(bot, position) {
+  const size = bot._worldMapSize();
+  const margin = Math.min(PLANE_FIRE.battleZoneReturn, Math.min(...size) / 6);
+  const returning = bot._returningToBattle;
+  if (insideBattleZone(position[0], position[2], margin * (returning ? 1.8 : 1), size)) {
+    bot._returningToBattle = false;
+    return false;
+  }
+  bot._returningToBattle = true;
+  bot._bombRun = null;
+  bot._attackState = null;
+  const x = size[0] / 2, z = -size[1] / 2;
+  bot._execPlaneMoveTo([x, bot._groundAt(x,z) + PLANE_FIRE.battleZoneHeight, z], null, PLANE_FIRE.battleZoneHeight);
+  bot.isFiring = false;
+  return true;
+}
+
 /**
  * `PlaneAttack`: `BBPFire3d`'s loop. Approach with `MoveTo3dObject` (the
  * target's live position, 50 m clearance), aim and fire through
@@ -108,10 +143,16 @@ export function execPlaneAttack(bot, action, now) {
   const m = bot.vehicle;
   const st = m.drive?.state;
   if (!st) return true;
-  const p = bot.world?.players?.get(action.targetId);
-  const pos = playerPosition(p) ?? action.targetPos;
+  const role = aircraftRole(m.template);
+  const flag = objectiveFlag(bot.world, action.targetId);
+  if (flag && (!flag.team || flag.team === bot.team || flag.inactive)) { bot.isFiring = false; return true; }
+  const memory = bot.senses.memory.get(action.targetId);
+  const reported = memory && !memory.seen && (role || bot._tacticalDoctrine || memory.radioed);
+  const p = reported ? null : bot.world?.players?.get(action.targetId);
+  const pos = reported ? memory.pos : flag?.position ?? playerPosition(p) ?? action.targetPos;
   if (!pos) return true;
   const position = [st.position.x, st.position.y, st.position.z];
+  if (returnToBattle(bot, position)) return false;
   const velocity = [st.velocity.x, st.velocity.y, st.velocity.z];
   const collider = bot.world?.collider;
   const gy = collider?.surfaceHeight?.(position[0], position[2]);
@@ -131,7 +172,9 @@ export function execPlaneAttack(bot, action, now) {
   // precision test share. Against a ground target the plane's own velocity
   // is left out of it and its speed added to the round's (`planeAimFor`).
   const weapon = bot.weapons?.[bot.weaponIndex] ?? bot.weapons?.[0] ?? null;
-  const air = bot._unitInfo(action.targetId)?.air === true || p?.kind === 'air';
+  const info = bot._unitInfo(action.targetId);
+  const air = info?.air || info?.type === 'Air' || p?.kind === 'air';
+  if (air && role && role !== 'fighter') { bot.isFiring = false; return true; }
   // Local mod (air-tasking.js `levelBombStep`): bombs on a ground target
   // are a level run over it, released where they will land on it.
   // An enemy in an aircraft is not always flagged `air` by his unit info
@@ -139,7 +182,7 @@ export function execPlaneAttack(bot, action, now) {
   // bomb's target either.
   const tgy = bot._groundAt(pos[0], pos[2]);
   const aloft = Number.isFinite(tgy) && pos[1] - tgy > LEVEL_BOMB.aloft;
-  if (!air && !aloft && weapon?.indirect && LEVEL_BOMB.on && !fliesHelicopter(bot)) {
+  if (!air && (role || !aloft) && weapon?.indirect && LEVEL_BOMB.on && !fliesHelicopter(bot)) {
     return levelBombRun(bot, action, p, pos, position, velocity, gun, now);
   }
   const rel = [pos[0] - eye[0], pos[1] + 1.0 - eye[1], pos[2] - eye[2]];
@@ -151,6 +194,14 @@ export function execPlaneAttack(bot, action, now) {
     precision: action.radius, muzzle: eye, aimDir: bot.aimRay().dir, roundSpeed: aimer.speed, gravity: gun.gravity,
     relVel: aimer.relVel, burst: weapon ? !!weapon.burst : true,
   });
+  if (bot._tacticalDoctrine && air && bot._airborne && step.phase === 'approach') {
+    const closer = state.bestRange == null || step.dist < state.bestRange - 15;
+    if (closer) { state.bestRange = step.dist; state.progressAt = now; }
+    else if (now - state.progressAt > 6 && !step.inFront) {
+      state.phase = step.phase = 'break'; state.breakFrom = [...position];
+    }
+  } else { state.bestRange = null; }
+  if (step.phase !== 'break') state.exitPoint = null;
   bot._attackPhase = step.phase;
   bot._attackDbg = { phase: step.phase, dist: Math.round(step.dist), cosFront: +(forward[0] * step.dir[0] + forward[1] * step.dir[1] + forward[2] * step.dir[2]).toFixed(3),
                       inFront: step.inFront, los: lineOfFire, miss: +step.miss.toFixed(2), precision: action.radius, fire: step.fire,
@@ -158,12 +209,6 @@ export function execPlaneAttack(bot, action, now) {
   // `If(InsideBattleZone(200), ..., MoveTo3d(map centre, 200 m))`: the
   // battle zone is the world map less a margin (0x0854e670), not the
   // ordered area; near an edge the plane heads for the map's centre.
-  const mapSize = bot._worldMapSize();
-  if (!insideBattleZone(position[0], position[2], PLANE_FIRE.battleZoneReturn, mapSize)) {
-    bot._execPlaneMoveTo([mapSize[0] / 2, PLANE_FIRE.battleZoneHeight, -mapSize[1] / 2], null, PLANE_FIRE.battleZoneHeight);
-    bot.isFiring = false;
-    return false;
-  }
   if (fliesHelicopter(bot)) return heliAttack(bot, step, aimer, pos, position, now);
   if (step.phase === 'attack') {
     // `EntryPlaneAimAt` 0x0861f610: the Aimer's firing direction
@@ -193,8 +238,9 @@ export function execPlaneAttack(bot, action, now) {
     // (0x0859bda5) and the move's clearance the 100.0 pushed at 0x0859beab;
     // how its x / z are solved (a line-circle construction around
     // 0x0859bc90) is not ported: 200 m along the heading (INVENTION).
-    const ahead = [position[0] + f[0] * PLANE_FIRE.breakDistance, PLANE_FIRE.breakHeight,
-                   position[2] + f[2] * PLANE_FIRE.breakDistance];
+    const headingLength = Math.hypot(f[0], f[2]) || 1;
+    const ahead = state.exitPoint ??= [position[0] + f[0] / headingLength * PLANE_FIRE.breakDistance,
+      PLANE_FIRE.breakHeight, position[2] + f[2] / headingLength * PLANE_FIRE.breakDistance];
     bot._execPlaneMoveTo(ahead, null, PLANE_FIRE.breakClearance);
     return false;
   }
@@ -212,18 +258,20 @@ export function execPlaneAttack(bot, action, now) {
  * turn back is the engine's, as in `execPlaneAttack`.
  */
 function levelBombRun(bot, action, p, pos, position, velocity, gun, now) {
-  const mapSize = bot._worldMapSize();
-  if (!insideBattleZone(position[0], position[2], PLANE_FIRE.battleZoneReturn, mapSize)) {
-    bot._execPlaneMoveTo([mapSize[0] / 2, PLANE_FIRE.battleZoneHeight, -mapSize[1] / 2], null, PLANE_FIRE.battleZoneHeight);
-    bot.isFiring = false;
-    return false;
-  }
-  const state = bot._bombRun ??= { phase: 'run', fired: false, breakFrom: null };
-  if (state.targetId !== action.targetId) Object.assign(state, { targetId: action.targetId, phase: 'run', fired: false, breakFrom: null });
+  let state = bot._bombRun ??= { phase: 'run', fired: false, breakFrom: null };
+  if (state.targetId !== action.targetId) state = bot._bombRun = { targetId: action.targetId, phase: 'run', fired: false };
   const tv = p?.vehicle?.state?.velocity ?? p?.soldier?.body?.body?.velocity;
+  const role = aircraftRole(bot.vehicle.template);
+  const collider = bot.world?.collider;
+  const water = collider?.waterLevel ?? bot.world?.extras?.waterLevel;
+  const overWater = role === 'torpedo' && Number.isFinite(water) && collider?.surfaceHeight?.(position[0],position[2]) <= water;
+  const flag = objectiveFlag(bot.world, action.targetId);
+  const extents = flag ? null : bot._unitInfo(action.targetId)?.extents;
+  const targetRadius = flag ? (flag.radius ?? (flag.vehicle ? 40 : 12))
+    : extents ? Math.min(40, Math.max(extents[0], extents[2]) / 2) : 0;
   const step = levelBombStep(state, { position, velocity, forward: bot._unitForward3(), target: pos,
                                       targetVel: tv ? [tv.x, tv.y, tv.z] : [0, 0, 0],
-                                      gravity: gun.gravity, ground: bot._groundAt(pos[0], pos[2]), now });
+                                      gravity: gun.gravity, ground: bot._groundAt(pos[0], pos[2]), role, water, overWater, targetRadius, now });
   bot._attackPhase = step.phase;
   bot._attackDbg = { phase: step.phase, bomb: true, dist: Math.round(step.dist), miss: +step.miss.toFixed(1),
                      fall: +step.fall.toFixed(2), fire: step.fire, agl: Math.round(step.agl) };
@@ -490,6 +538,9 @@ export function airAvoid(bot) {
   const pos = [st.position.x, st.position.y, st.position.z];
   const self = { id: m.vehicleId, centre: hullCentre(m.node, box, pos),
                  velocity: [st.velocity.x, st.velocity.y, st.velocity.z], radius: hullRadius(box) };
+  const role = aircraftRole(m.template);
+  const shipPass = bot._airborne && (role === 'dive' || role === 'torpedo')
+    && bot.weapons?.[bot.weaponIndex]?.indirect && bot._bombRun?.phase !== 'break';
   const others = [];
   for (const h of hulls) {
     if (h.id === m.vehicleId || !h.box) continue;
@@ -497,7 +548,9 @@ export function airAvoid(bot) {
     const p = s?.position ? [s.position.x, s.position.y, s.position.z] : h.pos;
     const v = s?.velocity ? [s.velocity.x, s.velocity.y, s.velocity.z] : [0, 0, 0];
     others.push({ id: h.id, centre: hullCentre(h.node, h.box, p), velocity: v, radius: hullRadius(h.box),
-                  mass: h.mass ?? 0, pos: p });
+                  mass: h.mass ?? 0, pos: p,
+                  // The ordinary five-second ship prediction interrupts the low pass before the release window.
+                  lookAhead: shipPass && h.kind === 'ship' ? 1.5 : undefined });
   }
   const r = airAvoidUrgency({ self, others, lookAhead: AIR_AVOID.lookAhead });
   const prev = bot._airAvoidBest?.id ?? null;

@@ -114,7 +114,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { Aircraft } from './aircraft.js';
-import { floatAcceleration, floatNodesOf } from './body-float.js';
+import { equilibriumRootY, floatAcceleration, floatNodesOf } from './body-float.js';
 import {
   currentRatio, currentTorque, loadSample, revAdvance,
 } from './engine-revs.js';
@@ -900,11 +900,16 @@ export class Ship extends Aircraft {
   #integrateLaw(dt) {
     const s = this.state;
     const law = this.law;
-    // How deep she floats at rest, from the pose the page left her in afloat
-    // before anyone drove her (`restOnBed`).
-    if (this._restDraft === undefined) {
-      this._restDraft = Number.isFinite(this.waterHeight) && !this.deepestContact()
-        && s.velocity.length() < 0.5 ? this.waterHeight - s.position.y : null;
+    // How deep she floats at rest (`restOnBed`): her floats' closed form
+    // (`equilibriumRootY`, what placed her at load), whatever her pose. It was
+    // read off the pose she had when first driven, and a landing craft boarded
+    // in her ship's davit read the 3 m she hung over the water as her draft:
+    // beached, `restOnBed` held her stern 3 m up (2026-12-14). The pose is
+    // still the reading for a hull whose floats give no closed form.
+    if (this._restDraft === undefined && Number.isFinite(this.waterHeight)) {
+      const y = this.node ? equilibriumRootY(floatNodesOf(this.node), this.waterHeight) : null;
+      this._restDraft = Number.isFinite(y) ? this.waterHeight - y
+        : !this.held && !this.deepestContact() && s.velocity.length() < 0.5 ? this.waterHeight - s.position.y : null;
     }
     if (this.autoFirstPerson && !this.firstPerson) this.setFirstPerson(true);
     law.clock += Math.max(0, dt);

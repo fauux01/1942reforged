@@ -21,6 +21,7 @@ import { disposeModel } from './dispose-model.js';
 import { createPoseComposer } from './pose-compose.js';
 import { modelFileStem } from './model-file.js';
 import { fireCycle } from './fire-timer.js';
+import { GPU } from './gpu-renderer.js';
 
 /** The pair the soldier preview wears, the first of these the manifest
  *  carries: a US rifleman, else whoever is first. */
@@ -36,8 +37,16 @@ export function createControlsPreview({ root = '' } = {}) {
   const canvas = document.createElement('canvas');
   canvas.className = 'controls-preview';
   let renderer;
+  // WebGPU (features/webgpu-renderer): the page's three is the WebGPU bundle, which has no WebGLRenderer. Its
+  // renderer initialises asynchronously; frames before that are skipped (`ready`).
+  // A page that did not swap in the WebGPU bundle (no `WebGPURenderer`) keeps WebGL whatever the query says.
+  const gpu = GPU && typeof THREE.WebGPURenderer === 'function';
+  let ready = !gpu;
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    if (gpu) {
+      renderer = new THREE.WebGPURenderer({ canvas, antialias: true, alpha: false });
+      renderer.init().then(() => { ready = true; }, error => console.warn('controls preview: no WebGPU,', error.message));
+    } else renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   } catch (error) {
     // No WebGL (blocked, or out of contexts): the screen keeps its rows,
     // lit as keys are pressed, and the frame stays black.
@@ -365,7 +374,7 @@ export function createControlsPreview({ root = '' } = {}) {
       if (mode === 'soldier' && soldier.gltf) driveSoldier(probe, dt, now);
       else if (mode !== 'soldier' && vehicle.body) driveVehicle(probe, dt);
     }
-    renderer.render(scene, camera);
+    if (ready) renderer.render(scene, camera);
   }
 
   return {

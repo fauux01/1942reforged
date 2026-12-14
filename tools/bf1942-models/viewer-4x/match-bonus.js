@@ -55,6 +55,9 @@ export const MATCH_BONUS = {
    *  points from repair and heal: only give them one point for a full heal or
    *  a full repair?"). Topping off a man a point short pays nothing. */
   support: { points: 1, least: 0.25 },
+  /** Your thrown ammo bag rearms a man of your side: once for each man, each
+   *  bag (supply-bags.js, features/supply-bags). */
+  resupply: 1,
   /** A man riding in your vehicle gets a kill. */
   driverAssist: 1,
   /** A kill from under a parachute. */
@@ -299,6 +302,13 @@ export function createMatchBonus(page) {
         give(id, team, C.support.points, kind === 'repair' ? 'REPAIR ASSIST' : 'HEAL ASSIST');
       }
       helpBank.delete(target);
+    },
+
+    /** A thrown ammo bag of `id`'s rearmed `target` of his side (supply-bags.js
+     *  calls it once per man per bag). */
+    resupply({ id, team = 0, target = null }) {
+      if (!C.on || id == null || target == null || target === id) return;
+      give(id, team, C.resupply, 'RESUPPLY');
     },
 
     /** A capture left the takers' side holding every flag. */

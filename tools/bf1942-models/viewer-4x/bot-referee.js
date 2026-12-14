@@ -45,6 +45,7 @@ import { flagSide, spawnOffered } from './spawn-flags.js';
 import { wantsSeat, SPAWN_STANDS } from './spawn-seat.js';
 import { EnemyStrengthTables } from './bot-strength.js';
 import { disembarkPath, DISEMBARK, LANDING_CRAFT_RE } from './doctrine-landing.js';
+import { deckOrder } from './craft-davits.js';
 import { fallDamageFor, thrownLanding } from './fall-damage.js';
 import { playerPosition } from './bot-sense.js';
 import { SAI, StrategicLayer, StrategicAI, StrategicCommand } from './strategic.js';
@@ -685,7 +686,8 @@ export function createBotReferee(env) {
     // still split between the two halves.
     bot._decideFlip = !(bot._decideFlip ?? (slot % 2 === 0));
     bot._skipDecide = viewer !== null && every === 1 && bot._decideFlip;
-    bot.waypoints = strategy?.waypointsOf(bot.playerId) ?? null;
+    // Local mod (craft-davits.js): a man on a ship's deck waits by a davit for a landing craft instead.
+    bot.waypoints = deckOrder(bot, strategy?.waypointsOf(bot.playerId) ?? null, referee.clock);
     // Local mod: under the commander or the fireteams (`referee.tactical`),
     // whatever this bot's own order (a gunner's carries no tactical mark).
     bot._tacticalDoctrine = !!referee.tactical;
@@ -998,6 +1000,9 @@ export function createBotReferee(env) {
     mag = size
       ? { rounds: size, spare: Math.max(0, (m.magazines ?? 1) - 1), size, reloadTime: m.reloadTime ?? 0,
           reloadLeft: 0, autoReload: !!m.autoReload,
+          // Local mod (features/panzerfaust): a throwaway weapon, dropped
+          // for the next once spent (`changeWeaponWhenNoAmmo`).
+          throwaway: !!m.changeWeaponWhenNoAmmo && (m.magazines ?? 1) === 1,
           // The clip in the gun and the time it takes to leave (FA-7).
           ejectClipTime: m.ejectClipTime > 0 ? m.ejectClipTime : 0, clipIn: true, ejectLeft: 0 }
       : { rounds: Infinity, spare: 0, size: 0, reloadTime: 0, reloadLeft: 0, autoReload: false };
@@ -1096,7 +1101,9 @@ export function createBotReferee(env) {
     }
     const canFire = mag.reloadLeft === 0 && mag.rounds > 0;
     bot.magazineEmpty = mag.rounds <= 0;
-    bot.magazineEndsPlan = !mag.autoReload && mag.spare > 0;
+    // Local mod: a spent throwaway (the Panzerfaust) ends its plan too, or
+    // the bot stands aiming an empty tube until the plan times out.
+    bot.magazineEndsPlan = !mag.autoReload && (mag.spare > 0 || !!mag.throwaway);
     mag.canFire = canFire;
     return mag;
   };

@@ -51,6 +51,8 @@
 // `?reflectorsight=0` turns them off.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createReflectorNode } from './reflector-sight-tsl.js';
 import { barrelLaunch, ROOT_SPEED_LIFT } from './round-launch.js';
 import { aircraftRoundLaw, AIRCRAFT_GUNS, stepBallistic } from './ballistics.js';
 
@@ -367,7 +369,7 @@ export function createReflectorSight(page) {
       uUvMin: { value: uv ? uvMin : new THREE.Vector2(0, 0) },
       uUvSize: { value: uv ? uvMax.clone().sub(uvMin).max(new THREE.Vector2(1e-6, 1e-6)) : new THREE.Vector2(1, 1) },
     };
-    const material = new THREE.ShaderMaterial({
+    const material = GPU ? createReflectorNode(uniforms) : new THREE.ShaderMaterial({
       uniforms, vertexShader: VERT, fragmentShader: FRAG,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       side: THREE.DoubleSide, fog: false,

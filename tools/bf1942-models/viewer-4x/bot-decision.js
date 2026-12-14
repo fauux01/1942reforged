@@ -136,12 +136,20 @@ export function updateObjectiveReadout(bot, dt) {
   const order = wp ?? bot.objective ?? null;
   if (order !== bot._progressOrder) {
     bot._progressOrder = order;
+    bot._routeMark = null;
     bot._bestGoalDist = null;
     bot._noProgress = 0;
   }
   if (bot.objectiveGoal && !bot.goalReached && bot.currentBehaviour === BEHAVIOUR.MoveTo) {
     const d = bot._distTo(bot.objectiveGoal);
-    if (bot._bestGoalDist === null || d < bot._bestGoalDist - 0.5) {
+    // A route around a building can go away from the flag. Count actual
+    // displacement along that route before treating the body as wedged.
+    const [x, , z] = bot.position;
+    const mark = bot._routeMark;
+    const movingOnRoute = wp?.tactical && bot.route && !bot.route.failed &&
+      (!mark || (x - mark.x)**2 + (z - mark.z)**2 >= 9);
+    if (movingOnRoute) bot._routeMark = { x, z };
+    if (movingOnRoute || bot._bestGoalDist === null || d < bot._bestGoalDist - 0.5) {
       bot._bestGoalDist = d;
       bot._noProgress = 0;
     } else {

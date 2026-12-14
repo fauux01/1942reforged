@@ -9,7 +9,7 @@ import { scoreTargets, scoreVehicleTargets, weaponAiOf, SOLDIER_BATTLE_STRENGTH,
 import { QUADRANTS, quadrantOf } from './bot-behaviours.js';
 import { TANK } from './bot-vehicle.js';
 import { unitTable } from './bot-strength.js';
-import { radioPilot } from './air-tasking.js';
+import { radioPilot, aircraftRole, choosePilotTarget } from './air-tasking.js';
 
 /**
  * The world's line-of-sight test between two points, skipping the bot's own
@@ -240,7 +240,7 @@ export function sensePass(bot, now, dt) {
   }
   const basis = bot._cameraBasis(lookYaw);
   bot.senses.sense(now, bot.world, me, eye, lookYaw, basis);
-  bot.senses.updateMemory(now, bot.world, me, eye, lookYaw, basis);
+  bot.senses.updateMemory(now, bot.world, me, eye, lookYaw, basis, !!bot.waypoints?.tactical || !!bot._tacticalDoctrine);
   // Local mod (air-tasking.js): a pilot hears what his side has seen.
   radioPilot(bot, now);
   // `updateSensingQuads`: every quadrant ages; the one the camera looks
@@ -321,6 +321,8 @@ export function myType(bot) {
 export function chooseVehicleTarget(bot, now) {
   const m = bot.vehicle;
   const air = m.kind === 'air';
+  const role = air && m.drives && aircraftRole(m.template);
+  if (role) return choosePilotTarget(bot, role, now);
   // A self-propelled gun's driver (type 14): `BBFireArtilleryDriver::
   // calculateUrgency` 0x0856a650 asks whether the hull's gun seat is held
   // (`AIObjectUnit::isOccupied` 0x085dc0d0 at 0x0856a735). Held, it returns

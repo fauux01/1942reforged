@@ -23,6 +23,8 @@ import { FLAME_IGNITE } from './flame-ignite.js';
 import { CameraShake } from './fire-shake.js';
 import { stepAlt, altBusy } from './hand-alt-fire.js';
 import { wantsSwitch } from './kit-select.js';
+import { easeMoveSpread, moveSpreadTarget } from './move-spread.js';
+import { STAMINA } from './stamina.js';
 import { delayedFireCycle, delaySpan, fireCycle, hideSpan, timerTicks } from './fire-timer.js';
 import { SCOPE_FEEL, isSniperScope, scopeShare } from './scope-feel.js';
 import { PIP, pipReady } from './pip-scope.js';
@@ -352,7 +354,7 @@ export function createHandFire(page) {
       tracerShot(page.LOCAL_PLAYER, hw.name, [_shotOrigin.x, _shotOrigin.y, _shotOrigin.z],
                  [_shotRayDir.x, _shotRayDir.y, _shotRayDir.z], null, hw.group.stats.velocity ?? null,
                  // The round's own impact glances it (map.html `guns.onImpact`).
-                 { bounce: false });
+                 { bounce: false, own: !page.thirdPerson });
     }
     // A charge just left the hand: remember whose it was, so the plunger knows
     // what to set off after the pack has been swapped out of the hand. The
@@ -1292,6 +1294,8 @@ export function createHandFire(page) {
       lookY: page.mouseInput?.y ?? 0,
       jumps: page.soldier.takeJumpTicks?.() ?? 0,
     });
+    // Local mod (move-spread.js): the sprint's and the air's share of the cone.
+    hw.moveSpread = easeMoveSpread(hw.moveSpread ?? 0, moveSpreadTarget(input, page.soldier, STAMINA.on), dt);
 
     // `hideDuringFireTime` running out puts the weapon back in the hand, which
     // the engine does unconditionally: `handleUpdate` (0x08288890) shows the

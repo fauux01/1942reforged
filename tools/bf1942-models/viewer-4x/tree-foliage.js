@@ -68,8 +68,10 @@ export const FADE_SPAN = 0.5;
  *  stays at HIGH's, so the scale here is the setting's over HIGH's: 1, 0.75,
  *  0.5. The band (`fadeStart`..`fadeEnd`) scales with it. */
 /** Local mod: real trees this many times farther out than retail. The owner
- *  saw the flat cards too close with the longer view distance. */
-const TREE_RANGE = 2.5;
+ *  saw the flat cards too close with the longer view distance. 2.5 until
+ *  2026-12-14, then 6 (features/tree-range-bench: 586 real trees instead of
+ *  114 on Kursk's forest edge for 0.2 fps). `?treerange=` overrides it. */
+const TREE_RANGE = Number(typeof location === 'undefined' ? 0 : new URLSearchParams(location.search).get('treerange')) || 6;
 let distanceScale = TREE_RANGE;
 export function setBillboardDistanceScale(scale) {
   distanceScale = (scale > 0 ? scale : 1) * TREE_RANGE;
@@ -354,7 +356,11 @@ function impostorGeometry(entry) {
 }
 
 function impostorMaterial(texture, frames) {
-  if (GPU) return createImpostorNode(texture, frames, EIGHTH_TURN, CARD_ALPHA_TEST);
+  if (GPU) {
+    const node = createImpostorNode(texture, frames, EIGHTH_TURN, CARD_ALPHA_TEST);
+    node.userData.impostor = { texture, frames }; // a batch's own material is built from these (buildBatches)
+    return node;
+  }
   // Billboard.pso (retail): two adjacent strip frames blended by the
   // fractional azimuth, rgb = strip * tint, alpha-blended with Z write off.
   const material = new THREE.MeshBasicMaterial({
@@ -411,7 +417,13 @@ function buildBatches(root, trees, geometries, materials) {
   root.updateMatrixWorld?.(true);
   const inverse = new THREE.Matrix4().copy(root.matrixWorld).invert();
   const batches = [];
+  // WebGPU: r169 binds an instanced mesh's matrices as one uniform buffer up to 1000 (64 KB), so a kind past that is
+  // drawn in several batches (Battle of the Bulge's largest kind is 695).
+  const lists = [];
   for (const [entry, list] of byEntry) {
+    for (let i = 0; i < list.length; i += GPU ? 1000 : list.length) lists.push([entry, list.slice(i, i + (GPU ? 1000 : list.length))]);
+  }
+  for (const [entry, list] of lists) {
     const base = materials.get(entry);
     const geometry = geometries.get(entry);
     if (!base || !geometry || list.length < 2) continue;
@@ -420,6 +432,8 @@ function buildBatches(root, trees, geometries, materials) {
     material.customProgramCacheKey = base.customProgramCacheKey;
     material.opacity = 1;
     const mesh = new THREE.InstancedMesh(geometry, material, list.length);
+    // WebGPU: a card material that reads each instance's matrix itself (tree-foliage-tsl.js).
+    if (GPU) mesh.material = createImpostorNode(base.userData.impostor.texture, base.userData.impostor.frames, EIGHTH_TURN, CARD_ALPHA_TEST, mesh);
     mesh.name = 'tree cards';
     mesh.userData.treeImpostor = true;
     mesh.count = 0;
@@ -525,6 +539,11 @@ function installHook(scene, state) {
     if (typeof previous === 'function') previous.call(this, renderer, sceneArg, camera, target);
     const trees = hook.state?.trees;
     if (!trees?.length) return;
+    // Only the eye's own pass swaps. WebGPU runs this hook for every render: the sun shadow (an orthographic camera
+    // ~450 m up), the water reflection (a mirrored eye under the sea) and the late effects (the world hidden, which
+    // un-batched every far card). Swapping in each flipped the palms between geometry and card and rebuilt the far
+    // batches twice a frame; the other passes now keep the eye's swap.
+    if (camera.isOrthographicCamera || camera.userData.treeSwap === false || !shownTree(hook.state.root)) return;
     camPos.setFromMatrixPosition(camera.matrixWorld);
     const inv = 1 / distanceScale;
     for (const tree of trees) {
@@ -560,8 +579,7 @@ function installHook(scene, state) {
  *  its own. Wake drew 394 cards a frame, one call each. `?treebatch=0`
  *  draws them one by one again. */
 export const TREE_BATCH = {
-  // WebGPU: the card's own matrix is read per object, so no instancing (tree-foliage-tsl.js).
-  on: !GPU && (typeof location === 'undefined' || new URLSearchParams(location.search).get('treebatch') !== '0'),
+  on: (typeof location === 'undefined' || new URLSearchParams(location.search).get('treebatch') !== '0'),
 };
 const _inst = new THREE.Matrix4();
 
@@ -595,6 +613,7 @@ function syncBatch(batch) {
   mesh.visible = n > 0;
   mesh.instanceMatrix.clearUpdateRanges?.();
   mesh.instanceMatrix.needsUpdate = true;
+  if (mesh.userData.treeInstances) mesh.userData.treeInstances.needsUpdate = true; // WebGPU's own read of the matrices
   // The frustum test on the drawn cards' union (InstancedMesh.boundingSphere).
   if (n > 0) mesh.computeBoundingSphere();
 }
@@ -648,7 +667,7 @@ function treeOf(mesh) {
  * world matrix once, as a frozen child would never get one.
  */
 export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoader, maxAnisotropy = 1 }) {
-  const state = { trees: [], generation: (scene.userData.treeFoliage?.state?.generation || 0) + 1 };
+  const state = { trees: [], root, generation: (scene.userData.treeFoliage?.state?.generation || 0) + 1 };
   installHook(scene, state);
   const groups = new Map();
   let sprites = 0;

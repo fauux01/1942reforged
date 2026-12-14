@@ -80,8 +80,9 @@ stale matrices: measured up to 1,503 m between bones of one limb, after the fix
 
 ## Boats at the davits, planes' wheels and crosshair (2026-11-09)
 
-- `hull-bodies.js`: a held landing boat waits on the water (water level + 1 m), not
-  2 m up where the davit was baked.
+- ~~`hull-bodies.js`: a held landing boat waits on the water (water level + 1 m), not
+  2 m up where the davit was baked.~~ Reverted 2026-12-14: a held boat hangs in its
+  davit as baked again (features/bot-boats-and-beaching section 4).
 - `ship.js` `#boatStaysUp`: a launched boat leans at most 0.3 rad, and one stuck
   against a hull with its throttle open for 2 s is shoved 7 m/s sideways. Boats from
   the destroyer ran into the carrier and stood on end.
@@ -204,3 +205,21 @@ both the exact-depth colour and the shore foam are scaled by it. Beaches keep
 their foam and their waterline colour; a crest out at sea is coloured by the
 softened depth and gets none. Under `WATER_STABLE` (`?waterstable=0` restores
 the old shader).
+
+## Grazing views calmer (2026-12-14, WebGPU)
+
+From a plane low over the sea the middle distance read as streaky wood
+grain and shimmered frame to frame. There a pixel spans many ripples, and
+at full strength each one swung the near-mirror reflection between bright
+and dark. In `water-look-tsl.js`:
+
+- the ripple normal is scaled down as the view grazes the surface, to
+  0.22x at a sight line flat to the sea and full strength from a 0.4 slope
+  up;
+- the domain warp that twists the two big ripple layers went from 0.22
+  to 0.12. At the old value it bent them into the swirls.
+
+Measured holding a Corsair 8 m over open sea in the chase view:
+pixels that flash bright and back in consecutive frames fell from 5.2 to
+1.1 per 10,000 across the lower two thirds of the screen.
+

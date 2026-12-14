@@ -124,3 +124,12 @@ The owner's first battle on 1942reforged.com (Berlin, 64 bots): weapons appeared
 Seen after everything had loaded, nothing was wrong. The owner saw it in the first seconds of a match whose bots were still loading.
 
 **A risk for ad blockers:** 9 shared textures sit under `textures/ad/` (the store files by the hash's first two letters), and filter lists commonly block `/ad/` paths. They are used by Gazala, Battle of Britain, Midway, Raid on Agheila, Invasion of the Philippines, Bocage, Market Garden, Omaha Beach, Hellendoorn, Eagle's Nest, Anzio and Mimoyecques, and by the Priest's per-level paint. Not changed yet.
+
+## The WebGPU build of three (2026-12-14)
+
+The first deploy with WebGPU on by default went out without
+`vendor/three.webgpu.js`: map.html names it only inside the import map it
+writes from a script, which the trace cannot follow, so every page 404'd on
+it and stayed black. It is now an entry in `ENTRIES`, like the service
+worker. Redeployed within minutes (version 74880879); Wake loads live on
+WebGPU with the new ocean.

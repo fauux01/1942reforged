@@ -86,6 +86,15 @@ function floats(a) {
  *  attributes as they are, its triangles with the collapsed ones dropped and
  *  its vertices compacted to the ones used. Null if nothing is left. */
 function bake(o) {
+  const it = bakeSteps(o);
+  let r = it.next();
+  while (!r.done) r = it.next();
+  return r.value;
+}
+
+/** `bake` in slices: yields every `BAKE_SLICE` vertices of its transform (rest-batch's `begin`). */
+const BAKE_SLICE = 2048;
+function* bakeSteps(o) {
   const g = o.geometry;
   const P = floats(g.attributes.position), N = g.attributes.normal ? floats(g.attributes.normal) : null;
   const count = g.attributes.position.count;
@@ -103,6 +112,7 @@ function bake(o) {
     const SI = floats(g.attributes.skinIndex), SW = floats(g.attributes.skinWeight);
     const we = o.matrixWorld.elements;
     for (let i = 0; i < count; i++) {
+      if (i && i % BAKE_SLICE === 0) yield;
       const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
       let px = 0, py = 0, pz = 0, nx = 0, ny = 0, nz = 0, ws = 0;
       const ax = N ? N[i * 3] : 0, ay = N ? N[i * 3 + 1] : 0, az = N ? N[i * 3 + 2] : 0;
@@ -135,9 +145,9 @@ function bake(o) {
     }
   } else {
     const e = o.matrixWorld.elements;
-    _n3.getNormalMatrix(o.matrixWorld);
-    const n = _n3.elements;
+    const n = new THREE.Matrix3().getNormalMatrix(o.matrixWorld).elements; // its own: another bake may run between slices
     for (let i = 0; i < count; i++) {
+      if (i && i % BAKE_SLICE === 0) yield;
       const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2];
       pos[i * 3] = e[0] * x + e[4] * y + e[8] * z + e[12];
       pos[i * 3 + 1] = e[1] * x + e[5] * y + e[9] * z + e[13];
@@ -334,7 +344,7 @@ export function createRestBatch(page) {
   const depthMaterial = new THREE.MeshBasicMaterial({ colorWrite: false });
   depthMaterial.side = THREE.DoubleSide;
   depthMaterial.shadowSide = THREE.DoubleSide;
-  const stats = { bakes: 0, removes: 0, bakeMs: 0, bakeMax: 0, skipped: 0, swaps: 0, why: {} };
+  const stats = { bakes: 0, removes: 0, bakeMs: 0, bakeMax: 0, slices: 0, cancelled: 0, skipped: 0, swaps: 0, why: {} };
 
   function ensureHolder() {
     const parent = page.parent?.();
@@ -367,12 +377,12 @@ export function createRestBatch(page) {
   }
 
   /** Bake `meshes` into a map key -> { mat, names, datas }. */
-  function bakeAll(meshes, shadowData, baked) {
+  function* bakeAll(meshes, shadowData, baked) {
     const byKey = new Map();
     for (const { mesh: o, casts } of meshes) {
       if (!bakeable(o)) { stats.skipped++; continue; }
       let d = null;
-      try { d = bake(o); } catch (error) { console.warn('rest-batch bake', error); }
+      try { d = yield* bakeSteps(o); } catch (error) { console.warn('rest-batch bake', error); }
       if (!d) continue;
       const names = Object.keys(d.attrs).sort();
       const key = `${materialKey(o.material)}#${attributeKey(o.geometry)}#${names.join(',')}#${o.renderOrder}`;
@@ -409,6 +419,42 @@ export function createRestBatch(page) {
     cell[tier].delete(key);
   }
 
+  /** `begin`'s work: the bakes, a slice at a time, then the owner put in his cells in one go. */
+  function* bakeJob(owner, parts, far, at) {
+    const shadowData = [];
+    const baked = [];
+    const nearKeys = yield* bakeAll(parts, shadowData, baked);
+    if (!baked.length) return false;
+    const farKeys = far ? yield* bakeAll([{ mesh: far, casts: false }], null, null) : null;
+    yield; // the buffers written in a slice of their own
+    if (owners.has(owner) || !ensureHolder()) return false;
+    const lc = cellIn(large, REST_BATCH.cell, at.x, at.z, () => ({ far: new Map(), all: new Map(), shadow: null }));
+    const keys = [];
+    const hasFar = !!farKeys?.size;
+    let sc = null;
+    if (hasFar) {
+      sc = cellIn(small, REST_BATCH.nearCell, at.x, at.z, () => ({ near: new Map(), owners: new Set(), isNear: null }));
+      if (sc.isNear === null) sc.isNear = nearNow(sc);
+      addTo(sc, 'near', owner, nearKeys, keys, false, sc.isNear);
+      addTo(lc, 'far', owner, farKeys, keys, sc.isNear, true);
+      sc.owners.add(owner);
+    } else addTo(lc, 'all', owner, nearKeys, keys, false, true);
+    if (shadowData.length) {
+      if (!lc.shadow) {
+        lc.shadow = createBucket(holder, depthMaterial, ['position'], { position: 3 },
+          { depthOnly: true, layer: page.shadowLayer ?? 27, name: 'rest-batch-shadow' });
+      }
+      lc.shadow.add(owner, shadowData);
+    }
+    const record = { small: sc, large: lc, keys, shadow: shadowData.length > 0, hasFar, meshes: [] };
+    for (const o of baked) {
+      record.meshes.push({ mesh: o, mask: o.layers.mask });
+      if (drawing) o.layers.set(REST_BATCH.layer);
+    }
+    owners.set(owner, record);
+    return true;
+  }
+
   return {
     /**
      * Bake `owner`: `parts` (its meshes, each `{ mesh, casts }`), drawn near
@@ -418,42 +464,37 @@ export function createRestBatch(page) {
      * False if nothing could be baked.
      */
     add(owner, parts, far, at) {
-      if (!REST_BATCH.on || owners.has(owner) || !ensureHolder()) return false;
-      const t0 = performance.now();
-      const shadowData = [];
-      const baked = [];
-      const nearKeys = bakeAll(parts, shadowData, baked);
-      if (!baked.length) return false;
-      const farKeys = far ? bakeAll([{ mesh: far, casts: false }], null, null) : null;
-      const lc = cellIn(large, REST_BATCH.cell, at.x, at.z, () => ({ far: new Map(), all: new Map(), shadow: null }));
-      const keys = [];
-      const hasFar = !!farKeys?.size;
-      let sc = null;
-      if (hasFar) {
-        sc = cellIn(small, REST_BATCH.nearCell, at.x, at.z, () => ({ near: new Map(), owners: new Set(), isNear: null }));
-        if (sc.isNear === null) sc.isNear = nearNow(sc);
-        addTo(sc, 'near', owner, nearKeys, keys, false, sc.isNear);
-        addTo(lc, 'far', owner, farKeys, keys, sc.isNear, true);
-        sc.owners.add(owner);
-      } else addTo(lc, 'all', owner, nearKeys, keys, false, true);
-      if (shadowData.length) {
-        if (!lc.shadow) {
-          lc.shadow = createBucket(holder, depthMaterial, ['position'], { position: 3 },
-            { depthOnly: true, layer: page.shadowLayer ?? 27, name: 'rest-batch-shadow' });
-        }
-        lc.shadow.add(owner, shadowData);
-      }
-      const record = { small: sc, large: lc, keys, shadow: shadowData.length > 0, hasFar, meshes: [] };
-      for (const o of baked) {
-        record.meshes.push({ mesh: o, mask: o.layers.mask });
-        if (drawing) o.layers.set(REST_BATCH.layer);
-      }
-      owners.set(owner, record);
-      const ms = performance.now() - t0;
-      stats.bakes++;
-      stats.bakeMs += ms;
-      stats.bakeMax = Math.max(stats.bakeMax, ms);
-      return true;
+      const job = this.begin(owner, parts, far, at);
+      return job ? job.step() : false;
+    },
+    /**
+     * `add` in slices, for a frame's budget: `step(ms)` bakes on for about
+     * `ms` and gives 'more', or true once the owner is in the batch (false if
+     * nothing could be baked). Nothing changes until that last step, so
+     * `cancel()` (or dropping the job) leaves everything as it was. The owner
+     * must lie still meanwhile: his meshes are read as each slice reaches them.
+     */
+    begin(owner, parts, far, at) {
+      if (!REST_BATCH.on || owners.has(owner) || !ensureHolder()) return null;
+      const run = bakeJob(owner, parts, far, at.clone());
+      let done = null;
+      return {
+        step(budget = Infinity) {
+          if (done !== null) return done;
+          const t0 = performance.now(), end = t0 + budget;
+          let r;
+          do r = run.next(); while (!r.done && performance.now() < end);
+          const ms = performance.now() - t0;
+          stats.bakeMs += ms;
+          stats.bakeMax = Math.max(stats.bakeMax, ms);
+          stats.slices++;
+          if (!r.done) return 'more';
+          done = !!r.value;
+          if (done) stats.bakes++;
+          return done;
+        },
+        cancel() { if (done === null) { run.return(); done = false; stats.cancelled++; } },
+      };
     },
     has: owner => owners.has(owner),
     /** Local mod (features/benchmark-63-bots): how many of `owner`'s meshes

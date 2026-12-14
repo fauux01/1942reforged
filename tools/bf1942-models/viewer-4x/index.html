@@ -205,14 +205,22 @@ if (new URLSearchParams(location.search).get('dev') === '1') document.documentEl
   <div id="browser-body"></div>
 </div>
 
-<!-- The vendored example loaders import three by bare specifier. -->
-<script type="importmap">
-{ "imports": { "three": "./vendor/three.module.js" } }
+<script>
+// The vendored example loaders import three by bare specifier. features/webgpu-renderer: WebGPU (the default;
+// `?renderer=webgl`, or a browser without it, keeps WebGL) loads three's WebGPU bundle (same r169) in place of the WebGL build, as map.html does.
+(() => {
+  const gpu = (new URLSearchParams(location.search).get('renderer') !== 'webgl' && !!navigator.gpu);
+  const s = document.createElement('script');
+  s.type = 'importmap';
+  s.textContent = JSON.stringify({ imports: gpu ? { three: './vendor/three.webgpu.js', './vendor/three.module.js': './vendor/three.webgpu.js' } : { three: './vendor/three.module.js' } });
+  document.head.appendChild(s);
+})();
 </script>
 <script type="module">
 import './asset-retry-install.js';
 import * as THREE from 'three';
 import { GLTFLoader } from './glb-loader.js';
+import { createRenderer } from './gpu-renderer.js';
 import { OrbitControls } from './vendor/controls/OrbitControls.js';
 import { createLoadOverlay } from './progress.js';
 import { selectMod } from './mods.js';
@@ -241,7 +249,7 @@ const MODELS_BASE = activeMod.paths.models;
 const main = document.querySelector('main');
 // preserveDrawingBuffer lets the headless checks read the canvas back after a
 // render; without it the buffer is cleared on composite and reads come back blank.
-const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const renderer = await createRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 main.appendChild(renderer.domElement);

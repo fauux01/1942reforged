@@ -175,9 +175,65 @@ export const CONTRAIL = {
   from: 50, full: 400, stop: 45,
 };
 
+/**
+ * Local mod (features/plane-wingtip-vapour): the thin white line of
+ * condensed air that streams from each wingtip in a hard turn. Started,
+ * weighted by the load and ended by `vehicle-wrecks.js` (`stepWingtips`):
+ * a point's strength is how hard the plane pulled when it was laid, so the
+ * line swells and thins with the stick. Thin and bright, a couple of seconds,
+ * barely broken. `?wingtips=0` takes it away.
+ */
+export const WINGTIP = {
+  ...RIBBON,
+  on: typeof document !== 'undefined' && typeof location !== 'undefined'
+    && new URLSearchParams(location.search).get('wingtips') !== '0',
+  // Bold and slow to fade: at 2.2 s, 0.22 m and a fade that thinned with the spread, a one-second-old point was all
+  // but gone and the line read as nothing from the chase camera (2026-12-14).
+  // Toned down (2026-12-14, the owner: "too dominant"): shorter, thinner and fainter than the 3.5 s, 0.1..0.55 m,
+  // full-strength line before it.
+  life: 2.6, lifeJitter: 0.15,
+  // Thin at the tip, spreading and thinning out as it ages.
+  width0: 0.07, width1: 0.4, spread: 1.4,
+  alpha: 0.7,
+  fadePow: 1.1, thinPow: 0.35,
+  spacing: 1.2,
+  rise: 0.05, wander: 0,
+  /** Wind (`tick`): waves `amp` m across at full growth (`grow` s), `length` m apart along the trail. */
+  wave: { amp: 0.9, grow: 1.8, length: 14, drift: 0.25 },
+  /** A little above 1: white once tone-mapped (0.95 came out the haze's own grey), not glowing (1.5 read as paint). */
+  color: [1.05, 1.07, 1.12],
+  /** Points faded in at the live end: one, so the line starts at the tip, in view from the cockpit (a rocket's
+   *  smoke takes four, ~2 m, to soften its start). */
+  headFade: 1,
+  /** Drawn with `lineTexture`, not the smoke's streaks. */
+  line: true,
+  /** At least ~2.5 px wide in an 800 px tall view however far off (`tick`); up close it keeps its real width. */
+  minAngle: 0.003,
+  /** Seen from the chase camera, right behind the plane, the lines run straight away from the eye, which the smoke's
+   *  edge fade (`EDGE`, 0.12..0.45) wiped out: these converge to a point there, as in the footage, and stay. */
+  edge: { from: 0.01, to: 0.06 },
+  // Points: a 2.6 s line at 150 m/s, 1.2 m apart (200 cut a fast plane's line short while its tail still showed).
+  // Trails: each wing's own, a dozen planes pulling at once, and the ended ones still fading (32 ran out, and the
+  // oldest was taken while still on screen: lines vanished mid-air).
+  maxPoints: 340, maxTrails: 96,
+  // Thickness swells and pinches along the line; patches thin and part as it ages.
+  breakup: { cell: 7, drift: 0.35, gap0: 0.0, gap1: 0.42, widthVary: 1.1 },
+  pool: true,
+  /** Load (g) at which the line starts, and at which it is full. A full stick pull in a Zero holds ~6 g and peaks
+   *  near 10; a mouse turn sits at 2..4 g. */
+  onset: 1.8, full: 3.5,
+  /** Each wing's own load (`vehicle-wrecks.js` `stepWingtips`): the share of the excess load it carries grows with
+   *  the angle its roll adds (`roll` per radian, so a wing rolling down at a tenth of the airspeed carries 1.5x), and
+   *  each tip's onset wanders by up to `humid` of itself (the air's dampness), so a marginal pull shows one line.
+   *  `weight0`: a line's strength at its onset, rising to 1 at `full`. */
+  roll: 5, humid: 0.12, weight0: 0.25,
+  /** Slowest airspeed (m/s) that draws it, and seconds under the onset before a line ends. */
+  minSpeed: 35, hold: 0.4,
+};
+
 /** Smooth 1D value noise in [0, 1]. */
 function hash1(i) { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
-function noise1(x) {
+export function noise1(x) {
   const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
   return hash1(i) + (hash1(i + 1) - hash1(i)) * u;
 }
@@ -196,6 +252,35 @@ const FOLLOW_JUMP = 100;
 
 let sharedTexture = null;
 /** A smoke texture streaked along U (the flight), soft across V. */
+/** A crisp line for `WINGTIP`: a solid core across V with soft edges, even along U. The smoke's streak picture is faint
+ *  strands and billows (alpha 0.2..0.4), which over a ribbon a few pixels wide averaged to nothing against the sky. */
+let lineTex = null;
+function lineTexture() {
+  if (lineTex) return lineTex;
+  const W = 128, H = 64, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H);
+  const TAU = Math.PI * 2;
+  // Solid across nearly all of V, soft only at the rim: the ribbon is a few pixels wide, so V is always sampled
+  // from a small mip, which averaged the old narrow core (a third of V) with its clear margins to ~0.3 alpha, and
+  // a white line at 0.3 vanished against the haze (2026-12-14). The wobble and the thickness live in the
+  // geometry's width (`breakup.widthVary`, `wave`), which a thin line shows and a texture cannot.
+  for (let x = 0; x < W; x++) {
+    const u = x / W;  // whole periods, so it tiles along the trail
+    const strength = 0.8 + 0.12 * Math.sin(TAU * 5 * u + 0.7) + 0.08 * Math.sin(TAU * 13 * u + 2.9);
+    for (let y = 0; y < H; y++) {
+      const e = 1 - Math.abs((y + 0.5) / H - 0.5) * 2;               // 1 at the core, 0 at the edges
+      const a = Math.round(255 * strength * Math.min(1, e / 0.55));
+      const v = Math.round(255 * (0.8 + 0.2 * Math.min(1, e / 0.5)));
+      img.data.set([v, v, v, a], (y * W + x) * 4);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  lineTex = new THREE.CanvasTexture(c);
+  lineTex.wrapS = THREE.RepeatWrapping;
+  return lineTex;
+}
+
 function streakTexture() {
   if (sharedTexture) return sharedTexture;
   const W = 512, H = 128;
@@ -274,6 +359,7 @@ function streakTexture() {
 /** The page's rocket trails. `page`: `scene`, `camera`, read live. */
 export function createSmokeRibbons(page, params = RIBBON) {
   const RIBBON_ = params;  // this set's own settings (`RIBBON`, `JET_SMOKE`)
+  const edge = (EDGE.from >= 0 && params.edge) || EDGE;
   // Local mod (features/performance-60fps): the streak picture made now, as
   // the page is set up behind the loading screen, not at the first trail of
   // the match, where it froze the game for a moment.
@@ -300,7 +386,7 @@ export function createSmokeRibbons(page, params = RIBBON) {
     }
     geometry.setIndex(index);
     const material = new THREE.MeshBasicMaterial({
-      map: streakTexture(), vertexColors: true, transparent: true, depthWrite: false,
+      map: RIBBON_.line ? lineTexture() : streakTexture(), vertexColors: true, transparent: true, depthWrite: false,
       side: THREE.DoubleSide, fog: true,
     });
     const mesh = new THREE.Mesh(geometry, material);
@@ -324,7 +410,9 @@ export function createSmokeRibbons(page, params = RIBBON) {
     start(at, { follow = null, weight = null } = {}) {
       if (!RIBBON_.on || !page.scene) return null;
       if (trails.length >= RIBBON_.maxTrails) {
-        const old = trails.shift();
+        // The oldest that has ended goes first: taking one still being drawn wiped a plane's live line off the sky.
+        const ended = trails.findIndex(t => !t.live);
+        const old = trails.splice(ended >= 0 ? ended : 0, 1)[0];
         old.mesh.parent?.remove(old.mesh);
         old.live = false;
         if (RIBBON_.pool) spare.push(old);
@@ -414,9 +502,18 @@ export function createSmokeRibbons(page, params = RIBBON) {
           const life = age / p.life;
           // Where the point has drifted to: up, and a slow wander.
           const wander = RIBBON_.wander * Math.min(1, age / 3);
-          const x = p.x + Math.sin(p.wx + age * 0.6 + trail.seed) * wander;
-          const y = p.y + RIBBON_.rise * age;
-          const z = p.z + Math.sin(p.wz + age * 0.5 + trail.seed) * wander;
+          let x = p.x + Math.sin(p.wx + age * 0.6 + trail.seed) * wander;
+          let y = p.y + RIBBON_.rise * age;
+          let z = p.z + Math.sin(p.wz + age * 0.5 + trail.seed) * wander;
+          if (RIBBON_.wave) {
+            // Wind: smooth waves along the trail that grow as it ages and drift slowly; the same noise for neighbouring
+            // points (the per-point `wander` phase is random, so a big one zigzags).
+            const wv = RIBBON_.wave, k = wv.amp * Math.min(1, age / wv.grow);
+            const q = p.along / wv.length + trail.seed + age * wv.drift;
+            x += (noise1(q) - 0.5) * 2 * k;
+            y += (noise1(q + 31.7) - 0.5) * 1.2 * k;
+            z += (noise1(q + 63.1) - 0.5) * 2 * k;
+          }
           // Its heading along the trail, for the strip's side.
           const a = pts[Math.max(0, i - 1)], c = pts[Math.min(n - 1, i + 1)];
           _tan.set(c.x - a.x, c.y - a.y, c.z - a.z);
@@ -451,9 +548,12 @@ export function createSmokeRibbons(page, params = RIBBON) {
           // as a flat plane with hard edges. Each point fades as the view
           // runs along the trail (`EDGE`) and as the eye comes within a few
           // of its widths (`NEAR`).
-          alpha *= smooth(EDGE.from, EDGE.to, facing) * smooth(NEAR.from, NEAR.to, camD / Math.max(0.05, w));
+          alpha *= smooth(edge.from, edge.to, facing) * smooth(NEAR.from, NEAR.to, camD / Math.max(0.05, w));
+          // Never thinner on screen than `minAngle` radians: the chase camera sits ~60 m back looking along the line,
+          // where 0.2 m was 2 px and the line read as nothing.
+          if (RIBBON_.minAngle) w = Math.max(w, camD * RIBBON_.minAngle);
           if (i === n - 1 && trail.live) alpha = 0;
-          else if (i >= n - 4 && trail.live) alpha *= (n - 1 - i) / 4;
+          else if (i >= n - (RIBBON_.headFade ?? 4) && trail.live) alpha *= (n - 1 - i) / (RIBBON_.headFade ?? 4);
           if (i === 0) alpha = 0;
           const h = w / 2;
           const o = i * 6;

@@ -969,6 +969,10 @@ export function createLocalPlayer(page) {
     const lookTicks = page.world?.lookTicks(dt) ?? 0;
     const { input, look, wire } = localPlayer.sampleInput(seated, onFoot, lookTicks, dt);
     page.world?.setInput(page.LOCAL_PLAYER, input, look);
+    // Local mod (features/sticky-explosives): Fire from a seat with no gun of
+    // its own works the engineer's plunger, on the press.
+    if (seated && input?.fire && !localPlayer.frameInputLast?.fire
+        && !localPlayer.vehicleGuns.length && !localPlayer.mannedGuns.length) page.detonateSeated?.();
     localPlayer.frameInputLast = input;
     return { seated, onFoot, input, look, wire };
   };

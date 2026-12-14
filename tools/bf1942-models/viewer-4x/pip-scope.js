@@ -44,6 +44,8 @@
 import * as THREE from './vendor/three.module.js';
 import { OPTICS, RETICLES, reticleFor } from './optic-overlay.js';
 import { SCOPE_FEEL, SCOPE_MOTION } from './scope-feel.js';
+import { GPU } from './gpu-renderer.js';
+import { createLensNode } from './pip-scope-tsl.js';
 
 const params = (() => { try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(); } })();
 const num = (k, d) => { const v = Number(params.get(k)); return params.has(k) && Number.isFinite(v) ? v : d; };
@@ -251,7 +253,7 @@ function loadFor(name) {
 // --------------------------------------------------------------------------
 // The lens: one material for every rig, its uniforms shared.
 
-const LENS_U = {
+export const LENS_U = {
   tView: { value: null },
   tRet: { value: null },
   uRetOn: { value: 0 },
@@ -511,6 +513,7 @@ void main() {
 
 let lensMaterial = null;
 function lensMat() {
+  if (GPU) return (lensMaterial ??= createLensNode(LENS_U));
   lensMaterial ??= new THREE.ShaderMaterial({
     name: 'pip scope lens', uniforms: LENS_U, vertexShader: LENS_VERT, fragmentShader: LENS_FRAG,
     depthTest: true, depthWrite: true, fog: false, toneMapped: true,

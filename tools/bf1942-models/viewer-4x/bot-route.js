@@ -488,10 +488,10 @@ export function trackContact(bot, soldier) {
  * goal moved more than `REPLAN_GOAL_MOVE`, or after a failure. Returns the
  * route or null when the map has no answer.
  */
-export function ensureRoute(bot, goal) {
+export function ensureRoute(bot, goal, arrivalRadius = 0) {
   const nav = bot._nav();
   const r = bot.route;
-  if (r && !r.failed
+  if (r && !r.failed && (r.arrivalRadius ?? 0) === arrivalRadius
       && Math.hypot(r.goal[0] - goal[0], r.goal[1] - goal[2]) <= REPLAN_GOAL_MOVE) {
     return r;
   }
@@ -515,7 +515,7 @@ export function ensureRoute(bot, goal) {
   // takes the local search on the opened map (nav-open.js) and no strategic
   // route, which runs on the engine's paint and would send him round by the
   // main streets the lane is there to avoid.
-  const near = bot.waypoints?.tactical && !bot.vehicle && Math.hypot(goal[0] - bx, goal[2] - bz) < TACTICAL_LOCAL_ROUTE;
+  const near = ((bot.waypoints?.tactical && !bot.vehicle) || arrivalRadius > 0) && Math.hypot(goal[0] - bx, goal[2] - bz) < TACTICAL_LOCAL_ROUTE;
   if (!near && (nav.strategic || Math.hypot(goal[0] - bx, goal[2] - bz) > COARSE_CELL * 2)) {
     const valid = bot._validPos?.nav === nav ? bot._validPos.pos : null;
     coarse = findStrategicPath(nav, bx, bz, goal[0], goal[2], { fallbackStart: valid });
@@ -526,7 +526,7 @@ export function ensureRoute(bot, goal) {
     coarse.shift();                 // the first entry is the bot itself
   }
   bot.route = {
-    goal: [goal[0], goal[2]],
+    goal: [goal[0], goal[2]], arrivalRadius,
     coarse: coarse ?? [[goal[0], goal[2]]],
     points: [],
     index: 0,
@@ -587,14 +587,15 @@ export function extendRoute(bot) {
     // pacing either way; features/bot-fight-performance).
     const w = r.widen ?? 0;
     const climb = climbOf(bot);
+    const arrivalRadius = last ? r.arrivalRadius : 0;
     let leg = w === 0
-      ? findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles, climb })
+      ? findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles, climb, arrivalRadius })
       : findLocalPath(nav, from[0], from[1], tx, tz,
                       { radius: radius + ROUTE_RETRY_WIDEN * w, obstacles,
-                        maxNodes: ROUTE_LEG_WIDE_NODES * w, climb });
+                        maxNodes: ROUTE_LEG_WIDE_NODES * w, climb, arrivalRadius });
     // With nowhere to go inside its climb, the engine's own search (the
     // search type's slope only) rather than no route at all.
-    if (!leg && climb && w >= ROUTE_LEG_WIDENINGS) leg = findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles });
+    if (!leg && climb && w >= ROUTE_LEG_WIDENINGS) leg = findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles, arrivalRadius });
     // Local mod (the fireteam play): a man on a tactical order whose last,
     // widest search failed tries once more past his own side's soldiers.
     // Friends standing still in a doorway or a base's way out are planted as
@@ -603,7 +604,7 @@ export function extendRoute(bot) {
     // still steers round a body he is about to walk into.
     if (!leg && w >= ROUTE_LEG_WIDENINGS && bot.waypoints?.tactical) {
       const past = obstacles.filter(o => !String(o.id ?? '').startsWith('p:'));
-      if (past.length < obstacles.length) leg = findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles: past });
+      if (past.length < obstacles.length) leg = findLocalPath(nav, from[0], from[1], tx, tz, { radius, obstacles: past, arrivalRadius });
     }
     r.searches++;
     if (!leg) {
@@ -1088,8 +1089,10 @@ export function execInfantryMoveTo(bot, action, dt) {
   // with the cover plan's look waiting behind it.
   if (!arrived && !bot.vehicle && bot.waypoints?.tactical) {
     const now = bot._now ?? 0;
-    const near = action._near ??= { best: toTarget, at: now };
-    if (toTarget < near.best - NEAR_PROGRESS) { near.best = toTarget; near.at = now; }
+    const near = action._near ??= { best: toTarget, at: now, x: bot.position[0], z: bot.position[2] };
+    const alongRoute = bot.route && !bot.route.failed && Math.hypot(bot.position[0]-near.x, bot.position[2]-near.z) > 3;
+    if (alongRoute) { near.x = bot.position[0]; near.z = bot.position[2]; }
+    if (alongRoute || toTarget < near.best - NEAR_PROGRESS) { near.best = toTarget; near.at = now; }
     else if (toTarget < NEAR_ENOUGH && now - near.at > NEAR_STALL) arrived = true;
     else if (now - near.at > STUCK_STALL) {
       // Wedged far from it: back off and sidestep for a moment, then plan the
@@ -1126,16 +1129,27 @@ export function execInfantryMoveTo(bot, action, dt) {
   // a wall: it backs off `HULL_STUCK.back` s, turning one way, and plans its
   // way afresh. The engine's decision kept pushing it into the building (the
   // owner: tanks stuck on corners took forever to reach the front).
-  if (!arrived && bot.vehicle?.drives && bot.vehicle.kind === 'tank' && bot.waypoints?.tactical) {
+  const groundDriver = bot.vehicle?.drives && (bot.vehicle.kind === 'tank' || bot.vehicle.kind === 'ground');
+  const recoverHull = groundDriver && (bot.waypoints?.tactical || bot._tacticalDoctrine);
+  if (!arrived && recoverHull) {
     const now = bot._now ?? 0;
     const H = bot._hullStuck ??= { x: bot.position[0], z: bot.position[2], at: now };
     if (Math.hypot(bot.position[0] - H.x, bot.position[2] - H.z) > HULL_STUCK.move) { H.x = bot.position[0]; H.z = bot.position[2]; H.at = now; }
     else if (now - H.at > HULL_STUCK.after && !(now < (bot._hullBackUntil ?? -Infinity))) {
       bot._hullBackUntil = now + HULL_STUCK.back;
-      bot._hullBackSteer = Math.random() < 0.5 ? -1 : 1;
+      bot._hullBackSteer = bot._hullBackSteer ? -bot._hullBackSteer : (bot.random() < 0.5 ? -1 : 1);
       bot.route = null;
       H.at = now + HULL_STUCK.back;
       HULL_STUCK.count++;
+      // Repeated shunts in the same small area: this hull cannot carry
+      // this order. Use normal seat exit and continue on foot if it is safe.
+      if (!H.origin || Math.hypot(H.x-H.origin[0], H.z-H.origin[1]) > 10) {
+        H.origin = [H.x, H.z]; H.tries = 0;
+      }
+      if (++H.tries >= 4 && !bot.targetVisible && bot.navGrid && isWalkable(bot.navGrid, H.x, H.z)) {
+        bot.exitRequest = true;
+        bot._strandedHull = { id: bot.vehicle.vehicleId ?? bot.vehicle.id, until: now + 45 };
+      }
     }
     if (now < (bot._hullBackUntil ?? -Infinity)) {
       bot.moveForward = friendAhead(bot, bot._vehicleForward(), null, -1) ? -FRIEND_AHEAD.crawl : -1;
@@ -1207,7 +1221,10 @@ export function execInfantryMoveTo(bot, action, dt) {
   if (navNow && isWalkable(navNow, bot.position[0], bot.position[2])) {
     bot._validPos = { nav: navNow, pos: [bot.position[0], bot.position[2]] };
   }
-  let route = bot._ensureRoute(target);
+  // Keep an approach point inside the move's arrival circle, leaving
+  // clearance for the follower to pop the last point before its centre.
+  const arrivalRadius = recoverHull ? Math.max(0, (action.arrive ?? WAYPOINT_REACH_RADIUS) - 2) : 0;
+  let route = bot._ensureRoute(target, arrivalRadius);
   // Local mod: a tactical man standing in a shut cell (spawned wedged
   // against the geometry at Berlin's Soviet base, or pushed into one) walks
   // to the nearest open metre first; his route starts from there.

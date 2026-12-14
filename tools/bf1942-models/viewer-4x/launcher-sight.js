@@ -22,16 +22,17 @@ import { WEAPON_GRAFT } from './weapon-graft.js';
 import { elevationFor } from './ballistics.js';
 import { launcherSteps, launcherStep } from './ads.js';
 import { HAND_AIM_LIFT } from './hand-aim.js';
-import { createKeyHint } from './key-hint.js';
+import { createKeyHint, keyHintHtml } from './key-hint.js';
 
 export const LAUNCHER_SIGHT = {
   on: TANK_GUNS.on,
   /** The ranges each weapon's sight is marked for (m). */
-  ranges: { bazooka: [50, 100, 150, 200], panzerschreck: [50, 100, 150, 200] },
+  ranges: { bazooka: [50, 100, 150, 200], panzerschreck: [50, 100, 150, 200], panzerfaust: [30, 60, 80] },
   /** Seconds the range hint stays up as the bazooka comes to hand. */
   hintSeconds: 4,
-  /** The launchers this takes over (the Panzerschreck to come). */
-  kinds: ['bazooka'],
+  /** The launchers this takes over (the Panzerschreck to come; the
+   *  Panzerfaust, features/panzerfaust). */
+  kinds: ['bazooka', 'panzerfaust'],
   /** The keys that step the sight's range, aimed (`ads.js` `LAUNCHER_ADS.steps`). */
   rangeUp: 'ArrowUp', rangeDown: 'ArrowDown',
   /** The aimed view's magnification (retail's zoom is 2x, 0.5 rad; the real
@@ -69,7 +70,9 @@ export function createLauncherSight(page) {
   function weaponOf(hw) {
     const row = tankGunRow(hw?.group);
     if (!row?.ammo?.heat) return null;
-    return /panzers?c?hreck/i.test(String(hw.name ?? hw.group?.weapon ?? '')) ? 'panzerschreck' : 'bazooka';
+    const name = String(hw.name ?? hw.group?.weapon ?? '');
+    if (/panzerfaust/i.test(name)) return 'panzerfaust';
+    return /panzers?c?hreck/i.test(name) ? 'panzerschreck' : 'bazooka';
   }
 
   function dropAngles(kind, hw) {
@@ -128,6 +131,9 @@ export function createLauncherSight(page) {
     // The owner's M1 bazooka carries its own range bars (100, 200, 300 m,
     // `weapon-graft.js`): nothing drawn over it.
     if (kind === 'bazooka' && WEAPON_GRAFT.on) return;
+    // The Panzerfaust is aimed through its own leaf over the warhead's rim
+    // (`ads.js` `LAUNCHER_ADS`): nothing drawn over it either.
+    if (kind === 'panzerfaust') return;
     // Aimed: the weapon's own iron sight is on the centre (`ads.js`
     // `LAUNCHER_ADS`); over it only the range marks, a short bar either side
     // of the line and the range beside it, in the sight's dark ink.
@@ -162,7 +168,13 @@ export function createLauncherSight(page) {
   // hand, for `hintSeconds`. Key caps drawn in CSS, plain text inside.
   const hint = createKeyHint([[['RMB'], 'AIM'], [['&uarr;', '&darr;'], 'RANGE 15 / 100 / 200 M']]);
   let hintFor = null;
-  const showHint = () => hint.show(LAUNCHER_SIGHT.hintSeconds);
+  // The ranges are the weapon's own steps (the bazooka's 15 / 100 / 200 m,
+  // the Panzerfaust's 30 / 60 / 80 m).
+  const showHint = hw => {
+    const steps = launcherSteps(hw);
+    if (steps) hint.el.innerHTML = keyHintHtml([[['RMB'], 'AIM'], [['&uarr;', '&darr;'], `RANGE ${steps.map(s => s.range).join(' / ')} M`]]);
+    hint.show(LAUNCHER_SIGHT.hintSeconds);
+  };
   const hideHint = () => hint.hide();
   addEventListener('keydown', e => {
     if (e.code !== LAUNCHER_SIGHT.rangeUp && e.code !== LAUNCHER_SIGHT.rangeDown) return;
@@ -189,7 +201,7 @@ export function createLauncherSight(page) {
       const kind = weaponOf(hw);
       // The hint each time a weapon with range steps comes to hand.
       const stepped = kind && LAUNCHER_SIGHT.kinds.includes(kind) && !!launcherSteps(hw) && !page.dead;
-      if (stepped && hintFor !== hw) { hintFor = hw; showHint(); }
+      if (stepped && hintFor !== hw) { hintFor = hw; showHint(hw); }
       else if (!stepped && hintFor) { hintFor = null; hideHint(); }
       if (!kind || page.dead || page.menuUp || page.thirdPerson) { off(); return; }
       // The Panzerschreck as retail for now: its own zoom and cross, nothing

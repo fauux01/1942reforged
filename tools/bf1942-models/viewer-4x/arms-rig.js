@@ -185,15 +185,23 @@ export function createArmsRig(page) {
   const vmRoot = new THREE.Group();
   vmRoot.name = 'viewmodel root';
   vmRoot.matrixAutoUpdate = false;
+  // Taken off the camera's position while the pass draws (hand-weapon.js `renderViewmodel`), so the GPU skins the
+  // hands near the origin, where float32 holds them still.
+  vmRoot.eyeShift = new THREE.Vector3();
+  const placeAtCamera = m => {
+    m.copy(page.camera.matrixWorld);
+    const e = m.elements, s = vmRoot.eyeShift;
+    e[12] -= s.x; e[13] -= s.y; e[14] -= s.z;
+  };
   vmRoot.updateMatrixWorld = function () {
     page.camera.updateWorldMatrix(true, false);
-    this.matrixWorld.copy(page.camera.matrixWorld);
+    placeAtCamera(this.matrixWorld);
     if (kick.on) this.matrixWorld.multiply(kick.matrix);
     for (const child of this.children) child.updateMatrixWorld(true);
   };
   vmRoot.updateWorldMatrix = function (updateParents, updateChildren) {
     page.camera.updateWorldMatrix(true, false);
-    this.matrixWorld.copy(page.camera.matrixWorld);
+    placeAtCamera(this.matrixWorld);
     if (kick.on) this.matrixWorld.multiply(kick.matrix);
     if (!updateChildren) return;
     for (const child of this.children) child.updateWorldMatrix(false, true);
@@ -671,14 +679,20 @@ export function createArmsRig(page) {
 
   /** What `fetchRig` answers, from the pool's copy: its own nodes, skeleton,
    *  materials and document, the pool's geometry and textures. */
-  function checkoutRig({ gltf, fp, rigFile }) {
+  function checkoutRig({ gltf, fp, rigFile, mats = null }) {
     const scene = skeletonClone(gltf.scene);
+    // A pooled rig's warm copy holds its materials shaded, marked and compiled (`preloadRigs`): every mount wears those,
+    // kept across swaps (`disposeRig` spares `rigKeep`). Fresh clones were rebuilt and recompiled on each swap, 20-30 ms
+    // of a switch on WebGPU (features/webgpu-renderer, 2026-12-14).
+    let i = 0;
     scene.traverse(obj => {
       if (!obj.material) return;
-      obj.material = Array.isArray(obj.material) ? obj.material.map(m => m.clone()) : obj.material.clone();
+      const kept = mats?.[i++];
+      obj.material = kept ?? (Array.isArray(obj.material) ? obj.material.map(m => m.clone()) : obj.material.clone());
     });
     return {
-      gltf: { scene, animations: gltf.animations, parser: gltf.parser, userData: structuredClone(gltf.userData ?? {}) },
+      gltf: { scene, animations: gltf.animations, parser: gltf.parser, userData: structuredClone(gltf.userData ?? {}),
+        shaded: !!mats },
       fp, rigFile,
     };
   }
@@ -794,6 +808,14 @@ export function createArmsRig(page) {
       page.bindDynamicShading?.(gltf.scene);
       applyAdditiveMarks(gltf.scene);
       fetched.warm = gltf.scene;
+      const mats = [];
+      gltf.scene.traverse(obj => {
+        if (!obj.material) return;
+        for (const m of [obj.material].flat()) if (m) m.userData.rigKeep = true;
+        mats.push(obj.material);
+      });
+      fetched.mats = mats;
+      page.warmAimed?.(gltf.scene);
       await page.warmSubtree(gltf.scene, vmCamera, vmScene);
     }
     // The side's other kits, behind the chosen one: fetched only (their
@@ -884,6 +906,13 @@ export function createArmsRig(page) {
         if (page.isCollision(obj)) obj.visible = false;
       });
     }
+    // The round's body is a spawn template, never drawn in place (as
+    // `gun-groups.js` hides it): the bazooka's hid inside its tube, the
+    // Panzerfaust's 15 cm head (features/panzerfaust) sat in front of the
+    // eye. `round-launch.js` shows each clone it flies.
+    gltf.scene.traverse(obj => {
+      if (obj.userData?.projectileMesh) obj.visible = false;
+    });
     // Document-level extras land on `gltf.userData` (GLTFLoader's
     // `assignExtrasToUserData(result, json)`); the fallbacks cover a vendored
     // loader that files them elsewhere. The fp rig spells its armoury block
@@ -952,8 +981,10 @@ export function createArmsRig(page) {
     // Before the additive marks below — the pass rebuilds the materials and
     // keeps their extras, not their blending.
     // Optional-chained for the harnesses that mount a rig with no level behind it.
-    page.bindDynamicShading?.(gltf.scene);
-    applyAdditiveMarks(gltf.scene);
+    if (!gltf.shaded) {
+      page.bindDynamicShading?.(gltf.scene);
+      applyAdditiveMarks(gltf.scene);
+    }
     vmRoot.add(rig);
     // The load can resolve after its owner has already climbed into a seat —
     // spawn beside a jeep and press E inside the fetch — and a viewmodel must
@@ -1124,6 +1155,7 @@ export function createArmsRig(page) {
       node.traverse(obj => {
         freeShared(obj.geometry);
         for (const m of [obj.material].flat().filter(Boolean)) {
+          if (m.userData?.rigKeep) continue;
           freeShared(m.map);
           m.dispose();
         }
@@ -1140,6 +1172,7 @@ export function createArmsRig(page) {
       freeShared(obj.geometry);
       obj.skeleton?.dispose?.();
       for (const m of [obj.material].flat().filter(Boolean)) {
+        if (m.userData?.rigKeep) continue;
         freeShared(m.map);
         m.dispose();
       }

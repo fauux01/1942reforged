@@ -42,6 +42,7 @@ import { createViewmodelSway } from './viewmodel-sway.js';
 import { weaponWords } from './kit-swaps.js';
 import { ADS, spreadOf, tunerViewCamera } from './ads.js';
 import { createAdsFocus } from './ads-focus.js';
+import { VM_EYE_SHIFT } from './gfx-lab.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -59,9 +60,22 @@ import { createAdsFocus } from './ads-focus.js';
  * `warmSubtree`, `warmups`, `world`.
  */
 const _clearWas = new THREE.Color();
+const _vmEye = new THREE.Vector3();
+/** Moves the viewmodel pass about the eye (`sign` -1) and back (+1): its root (arms-rig.js `eyeShift`) and camera. */
+function shiftViewmodel(scene, camera, sign) {
+  const root = scene.children.find(o => o.eyeShift);
+  if (!root) return;
+  if (sign < 0) root.eyeShift.copy(_vmEye); else root.eyeShift.set(0, 0, 0);
+  VM_EYE_SHIFT.copy(root.eyeShift); // the sun's shadow looked up where the arms really stand
+  const e = camera.matrixWorld.elements;
+  e[12] += sign * _vmEye.x; e[13] += sign * _vmEye.y; e[14] += sign * _vmEye.z;
+  camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+  if (sign > 0) scene.updateMatrixWorld();
+}
 
 export function createHandWeapon(page) {
   const adsFocus = createAdsFocus();
+  let warmedFor = null;
   const sway = createViewmodelSway();
   const soldierKit = {};
 
@@ -136,6 +150,8 @@ export function createHandWeapon(page) {
     get soldier() { return page.soldier; }, get warmSubtree() { return page.warmSubtree; },
     get warmups() { return page.warmups; },
     get weaponToken() { return soldierKit.weaponToken; },
+    // The kit's guns' aimed passes built at deploy too (ads-focus.js `warmRoot`).
+    warmAimed: root => adsFocus.warmRoot(root),
   });
   const { playViewmodelClip, stanceDeployName, updateViewmodelAnimation,
           viewmodelRigFor, vmCamera, vmFlash, vmHemi, vmRoot, vmScene, vmSun } = armsRig;
@@ -189,8 +205,9 @@ export function createHandWeapon(page) {
     // cancelled the reload, rounds a sidecar's server never gave.
     // A soldier who is owed nothing gets nothing, and hears nothing: the depot
     // ticks every half second for as long as he stands on it.
-    if (!kitAmmo.rearm(types)) return;
+    if (!kitAmmo.rearm(types)) return false;
     page.playSupplyGive();
+    return true;
   };
   soldierKit.weaponToken = 0;      // guards a slow load landing after a mode/map switch
   const crosshairEl = document.getElementById('crosshair');
@@ -991,8 +1008,22 @@ export function createHandWeapon(page) {
     }
     // Local mod: aimed down the sights, the rear sight out of focus and the
     // front post sharp (ads-focus.js); otherwise the pass as it was.
-    adsFocus.render(page.renderer, soldierKit.vmScene, soldierKit.vmCamera,
-      !tunerView && (soldierKit.handWeapon.ads || soldierKit.handWeapon.adsShare) ? soldierKit.handWeapon.adsFocus : null);
+    // Drawn about the eye, not ~2 km out where he stands: the GPU skins the hands in world space in float32, and that
+    // far out its steps (0.1-0.2 mm) are pixels at an aimed view, so the hands shook against the rifle (whose matrices
+    // the CPU makes in float64). Lights here are directions only, and the muzzle's point light rides the root.
+    _vmEye.setFromMatrixPosition(soldierKit.vmCamera.matrixWorld);
+    shiftViewmodel(soldierKit.vmScene, soldierKit.vmCamera, -1);
+    try {
+      adsFocus.render(page.renderer, soldierKit.vmScene, soldierKit.vmCamera,
+        !tunerView && (soldierKit.handWeapon.ads || soldierKit.handWeapon.adsShare) ? soldierKit.handWeapon.adsFocus : null);
+      // Each gun's aimed shaders built when it comes out, not on its first aim (ads-focus.js `warm`).
+      if (soldierKit.handWeapon && soldierKit.handWeapon !== warmedFor && !tunerView) {
+        warmedFor = soldierKit.handWeapon;
+        adsFocus.warm(page.renderer, soldierKit.vmScene, soldierKit.vmCamera);
+      }
+    } finally {
+      shiftViewmodel(soldierKit.vmScene, soldierKit.vmCamera, 1);
+    }
     page.renderer.autoClear = true;
   };
 
@@ -1039,6 +1070,7 @@ export function createHandWeapon(page) {
     healingPack: loadout.healingPack,
     packAmmo,
     packsLeft,
+    detonateSeated: demolitions.detonateSeated,
     playHandFire,
     selectKitWeapon,
     selectBestLoadedWeapon,

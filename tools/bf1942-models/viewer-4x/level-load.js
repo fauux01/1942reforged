@@ -45,7 +45,8 @@ import { bindTreeFoliage } from './tree-foliage.js';
 import { stampLevelNodes } from './level-nodes.js';
 import { armTeamCloths, restoreFlagNodeNames } from './flag-cloth-teams.js';
 import { createLevelSkin, repaintPage } from './level-skin.js';
-import { useHdHeightmap, rebuildTerrainTiles } from './terrain-hd.js';
+import { useHdHeightmap, rebuildTerrainTiles, TERRAIN_HD } from './terrain-hd.js';
+import { loadDetailMasks, rebuildDetailTiles, TERRAIN_DETAIL } from './terrain-detail.js';
 import { engineDiagonals } from './heightfield.js';
 import { bindGrass } from './grass.js';
 
@@ -793,11 +794,14 @@ export function createLevel(page) {
       try { performance.measure(`load:${name}`, { start: at, end: now }); } catch { /* old browser */ } at = now; }; })();
     const timed = (name, p) => { const t = performance.now(); return Promise.resolve(p).finally(() => {
       try { performance.measure(`load:fetch:${name}`, { start: t, end: performance.now() }); } catch { /* old browser */ } }); };
-    const [terrainMaterials, damageTables, , searchMaps, heightmap] = await Promise.all([
+    const [terrainMaterials, damageTables, , searchMaps, heightmap, detailMasks] = await Promise.all([
       timed('materials', terrain.loadTerrainMaterials(dir)), timed('damage', terrain.loadDamageTables(dir)),
       timed('collisionMeshes', page.loadCollisionMeshes(dir)),
       timed('searchMaps', terrain.loadSearchMaps(dir)), timed('heightmap', terrain.loadHeightmap(dir)),
+      // Local mod (terrain-detail.js): the painted masks the ground's detail follows.
+      TERRAIN_HD.state.active ? null : timed('detailMasks', loadDetailMasks(dir, page.MAPS_BASE, page.bust())),
     ]);
+    terrain.detailMasks = detailMasks;
     lap('terrainFiles');
     if (level.extras) {
       Object.defineProperty(level.extras, 'bakedSearchMaps',
@@ -816,7 +820,13 @@ export function createLevel(page) {
     // copies and the shade, which share the patches' geometry.
     if (collision?.heightfield) {
       level.currentRoot.updateMatrixWorld(true);
-      terrain.diagonalsTurned = engineDiagonals(terrain.terrainMeshes, collision.heightfield.spacing);
+      // Local mod (terrain-detail.js): the patches remade at the detailed
+      // lattice's spacing, their diagonals and LOD levels already the engine's;
+      // a patch it could not remake keeps the level's spacing.
+      const detail = TERRAIN_DETAIL.state?.active ? rebuildDetailTiles(terrain.terrainMeshes) : null;
+      terrain.diagonalsTurned = engineDiagonals(
+        terrain.terrainMeshes.filter(m => !m.geometry.userData?.terrainDetail),
+        detail ? detail.baseSpacing : collision.heightfield.spacing);
     }
     lap('terrainTiles');
     // The statics' shade from the ground under them (ledger DL-10): after the
@@ -826,7 +836,7 @@ export function createLevel(page) {
     // The collider wraps past the edge and its seam strip is the stitched one
     // (heightfield.js), so the order does not matter; after it, as the copies
     // want the shaded materials.
-    edge.setup(level.currentRoot, { island: !!terrain.island });
+    edge.setup(level.currentRoot, { island: !!terrain.island, dim: collision?.heightfield?.dim });
     // Local mod (grass.js, features/grass-density-map): grass where the
     // level's painted map says, on the collider's lattice; a level without
     // one takes the last level's away.

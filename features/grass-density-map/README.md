@@ -163,6 +163,9 @@ small (70 vertices).
 | Low | none | 1.0 m, to 40 m (fading from 28 m) | none | 6,724 | 26,896 |
 | High | 0.34 m, to 16 m (handing over from 11 m) | 0.85 m, 11 to 65 m (handing over 11-16 m and 47-65 m) | 1.4 m, 1.3 x the size, 47 to 150 m, thinning to 35 % by 150 m, fading out from 120 m | 9,409 + 24,025 + 47,089 | 943,086 |
 
+High's tufts now reach 24 m and its cards 120 m (2026-12-14); the table
+above is the earlier 16 / 65 m. See `features/grass-range-bench`.
+
 **The distant cards** (High, added 2026-12-03; the owner: the 2D grass should reach further out, thinning with distance). A third grid, so one more draw call: the same cards, farther apart and
 larger, fewer the farther out (`QUALITY[2].distant.thin`). Bocage's fog runs
 50-350 m, so the cards stay visible until they end at 150 m. Most of the grid's

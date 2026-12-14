@@ -27,8 +27,7 @@
 import * as THREE from './vendor/three.module.js';
 
 export const BOT_MERGE = {
-  // Off on WebGPU: the atlas lookup is a GLSL patch (features/webgpu-renderer).
-  on: typeof location === 'undefined' || (new URLSearchParams(location.search).get('botmerge') !== '0' && new URLSearchParams(location.search).get('renderer') !== 'webgpu'),
+  on: typeof location === 'undefined' || new URLSearchParams(location.search).get('botmerge') !== '0',
   /** Past this many metres (horizontal) a man is drawn merged. */
   range: 15,
   /** The layer a part is put on while its man is drawn merged (off the camera's). */
@@ -37,9 +36,23 @@ export const BOT_MERGE = {
   atlas: 1024,
   shrink: 4,
   pad: 4,
+  /** (mesh) => Promise: compile a new merged material and upload its atlas off the frame (map.html, level-warmup.js
+   *  `warmSubtree`). Until it resolves the man keeps his own parts: drawn first, a new kit's merge cost 35-80 ms in one
+   *  frame (WebGPU's node material and pipeline, WebGL's atlas and its mipmaps). */
+  prepare: null,
 };
 
 const _m = new THREE.Matrix4();
+const _identity = new THREE.Matrix4();
+
+/** The merged man's skeleton, its bones padded to a multiple of 32 with spares no vertex reads. WebGPU sizes a skinned
+ *  shader's bone array by the count and keys its build by it (three r169 `RenderObject.getCacheKey`): each kit's own
+ *  count built a new shader in the frame it first drew, 25-30 ms; padded, every merged man shares a few. */
+function paddedSkeleton(bones, inverses) {
+  const b = bones.slice(), inv = inverses.slice();
+  while (b.length % 32) { b.push(bones[0]); inv.push(_identity); }
+  return new THREE.Skeleton(b, inv);
+}
 const _n = new THREE.Matrix3();
 const _v = new THREE.Vector3();
 
@@ -137,10 +150,9 @@ export function createBotMerge() {
         // lookup at the border reads the tile's own colour.
         g.drawImage(img, tile.x - BOT_MERGE.pad, tile.y - BOT_MERGE.pad, tile.dw + 2 * BOT_MERGE.pad, tile.dh + 2 * BOT_MERGE.pad);
         g.drawImage(img, tile.x, tile.y, tile.dw, tile.dh);
-        // Painted, not just accepted: an opaque skin's tile centre has alpha.
-        if (g.getImageData(tile.x + (tile.dw >> 1), tile.y + (tile.dh >> 1), 1, 1).data[3] === 0) {
-          lastWhy = 'atlas tile blank'; return null;
-        }
+        // No read-back to check the paint: `build` checked `pictureReady` in this same call, and a closed or broken
+        // picture throws here. A 1x1 `getImageData` made the canvas finish its paint and copy it back, 40-55 ms in
+        // one frame for every new kit's atlas: most of the 63-bot fight's lag spikes (features/webgpu-renderer).
       } catch (error) { lastWhy = 'atlas paint failed'; return null; }
       rects.set(tile.t, [(tile.x + 0.5) / S, (tile.y + 0.5) / S, (tile.dw - 1) / S, (tile.dh - 1) / S]);
     }
@@ -152,7 +164,12 @@ export function createBotMerge() {
     texture.magFilter = THREE.LinearFilter;
     texture.anisotropy = textures[0].anisotropy || 1;
     texture.needsUpdate = true;
-    a = { texture, rects };
+    // The paint finished off the frame: its upload then copies a picture that is ready (BOT_MERGE.prepare).
+    const ready = typeof createImageBitmap === 'function'
+      ? createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
+        .then(bitmap => { texture.image = bitmap; texture.needsUpdate = true; }, () => {})
+      : Promise.resolve();
+    a = { texture, rects, ready };
     atlases.set(key, a);
     return a;
   }
@@ -161,6 +178,14 @@ export function createBotMerge() {
     const key = `${atlas.texture.uuid}|${source.customProgramCacheKey?.() ?? source.type}`;
     let m = materials.get(key);
     if (m) return m;
+    // WebGPU (level-shading-tsl.js `createDynamicLitNode`): the part's own light, rebuilt to read the atlas.
+    if (source.bfAtlasCopy) {
+      m = source.bfAtlasCopy(atlas.texture);
+      m.side = source.side;
+      if (source.bfShade) m.bfShade = source.bfShade;
+      materials.set(key, m);
+      return m;
+    }
     m = new THREE.MeshBasicMaterial({ map: atlas.texture, color: 0xffffff, side: source.side });
     m.name = 'bot-merged';
     // The parts' own lighting (level-shading.js `bindDynamicShading`), then
@@ -231,11 +256,15 @@ export function createBotMerge() {
       mesh.userData.botMerged = true;
       mesh.userData.sharedGeometry = true;
       mesh.frustumCulled = false;
-      mesh.bind(new THREE.Skeleton(bones, cached.inverses), new THREE.Matrix4());
+      mesh.bind(paddedSkeleton(bones, cached.inverses), new THREE.Matrix4());
       stats.reused = (stats.reused ?? 0) + 1;
       return { mesh, parts, scene, rig: vis.rig };
     }
-    scene.updateMatrixWorld(true);
+    // The full walk, not bot-visuals.js's `lodMatrices` override: for a man already drawn merged that updates his bones
+    // alone (and a hidden rig nothing), so a rebuild while merged (a swimmer's weapon put away) baked his packs and
+    // pouches where they last were, and the shape, cached for his kit, hung every such man's gear in the air.
+    (scene.__baseUpdateMatrixWorld ?? scene.updateMatrixWorld).call(scene, true);
+    scene.__staleMatrices = false;
 
     // The skeleton: every bone of every skin, by name, the man's own objects.
     const bones = [];
@@ -329,10 +358,11 @@ export function createBotMerge() {
     const material = materialFor(atlas, parts[0].material);
     const mesh = new THREE.SkinnedMesh(geometry, material);
     mesh.name = 'bot-merged';
+    mesh.userData.bfAtlasReady = atlas.ready;
     mesh.userData.botMerged = true;
     mesh.userData.sharedGeometry = true;
     mesh.frustumCulled = false;
-    mesh.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
+    mesh.bind(paddedSkeleton(bones, inverses), new THREE.Matrix4());
     shapes.set(key, { geometry, material, inverses: inverses.map(m => m.clone()), recipe });
     return { mesh, parts, scene, rig: vis.rig };
   }
@@ -396,6 +426,12 @@ export function createBotMerge() {
         holder.add(rec.mesh);
         merges.set(vis, rec);
       }
+      const mat = rec.mesh.material;
+      if (mat.__bfPrep === undefined) {
+        mat.__bfPrep = BOT_MERGE.prepare ? 'pending' : 'ready';
+        if (BOT_MERGE.prepare) Promise.resolve().then(() => BOT_MERGE.prepare(rec.mesh)).catch(() => {}).finally(() => { mat.__bfPrep = 'ready'; });
+      }
+      if (mat.__bfPrep !== 'ready') { showParts(rec, true); rec.mesh.visible = false; return false; }
       rec.mesh.visible = true;
       showParts(rec, false);
       stats.drawn++;

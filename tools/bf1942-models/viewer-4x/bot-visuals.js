@@ -154,7 +154,7 @@ import { outfitCandidates } from './kit-graft.js';
 import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
 import { createBotMerge } from './bot-merge.js';
-import { GFX, SHADOW_ONLY_LAYER } from './gfx-lab.js';
+import { GFX, GFX_LOOK, SHADOW_ONLY_LAYER } from './gfx-lab.js';
 
 /** Local mod: metres from the camera within which a seated bot's hands are
  *  pinned to his controls (`repinSeatBodies`); farther, the seat clip's own
@@ -1117,6 +1117,7 @@ export function createBotVisuals(page) {
    *  now by why each is not drawn through the rest batch (rest-batch.js), and
    *  how old the ones baked were when they were: the diagnostics report. */
   const batchedAges = [];
+  const batchCost = { mergeMax: 0, max: 0, n: 0 };
   botBodies.corpseStates = () => {
     const out = { total: corpses.length, batched: 0, seated: 0, noBody: 0, young: 0, awake: 0, moving: 0, retry: 0, ready: 0 };
     for (const c of corpses) {
@@ -1136,6 +1137,9 @@ export function createBotVisuals(page) {
     }
     const a = [...batchedAges].sort((x, y) => x - y);
     out.bakedAtSeconds = a.length ? { median: +a[a.length >> 1].toFixed(1), p90: +a[Math.floor(a.length * 0.9)].toFixed(1), n: a.length } : null;
+    // What a body's batching costs in its frame (ms): the merged mesh built, the bake, the whole of it.
+    const rs = page.restBatch?.stats?.();
+    out.batchMs = { mergeMax: +batchCost.mergeMax.toFixed(1), bakeMean: rs?.bakeMean ?? null, bakeMax: rs?.bakeMax ?? null, nearMax: +(rs?.nearMax ?? 0).toFixed(1), farMax: +(rs?.farMax ?? 0).toFixed(1), writeMax: +(rs?.writeMax ?? 0).toFixed(1), max: +batchCost.max.toFixed(1), n: batchCost.n };
     return out;
   };
   /** Take one body away now (a replay's recorded DestroyObject for it). */
@@ -1756,13 +1760,41 @@ export function createBotVisuals(page) {
     });
     c.scene.getWorldPosition(_restAt);
     // Far off he is drawn as his merged mesh is, on his kit's atlas.
-    const far = botMerge.meshFor(c.vis);
-    const ok = rb.add(c, parts, far, _restAt);
-    far?.skeleton?.dispose();
+    const t0 = performance.now();
+    // A dead man's parts seldom match his living merge's (the gun he dropped), so the shape is often built new: up to
+    // 12 ms. Built so, the bake waits for his next look (a quarter second), each in a frame of its own.
+    let far = c.batchFar?.sig === c.preSig ? c.batchFar.mesh : null;
+    if (c.batchFar && !far) c.batchFar.mesh?.skeleton?.dispose();
+    c.batchFar = null;
+    if (!far) {
+      far = botMerge.meshFor(c.vis);
+      if (far && performance.now() - t0 > 2) { c.batchFar = { mesh: far, sig: c.preSig }; return 'later'; }
+    }
+    const t1 = performance.now();
+    batchCost.mergeMax = Math.max(batchCost.mergeMax, t1 - t0);
+    // The bake in slices, about `BATCH_SLICE_MS` a frame (rest-batch.js `begin`): a body was 1-2 ms, its worst 9-12 ms
+    // in one frame. He stays on his own parts, unmerged, until the last slice puts him in the batch.
+    const job = rb.begin(c, parts, far, _restAt);
+    if (!job) { far?.skeleton?.dispose(); c.batchTried = c.age; return false; }
+    c.batchJob = { job, far, parts, sig: c.preSig, t0 };
+    return advanceBatch(c);
+  }
+
+  /** The next slice of `c`'s bake: 'later' while it runs, then true (in the batch) or false. */
+  function advanceBatch(c) {
+    const pending = c.batchJob;
+    // Moved since it began: what is baked so far is his old pose.
+    if (!c.vis || !c.rig?.scene || restSig(c) !== pending.sig) { cancelBatch(c); return false; }
+    const r = pending.job.step(BATCH_SLICE_MS);
+    if (r === 'more') return 'later';
+    c.batchJob = null;
+    pending.far?.skeleton?.dispose();
+    batchCost.max = Math.max(batchCost.max, performance.now() - pending.t0); batchCost.n++;
+    const ok = r === true, parts = pending.parts;
     if (!ok) { c.batchTried = c.age; return false; }
     c.batched = true;
     // Local mod (`REST_HIDE`): every mesh of his baked, or some left to draw.
-    c.wholeBaked = rb.bakedCount(c) >= parts.length;
+    c.wholeBaked = page.restBatch.bakedCount(c) >= parts.length;
     if (!c.batchedOnce) { c.batchedOnce = true; batchedAges.push(c.age ?? 0); if (batchedAges.length > 200) batchedAges.shift(); }
     c.batchSig = restSig(c);
     c.batchCheck = Math.random() * 0.25;
@@ -1776,6 +1808,15 @@ export function createBotVisuals(page) {
     return true;
   }
   const _restAt = new THREE.Vector3();
+  const BATCH_SLICE_MS = 1.5;
+  function cancelBatch(c) {
+    const pending = c.batchJob;
+    if (!pending) return;
+    c.batchJob = null;
+    pending.job.cancel();
+    pending.far?.skeleton?.dispose();
+    c.batchTried = c.age;
+  }
 
   function unbatchCorpse(c, why) {
     page.restBatch?.remove(c, why);
@@ -1878,7 +1919,7 @@ export function createBotVisuals(page) {
       // then its bones' alone, as a living man's.
       if (c.vis && c.rig && !c.anchor && c.scene) {
         c.vis._camD2 = d2;
-        const merged = CORPSE_MERGE && shown && botMerge.sync(c.vis, c.scene.parent);
+        const merged = CORPSE_MERGE && shown && !c.batchJob && botMerge.sync(c.vis, c.scene.parent);
         if (!merged) botMerge.sync(c.vis, null);
         c.rig.scene.__bonesOnly = !!merged;
         botMerge.setCasts?.(c.vis, d2 < CORPSE_SHADOW_RANGE * CORPSE_SHADOW_RANGE);
@@ -1893,7 +1934,13 @@ export function createBotVisuals(page) {
       // `CORPSE_BATCH_DOLL_SECONDS` dead, a body on its clip from
       // `CORPSE_SETTLE_SECONDS` (its fall is over); either only once two looks
       // a quarter second apart find nothing about it moved (`restSig`).
-      const batchable = !c.batched && page.restBatch && c.vis && !c.anchor && bakes > 0
+      // A bake under way: one slice a frame, while he lies as he did when it began.
+      if (c.batchJob) {
+        const moving = (c.doll && !c.doll.asleep) || (c.falling && !c.falling.done) || c.thrown?.flying || (c.thrown?.fall && !c.thrown.fall.done);
+        if (moving || c.anchor) cancelBatch(c);
+        else if (bakes > 0) { bakes--; if (advanceBatch(c) === true) continue; }
+      }
+      const batchable = !c.batched && !c.batchJob && page.restBatch && c.vis && !c.anchor && bakes > 0
         && c.age - (c.batchTried ?? -1e9) > 2
         && c.age >= (c.doll ? CORPSE_BATCH_DOLL_SECONDS : CORPSE_SETTLE_SECONDS)
         && (!c.doll || c.doll.asleep) && !(c.falling && !c.falling.done)
@@ -1903,7 +1950,8 @@ export function createBotVisuals(page) {
         if (c.stillCheck >= 0.25) {
           c.stillCheck = 0;
           const sig = restSig(c);
-          if (sig === c.preSig && batchCorpse(c)) { bakes--; continue; }
+          // 'later': his merged mesh built this frame, the bake on his next look.
+          if (sig === c.preSig) { const done = batchCorpse(c); if (done) { bakes--; if (done === true) continue; } }
           c.preSig = sig;
         }
       }
@@ -2022,7 +2070,7 @@ export function createBotVisuals(page) {
 
   /** Whether the sun's shadow map is being drawn (ENHANCED GRAPHICS). */
   function sunShadows() {
-    return GFX.on && GFX.enabled !== false && GFX.shadow !== false;
+    return GFX_LOOK && GFX.enabled !== false && GFX.shadow !== false;
   }
 
   /** A rig's meshes on the shadow-only layer (`on`), or back on their own.

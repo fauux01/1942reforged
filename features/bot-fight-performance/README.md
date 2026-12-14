@@ -990,3 +990,18 @@ millisecond, inside the fight's own frame-to-frame noise, while four to six
 times as many decisions are put off (a bot replays his last input, up to
 `AI_MAX_STALE`, 0.4 s). Not worth it: the default stays 6 ms. The next real
 cut would be inside the AI itself (what a bot's think costs), not its budget.
+
+## A merged hull casts its shadow from its first frame (2026-12-14)
+
+Walking up to a parked plane, its shadow blinked out for a moment. Near
+a plane the page grafts the plane's cockpit interior into it (the
+`1P_<plane>` meshes). That changes the hull, so `vehicle-detail.js`
+drops its merge and merges it again. `static-batch.js` `mergeMeshes` left
+the new merged meshes at three's default, `castShadow` false. WebGPU's
+sun shadow only flags casters in its scan about once a second, so
+the plane cast nothing until that scan. `vehicle-detail.js` now gives
+each hull merge the `castShadow` and `receiveShadow` of its parts (level
+statics set theirs in `static-batch.js` and are unchanged). Over a first approach
+to Wake's Corsair (7 re-merges), no frame had a merged mesh without its
+shadow, where before 3 did until the next scan.
+

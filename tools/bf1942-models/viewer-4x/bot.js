@@ -400,7 +400,7 @@ export class BotController {
     // The throttle channel as the engine keeps it for a boat's helm
     // (bot-plans.js `steerBoat`): what this tick wrote.
     this._heldThrottle = this.vehicle?.kind === 'ship' && this.vehicle.drives ? this.moveForward : 0;
-    this._writeInput();
+    this._writeInput(dt);
     this.timeSinceTargetAcquired = this.firingTarget ? this.timeSinceTargetAcquired + dt : 0;
   }
 
@@ -442,6 +442,12 @@ export class BotController {
 
   /** The page's respawn hook: forget everything the old body knew. */
   onRespawn() {
+    this._brain = null;
+    this._handTrack = null;
+    this.aimDownSights = false;
+    this._stamina?.reset();
+    this._hullStuck = null;
+    this._hullBackUntil = null;
     this.senses = new BotSenses({ viewDistance: this.viewDistance, random: this.random });
     this.memory = this.senses.memory;
     this.firingTarget = null; this.targetPosition = null; this.targetScore = 0;
@@ -587,7 +593,7 @@ export class BotController {
 
   _ageObstacles(dt) { return routing.ageObstacles(this, dt); }
   _trackContact(soldier) { return routing.trackContact(this, soldier); }
-  _ensureRoute(goal) { return routing.ensureRoute(this, goal); }
+  _ensureRoute(goal, arrivalRadius) { return routing.ensureRoute(this, goal, arrivalRadius); }
   _extendRoute() { return routing.extendRoute(this); }
   _lookAhead() { return routing.lookAhead(this); }
   _popPassed() { return routing.popPassed(this); }
@@ -611,7 +617,7 @@ export class BotController {
   _unitForward3() { return aiming.unitForward3(this); }
   _turretCanPoint(dir) { return aiming.turretCanPoint(this, dir); }
   _resetInput() { return aiming.resetInput(this); }
-  _writeInput() { aiming.writeInput(this); planning.writeHeldChannels(this); }
+  _writeInput(dt) { aiming.writeInput(this, dt); planning.writeHeldChannels(this); }
   _cameraBasis(lookYaw) { return aiming.cameraBasis(this, lookYaw); }
   _noseReference() { return aiming.noseReference(this); }
   _aimReference() { return aiming.aimReference(this); }

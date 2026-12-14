@@ -1,8 +1,10 @@
-// WebGPU opt in (features/webgpu-renderer): `?renderer=webgpu` builds three's
-// WebGPURenderer, anything else the WebGLRenderer the page always used.
+// WebGPU by default (features/webgpu-renderer, 2026-12-14): three's
+// WebGPURenderer, unless `?renderer=webgl` or the browser has no WebGPU, which
+// build the WebGLRenderer the page always used.
 import * as THREE from './vendor/three.module.js';
 
-export const GPU = typeof location !== 'undefined' && new URLSearchParams(location.search).get('renderer') === 'webgpu';
+export const GPU = typeof location !== 'undefined' && typeof navigator !== 'undefined' && !!navigator.gpu
+  && new URLSearchParams(location.search).get('renderer') !== 'webgl';
 
 /** The renderer's own words for what it draws with, for a test to log. */
 export const backendName = r => (r?.backend ? (r.backend.isWebGPUBackend ? 'webgpu' : 'webgl2-fallback') : 'webgl');
@@ -11,7 +13,10 @@ export const backendName = r => (r?.backend ? (r.backend.isWebGPUBackend ? 'webg
  *  awaited before its first draw. Callers that can't await use `createGl`. */
 export async function createRenderer(opts) {
   if (!GPU) return new THREE.WebGLRenderer(opts);
-  const r = new THREE.WebGPURenderer(opts);
+  // `?gpubackend=webgl`: three's WebGL2 backend inside WebGPURenderer, to measure what a
+  // single TSL path costs on browsers without WebGPU (features/webgpu-renderer).
+  const forceWebGL = new URLSearchParams(location.search).get('gpubackend') === 'webgl';
+  const r = new THREE.WebGPURenderer({ ...opts, forceWebGL });
   await r.init();
   console.info('[gpu] backend:', backendName(r));
   shimWebGlApi(r);

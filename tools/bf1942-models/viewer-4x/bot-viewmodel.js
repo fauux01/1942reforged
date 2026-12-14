@@ -17,6 +17,7 @@
 // pass meanwhile (spectator.js).
 
 import * as THREE from './vendor/three.module.js';
+import { adsWanted, applyAds } from './ads.js';
 import { createArmsRig } from './arms-rig.js';
 import { stanceClip } from './stance-clips.js';
 import { FOV_DEG as FOOT_FOV } from './soldier.js';
@@ -70,6 +71,8 @@ export function createBotViewmodel(ctx) {
       if (rigs.get(entry.key) !== entry) return;
       if (!fetched) { entry.status = 'failed'; entry.failedAt = Date.now(); return; }
       warmups.rig = null;
+      entry.name = entry.weapon;
+      entry.rigFile = fetched.rigFile;
       Object.assign(entry, arms.mountRig(fetched.gltf, fetched.fp, entry.weapon, 0));
       entry.rig.visible = false;
       // Its baked muzzle flash, smoke and shell emitters are the page's gun
@@ -137,6 +140,8 @@ export function createBotViewmodel(ctx) {
       lastShots = shots;
       entry.mixer?.update(dt);
       entry.rig.position.set(entry.viewHip?.x ?? 0, entry.viewHip?.y ?? 0, entry.viewHip?.z ?? 0);
+      const sighted = !!bot.aimDownSights && !vis?.reloading;
+      applyAds(entry, adsWanted(entry, sighted));
       entry.rig.visible = true;
       shown = { entry, bot };
       return true;

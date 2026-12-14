@@ -9,7 +9,8 @@
 // Without the camera, the HUD or the cockpit -- those are the human's.
 
 import * as THREE from './vendor/three.module.js';
-import { classifyRoot, surveyVehicle, seatYawLimits } from './seats.js';
+import { classifyRoot, surveyVehicle, seatYawLimits, spawnHoldOf } from './seats.js';
+import { crewSeat } from './craft-davits.js';
 import { isWalkable } from './nav-grid.js';
 import { installHullNavs } from './hull-navs.js';
 import { craftTipped } from './doctrine-landing.js';
@@ -340,6 +341,9 @@ export function createBotUnits(env) {
             pos, entry, entryRadius: door ? door.radius : 0, door: !!door,
             seatPos: [_seatWorld.x, _seatWorld.y, _seatWorld.z],
             health, upright, onOwnMap, touchingLand, tipped,
+            // Still in its ship's davit (the spawner's hold, hull-bodies.js): craft-davits.js sends deck bots to it
+            // and keeps a bot helm waiting for a crew.
+            held: spawnHoldOf(node)?.released === false,
             // `calculateVehicleMoveUrgency`: a driver moves the hull; a passenger
             // moves only when someone drives it (x2.5 of the bot driver's when
             // its order differs -- the driver's order is taken as the same).
@@ -435,7 +439,8 @@ export function createBotUnits(env) {
     const byDoor = spawnSeatIndex.byDoor;
     const far = SPAWN_SEAT_REACH_AI + 50;   // a door's matrix may be a tick old
     const idOf = door => `${door.vehicle.uuid}:${door.seatId}`;
-    const door = findEntryPoint(env.entryPoints(false), SPAWN_SEAT_REACH_AI, {
+    const entries = env.entryPoints(false);
+    const door = findEntryPoint(entries, SPAWN_SEAT_REACH_AI, {
       open: e => {
         const m = e.node.matrixWorld.elements;
         if (Math.abs(m[12] - at[0]) > far || Math.abs(m[14] - at[2]) > far) return false;
@@ -448,7 +453,14 @@ export function createBotUnits(env) {
         return Math.hypot(_entryWorld.x - at[0], _entryWorld.y - at[1], _entryWorld.z - at[2]);
       },
     });
-    if (door) return byDoor.get(idOf(door));
+    // Local mod (craft-davits.js): a landing craft's spawns crew one craft at a time.
+    if (door) {
+      const entryOf = new Map(entries.map(e => [idOf(e), e]));
+      return crewSeat(byDoor.get(idOf(door)), list, c => {
+        const e = entryOf.get(c.id);
+        return !!e && units.seatHolder(e.vehicle, e.seatId) == null;
+      });
+    }
     return spawn.enterOnSpawn ? null : SPAWN_STANDS;
   };
 
@@ -631,7 +643,7 @@ export function createBotUnits(env) {
     }
     const ext = kept.ext;
     return {
-      type: c?.strType ?? ai?.strType ?? p.vehicleStrType ?? 'LightArmour', air: kind === 'air',
+      type: c?.strType ?? ai?.strType ?? p.vehicleStrType ?? 'LightArmour', air: kind === 'air', template: c?.template ?? ai?.name,
       table: c?.strengths ?? {}, maxSpeed: ai?.maxSpeed ?? 0,
       seats: c?.seats ?? cands.map(x => ({ seatId: x.seatId, table: x.strengths, occupied: !!x.occupiedBy, strType: x.strType })),
       enemyManned: true, mobile: kind !== 'gun', vehicle: true, large: kind === 'ship', extents: ext,

@@ -136,7 +136,8 @@ label.opt {
   background: var(--ch-ink);
 }
 #crosshair .ch-dot { display: none; width: var(--ch-ux); height: var(--ch-uy); left: 0; top: 0; }
-#crosshair.ch-centre .ch-dot { display: block; }
+/* Local mod (features/moving-crosshair-spread): no centre point on the cross,
+   whatever the server says; the four lines alone (the owner, 2026-12-14). */
 #crosshair.ch-icon .ch-dot { display: block; }
 /* `ch-art` is the pack's `hk` loaded, and stays once it has: it retires the
    icon's fallback dot only, never the cross's centre point after a swap. */

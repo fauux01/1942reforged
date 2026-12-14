@@ -1,3 +1,4 @@
+import { objectiveFlag } from './air-tasking.js';
 // A bot's plans: the winning behaviour's plan generators (Idle, MoveTo,
 // Fire, Scout, TakeCover, Avoid and the medic's Special) and the plan
 // interpreter that runs a plan's actions each tick through the infantry
@@ -11,6 +12,7 @@ import { firingPose, firePlanFor, fireApproachStep, choseWeapon, FIRE, FIRE_APPR
 import { SCOUT, TAKE_COVER, MEDIC } from './bot-behaviours.js';
 import { planeFireMode, PLANE_FIRE, boatControl, BOAT } from './bot-vehicle-air.js';
 import { freeLevel } from './nav-grid.js';
+import { holdForCrew } from './craft-davits.js';
 import { hullDecision, VEHICLE_YAW_SIGN } from './bot-route.js';
 import { AIM_COUNTS_MAX, wrapAngle, faceTarget, turretAimAt, turretMiss, precisionFor, precisionHolds, targetShape,
   gunSeatAim, gunSeatIndirectLine, aimerOnlyHolds } from './bot-aim.js';
@@ -704,7 +706,7 @@ export function firePlanDone(bot, plan, now) {
     // The loop's conditions: the target exists with health, the magazine
     // is not dry, and the plane is within the battle zone.
     if (bot.world?.armorOf?.(plan.targetId)?.destroyed) return true;
-    if (!bot.world?.players?.get(plan.targetId)) return true;
+    if (!bot.world?.players?.get(plan.targetId) && !objectiveFlag(bot.world, plan.targetId)) return true;
     if (bot.magazineEmpty) return true;
     return false;
   }
@@ -928,6 +930,11 @@ export function steerBoat(bot, x, z, speed = 1) {
   const dz = z - bot.position[2];
   if (dx * dx + dz * dz < 1e-8) { bot.moveForward = 0; return; }
   const m = bot.vehicle;
+  // Local mod (craft-davits.js): a landing craft still in its davit waits for a crew before the helm opens up.
+  if (holdForCrew(bot, m, bot.vehicleCandidates, bot._now ?? 0)) {
+    bot.moveForward = 0; bot.moveStrafe = 0;
+    return;
+  }
   if (m.drive) m.drive.aiPhysics = true;
   const st = m.drive?.state;
   const nav = bot._nav();
@@ -1109,9 +1116,16 @@ function aimUp(bot, p) {
   return st === 'prone' ? AIM_UP.prone : st === 'crouch' ? AIM_UP.crouch : AIM_UP.stand;
 }
 
+function targetPoint(bot, action, player) {
+  if (!bot.vehicle && bot.waypoints?.tactical && action.targetId === bot.firingTarget) {
+    return bot.senses?.memory?.get(action.targetId)?.pos ?? action.targetPos;
+  }
+  return playerPosition(player) ?? action.targetPos;
+}
+
 export function execMouseTurretAimAt(bot, action) {
   const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
-  const pos = playerPosition(p) ?? action.targetPos;
+  const pos = targetPoint(bot, action, p);
   if (!pos) return true;
   if (bot.vehicle && bot.vehicle.kind !== 'air') {
     const tv = p?.vehicle?.state?.velocity ?? p?.soldier?.body?.body?.velocity;
@@ -1122,7 +1136,20 @@ export function execMouseTurretAimAt(bot, action) {
     const aim = turretAimAt(bot, at, vel);
     if (aim) { aim.targetId = action.targetId ?? null; return true; }
   }
-  const aim = faceTarget(bot._aimOrigin(), [pos[0], pos[1] + aimUp(bot, p), pos[2]]);
+  let point = pos;
+  if (!bot.vehicle && bot.waypoints?.tactical && action.targetId && action.targetId === bot.firingTarget) {
+    const now = bot._now ?? 0;
+    let track = bot._handTrack;
+    if (!track || track.id !== action.targetId || now - track.at > 0.6) {
+      track = bot._handTrack = { id: action.targetId, at: now, pos: [...pos] };
+    } else {
+      const ease = -Math.expm1(-Math.max(0, now-track.at) / (bot.aimDownSights ? 0.12 : 0.2));
+      for (let i=0; i<3; i++) track.pos[i] += (pos[i]-track.pos[i]) * ease;
+      track.at = now;
+    }
+    point = track.pos;
+  }
+  const aim = faceTarget(bot._aimOrigin(), [point[0], point[1] + aimUp(bot, p), point[2]]);
   bot._aimLook(aim.yaw, aim.pitch, action.maxCounts ?? AIM_COUNTS_MAX);
   return true;
 }
@@ -1137,6 +1164,20 @@ export function execMouseTurretLookAt(bot, action) {
     // ahead swung the turret off by a few degrees each time, which a slow
     // turret (the M10's scale 1 count) never won back, and it never fired.
     execMouseTurretAimAt(bot, { targetId: bot.firingTarget, targetPos: bot.targetPosition });
+    // Driving owns the tracks. Let the existing gun plan operate the
+    // independently controlled turret while a navigation order is active.
+    if (bot._tacticalDoctrine && bot.vehicle?.drives && bot.vehicle.kind === 'tank'
+        && bot._turretAim?.targetId === bot.firingTarget && bot.targetPosition) {
+      const gun = bot.weapons?.[bot.weaponIndex];
+      const at = bot.targetPosition, here = bot.position;
+      if (gun?.maxRange > 0 && Math.hypot(at[0]-here[0], at[1]-here[1], at[2]-here[2]) <= gun.maxRange) {
+        if (action.gun?.targetId !== bot.firingTarget || action.gun.weaponIndex !== bot.weaponIndex) {
+          action.gun = { targetId: bot.firingTarget, weaponIndex: bot.weaponIndex };
+        }
+        action.gun.targetPos = at;
+        execTrigger(bot, action.gun, bot._now);
+      }
+    }
     return true;
   }
   if (action.ahead) {
@@ -1165,7 +1206,7 @@ export function execMouseTurretLookAt(bot, action) {
  */
 export function execTrigger(bot, action, now) {
   const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
-  const pos = playerPosition(p) ?? action.targetPos;
+  const pos = targetPoint(bot, action, p);
   if (!pos) return true;
   // Local mod: an attacking man's legs keep to his route while he aims and
   // shoots (`fireAndMove`).
@@ -1264,11 +1305,12 @@ export function execTrigger(bot, action, now) {
     if (!friendInLine(bot, bot._eye(), aimAt)) { bot.isFiring = true; TRIGGER_STATS.lobbed++; }
     return false;
   }
-  if (aligned && lineClear) {
+  const memory = bot.waypoints?.tactical && !bot.vehicle && bot.senses?.memory?.get(action.targetId);
+  if (aligned && lineClear && (!memory || memory.seen)) {
     if (lob) TRIGGER_STATS.lobbed++;
     if (!friendInLine(bot, bot._eye(), aimAt)) {
       bot.isFiring = true;
-      if (bot.waypoints?.tactical) { TRIGGER_STATS.fired++; if (!advancing) combatStrafe(bot, pos, now); }
+      if (bot.waypoints?.tactical) { TRIGGER_STATS.fired++; if (!advancing && !bot._brain?.owns) combatStrafe(bot, pos, now); }
     }
     else if (bot.waypoints?.tactical) TRIGGER_STATS.friend++;
   } else if (aligned && suppressing(bot, action, now) && !friendInLine(bot, bot._eye(), aimAt)) {
@@ -1418,7 +1460,7 @@ export const FRIEND_BESIDE = 2;
 function explosive(w, bot) {
   if (!w || w.healing) return false;
   if (w.indirect) return true;
-  if (/MainGun|shreck|Bazooka|Grenade|Satchel|Molotov|Mortar|PIAT|Gewehr_?Granate/i.test(w.name ?? '')) return true;
+  if (/MainGun|shreck|Bazooka|Panzerfaust|Grenade|Satchel|Molotov|Mortar|PIAT|Gewehr_?Granate/i.test(w.name ?? '')) return true;
   return !bot.vehicle && w.rounds != null && w.rounds > 0 && w.rounds < 10 && (w.maxRange ?? 0) > 5;
 }
 

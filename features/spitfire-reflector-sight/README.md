@@ -210,3 +210,18 @@ nose; the guns follow it), the Spitfire `headUp 0.02, viewUp -0.4, aimUp
 -0.4, size 0.5`.
 
 Published as version d15ab708 (2026-11-21, the owner: "Publish now"): the 10 changed files and both horn samples read back from the live site byte for byte.
+
+## WebGPU: the reticle z-fought the glass (2026-12-14)
+
+Owner's report: the fighters' gun sight flickering on the WebGPU renderer.
+The reticle lies on the pane's own surface, which writes depth. On WebGL
+it sits a hair toward the eye through `polygonOffset`. three r169's WebGPU
+renderer ignores `polygonOffset` entirely, so the reticle lost the depth
+test to the glass on some frames.
+
+In a Zero at 80 m/s, the reticle's brightness dropped to the bare
+background (154, against 200-216) on some frames. `reflector-sight-tsl.js`
+now lifts its vertices 4 mm toward the eye in the vertex stage. Over 90
+frames after the fix the lowest reading was 204. The 204-220 ripple left is
+the propeller disc behind it.
+

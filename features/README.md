@@ -52,6 +52,8 @@ folder answers.
 | [fhswe-mechanics-audit](fhswe-mechanics-audit/README.md) | fix | Which mechanics did the owner's FHSWEurope and FHSW play-test of 2026-10-14 turn up (a plane sunk into its hangar floor, streaked buildings, seat spawns, ammo selectors, sights, seaplanes, torpedoes, rearm points, the loading pause), how far does each reach over every tree's exported levels, and what now gates it? |
 | [level-bake-layers](level-bake-layers/README.md) | pipeline | Which layer and command ship a given level-data change without a full re-bake? |
 | [water-look](water-look/README.md) | build | How does the local copy draw a moving sea, with waves, ripples, glitter and shore foam? |
+| [water-sim](water-sim/README.md) | build | How do boats push real waves and foam into the sea on WebGPU? |
+| [plane-wingtip-vapour](plane-wingtip-vapour/README.md) | build | Why did rear gunners bail out mid-flight, and how are wingtip vapour and sea spray drawn? |
 | [level-reflection-cube-and-water-depth](level-reflection-cube-and-water-depth/README.md) | fix | Why did most mod levels' water draw flat and unreflecting, and why was the depth map mirrored? |
 | [level-archive-mounts](level-archive-mounts/README.md) | fix | How does a level bake find another level's meshes, a level's own textures and templates, and the spawn points buildings carry? |
 | [terrain-edge-wrap](terrain-edge-wrap/README.md) | build | What does the engine draw past the heightmap's edge, and how does the viewer repeat the terrain and the sea there without a re-bake? |
@@ -84,6 +86,9 @@ folder answers.
 | [tree-foliage-billboards](tree-foliage-billboards/README.md) | fix | Why did trees render as bare sticks, and how are far billboards drawn? |
 | [graphics-presets](graphics-presets/README.md) | build | How can a tester switch the extras off without reloading: Low, Medium, High and a Classic preset (retail High, none of our additions), dynamic light and frame pacing toggles, and a Performance panel button in Options? |
 | [grass-density-map](grass-density-map/README.md) | build | How does grass grow where a painted map says (red how much, green how tall, blue how dry; Bocage first), with flowers and rocks from a second map, none on steep slopes (Iwo Jima, painted from the ground's colour), a `?grasstune` tuner, and what does it cost a frame? |
+| [grass-range-bench](grass-range-bench/README.md) | build | Can the tufts and cards reach further without costing frame rate, measured with the bench on Bocage and El Alamein, and what did High's ranges become? |
+| [tree-range-bench](tree-range-bench/README.md) | build | How far can placed trees stay real 3D trees before their flat cards, measured on Kursk's forest, and what did the range become? |
+| [sticky-explosives](sticky-explosives/README.md) | build | How does the engineer's pack stick to a vehicle and ride with it, and how is it set off from the driver's seat? |
 
 ### Soldiers: movement, animation, cameras
 
@@ -184,6 +189,7 @@ folder answers.
 | [ragdoll-deaths](ragdoll-deaths/README.md) | build | When does a dying bot fall as a ragdoll instead of playing the death clip, and what does it cost? |
 | [gore](gore/README.md) | build | Where do bots bleed, which hits take off a limb or burst a head, and how are lost limbs drawn? |
 | [combat-light](combat-light/README.md) | build | How do gunfire and blasts light the scene, which rounds draw tracers, and where does the ash and ember air come from? |
+| [first-person-tracers](first-person-tracers/README.md) | build | Why was a rifle's tracer invisible from first person, and how does the player's own streak now run from the gun and never go end-on? |
 | [gfx-lab](gfx-lab/README.md) | build | What does El Alamein look like with live sun shadows, ambient occlusion and blast shadows instead of the baked lightmaps (the map page's standard since round 25, off with `?gfx=0`, viewer-4x)? |
 | [berlin-lighting-and-depth](berlin-lighting-and-depth/README.md) | build | What gives Berlin's rubble depth, and the engine's missing specular term, from the art and `.rs` data already extracted (viewer-4x)? |
 | [ttf-menu-faces](ttf-menu-faces/README.md) | build | Can the menus, HUD and console draw Trebuchet MS from the TTF instead of the blocky bitmap faces, keeping the small pixel face (viewer-4x)? |
@@ -224,6 +230,7 @@ folder answers.
 | [mobile-four-finger-controls](mobile-four-finger-controls/README.md) | research | What should each of the four fingers control on the map page's touch layout? |
 | [bf1942-madness-mod](bf1942-madness-mod/README.md) | design | Why does a Bar 1918 fire artillery rounds on Desert Rose, and can a mod keep that quirk on purpose? |
 | [crosshair-hit-marks](crosshair-hit-marks/README.md) | build | When do crosshair hit marks appear, and why do tank shells land off-cross? |
+| [moving-crosshair-spread](moving-crosshair-spread/README.md) | build | How does the hip-fire cross (and the rounds) open on a sprint and in the air, on top of the engine's deviation, and where did the centre dot go? |
 | [hit-direction-wash](hit-direction-wash/README.md) | build | How does retail draw the red damage wash and hit-direction arc? |
 | [mine-warning-icon](mine-warning-icon/README.md) | build | When does the HUD's mine icon show, and whose mines light it? |
 | [vehicle-crew-names](vehicle-crew-names/README.md) | build | When does the HUD list who shares your vehicle, and what does it show? |
@@ -333,6 +340,7 @@ folder answers.
 | [bot-fight-performance](bot-fight-performance/README.md) | build | Where does frame time go in a 16-bot fight, and what is left? |
 | [benchmark-63-bots](benchmark-63-bots/README.md) | build | How fast is a 63-bot match, measured the same way on every machine, and what did the first pass cut? |
 | [performance-60fps](performance-60fps/README.md) | fix | Why did 64-bot matches sit at 30 fps, what costs the frame, and what was cut? |
+| [sixty-fps-rearchitecture](sixty-fps-rearchitecture/README.md) | plan | What structural changes (threads, GPU crowds, render bundles) can take 63-bot matches to a stable 60 fps? |
 | [webgpu-feasibility](webgpu-feasibility/README.md) | research | Would moving the map page to three.js's WebGPURenderer make it faster, what would the port and the r169 -> current upgrade cost, and should we do it? |
 | [twelve-bot-performance-sweep](twelve-bot-performance-sweep/README.md) | build | Why did twelve bots on Bocage cut sound, show black squares and stutter? |
 | [webgl-context-restore](webgl-context-restore/README.md) | fix | How does the map page keep playing when the GPU takes its WebGL context, without a reload? |
@@ -475,3 +483,8 @@ folder answers.
 - [market-garden-airlift](market-garden-airlift/README.md) — a stream of damageable C-47s flies south to north over Market Garden; the air spawn puts you in a cabin, the stick goes out one man a second over Allied-held ground with static-line chutes, Allied bots board too and sit on the benches, the human sits holstered, and flak and rounds can bring the planes down
 - [m3-grease-gun](m3-grease-gun/README.md) — the owner's M3 Grease Gun made a game asset: textured (baked parkerized steel), low poly (2.2k triangles, full-detail symmetric sights), in the StG 44's frame and node names with the magazine, trigger, stock, dust cover and bolt as their own nodes, stock and dust-cover clips; the US medics' switch (Thompson or M3) on eight late-war maps, and the M1 Garand as the US engineer's standard rifle
 - [m2-flamethrower](m2-flamethrower/README.md) — the M2-2 flamethrower as the US assault's second kit: the owner's reduced model (gun, tanks, rigged hose laid round the hip each frame), carried at the hip, lobbing slow burning gel that lights ground fires, in bursts held by the heat
+- [panzerfaust](panzerfaust/README.md) — the Panzerfaust 60 in the German assault kit, slot 5 beside his grenades, carried on his back (the empty tube after the shot): the owner's model on the bazooka's rigs, one throwaway shot at 45 m/s, a leaf sight stepped for 30 / 60 / 80 m
+- [launcher-backblast](launcher-backblast/README.md) — the blast out of the back of the bazooka, Panzerschreck and Panzerfaust: a jet of smoke and the dust it lifts (heavier fired prone), damage by distance and angle behind the tube (deadly within 2-3 m), a wall close behind throwing it back at the firer, and grit, shake and ringing for a man caught in it
+- [supply-bags](supply-bags/README.md) — thrown medic and ammo bags (Battlefield 2 style): the medic's and the engineer's right button, a finite pool shared by everyone it serves, 45 s on the ground, two carried, restocked at the map's depots, points for the thrower, bots that throw them
+- [ocean-fft](ocean-fft/README.md) — the simulated sea on WebGPU (`?ocean=fft`): web-ocean's FFT wave spectrum cut to three scales, its sun glitter that holds from the cockpit to 300 m up, whitecaps where crests fold; ~0.5 ms a frame
+- [terrain-mesh-detail](terrain-mesh-detail/README.md) — the ground smoothed and given fractal detail by ground type (fields, beach, dunes, rock, forest floor, rubble) only where the grass and scatter masks are painted, faded to zero at every edge; collider and drawn mesh one 2 m lattice; 2/4/8 m LOD per patch; `?terraindetail=0`

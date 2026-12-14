@@ -28,6 +28,7 @@ export function creditSections({ owner = PROJECT_LINKS.owner } = {}) {
     ]],
     ['Open source', [
       ['Libraries', 'three.js and the other open-source libraries used', 'Licences are listed in the repository.'],
+      ['Ocean waves', 'web-ocean, by Maksymilian Dendura', 'github.com/noniv/web-ocean  ·  MIT License. The wave spectrum, FFT and sun glitter of the simulated sea (?ocean=fft), cut to three scales for the game.'],
     ]],
     ['The original game', [
       ['Battlefield 1942  (2002)', 'Digital Illusions CE (DICE)', 'Developer. Published by Electronic Arts Inc. Maps, models, textures, sounds and music come from the original game.'],
@@ -43,6 +44,8 @@ export function creditSections({ owner = PROJECT_LINKS.owner } = {}) {
       ['PPSh-41', 'Michael Egorov, on Sketchfab', 'sketchfab.com/3d-models/ppsh-41-4b17940cceeb4e5da0bc4f4631d6d719  ·  CC Attribution (CC BY 4.0). Changed: reduced for the game, the jacket vents and drum detail baked into the texture, fitted to the game\'s hands and animations.'],
       ['M3 Grease Gun', 'FPReloads, on Sketchfab', 'sketchfab.com/3d-models/m3-grease-gun-58ff75f71cc04ecda241915e042917ff  ·  CC Attribution (CC BY 4.0). Changed: reduced for the game, fitted to the game\'s hands and animations.'],
       ['M2-2 flamethrower', 'Lorenzo Dragotto, on Sketchfab', 'sketchfab.com/3d-models/flamethrower-m2-2-daa437671b3e48379b198489fe795fb9  ·  CC Attribution (CC BY 4.0). Changed: reduced and retextured for the game, split into gun, tanks and hose, the hose rigged to hang between them.'],
+      ['Panzerfaust', 'Tactical_Beard, on Sketchfab', 'sketchfab.com/3d-models/ww2-german-panzerfaust-b3e273099e8f4ef2ac59536c902adbac  ·  CC Attribution (CC BY 4.0). Changed: scaled to a Panzerfaust 60\'s size, fitted to the game\'s hands and animations.'],
+      ['Medic and ammo bags', '1942 Reforged', 'Original models made for this game: the bags the medic and the engineer throw.'],
       ['Explosion flipbooks', 'Unity Technologies, Unity Labs', 'Explosion01 and Explosion02 from the free Unity Labs VFX assets, packed into the fireball sheet.'],
       ['Close-up flame idea', '@wolffo/three-fire', 'MIT License. A flame drawn as a box raymarched through noise; the shader here is written for this game.'],
     ]],

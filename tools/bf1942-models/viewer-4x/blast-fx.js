@@ -152,7 +152,8 @@ void main() {
     cell = aD.z + f0;
   } else if ( mode == ${MODE_FLAME}.0 ) {
     // A tongue stands on its base, upright, and flickers.
-    float fl = sin( uTime * 17.0 + aF.y * 40.0 ) * 0.5 + sin( uTime * 29.0 + aF.y * 13.0 ) * 0.5;
+    // Half the old rate (17, 29), the owner, 2026-12-14: far too fast.
+    float fl = sin( uTime * 8.5 + aF.y * 40.0 ) * 0.5 + sin( uTime * 14.5 + aF.y * 13.0 ) * 0.5;
     size *= 0.85 + 0.15 * fl;
     alpha *= sin( 3.14159 * t );
     right = normalize( vec3( right.x, 0.0, right.z ) + 1e-4 );
@@ -295,7 +296,7 @@ void main() {
     // phase and mirrored at random, so a bed of them never flickers in step.
     float qx = vSeed > 0.5 ? 1.0 - vQuad.x : vQuad.x;
     float qy = clamp( vQuad.y, 0.0, 1.0 );
-    float fr = fract( uTime * 2.6 + vSeed * 7.3 ) * 16.0;
+    float fr = fract( uTime * 1.3 + vSeed * 7.3 ) * 16.0;   // 1.3 loops a second (was 2.6)
     float f0 = floor( fr );
     float f1 = mod( f0 + 1.0, 16.0 );
     vec2 c0 = vec2( mod( f0, 4.0 ), floor( f0 / 4.0 ) );
@@ -927,7 +928,9 @@ export function createBlastFx(page) {
       const dist = cam ? Math.hypot(cam.x - s.x, cam.y - s.y, cam.z - s.z) : 0;
       const lod = dist > 300 ? 0 : dist > 150 ? 0.1 : dist > 60 ? 0.3 : dist > 30 ? 0.6 : 1;
       if (lod > 0 && !BLAST_FX.flames.on) {
-        s.carryF += dt * (s.ground ? 10 : 16) * fl * k * lod;
+        // Half the rate of tongues living twice as long: the same bed of
+        // flame at half the speed (the owner, 2026-12-14: far too fast).
+        s.carryF += dt * (s.ground ? 5 : 8) * fl * k * lod;
         while (s.carryF >= 1) {
           s.carryF -= 1;
           if (fireBudget <= 0) { s.carryF = 0; break; }
@@ -939,18 +942,18 @@ export function createBlastFx(page) {
           const mid = 1 - d / Math.max(R, 1e-3);
           const h = rand(0.8, 1.5) * Math.sqrt(fl) * (s.ground ? 2.1 : 3.4) * (0.5 + 0.5 * k) * (0.6 + 0.5 * mid);
           emit(MODE_FLAME, CELL_FLAME, s.x + Math.cos(a) * d, s.y - 0.05, s.z + Math.sin(a) * d,
-            0, 0, 0, rand(0.8, 1.6), h, h * 0.85, 1.5, 0,
+            0, 0, 0, rand(1.6, 3.2), h, h * 0.85, 1.5, 0,
             1, 1, 1, 0.95, 0, 0, 0.3);
         }
         // A white-hot heart at the foot.
-        s.carryG = (s.carryG ?? 0) + dt * (s.ground ? 12 : 18) * fl * k * lod;
+        s.carryG = (s.carryG ?? 0) + dt * (s.ground ? 6 : 9) * fl * k * lod;
         while (s.carryG >= 1) {
           s.carryG -= 1;
           if (fireBudget <= 0) { s.carryG = 0; break; }
           fireBudget--;
           const a = Math.random() * 6.283, d = Math.random() * 0.35 * fl;
           emit(MODE_GLOW, CELL_GLOW, s.x + Math.cos(a) * d, s.y + 0.25 * fl, s.z + Math.sin(a) * d,
-            0, rand(0.6, 1.4), 0, rand(0.12, 0.22), 0.55 * fl, 0.85 * fl, 2, 0,
+            0, rand(0.3, 0.7), 0, rand(0.24, 0.44), 0.55 * fl, 0.85 * fl, 2, 0,
             1, 0.62, 0.25, 0.7, 1.4, 0, 0.3);
         }
       }

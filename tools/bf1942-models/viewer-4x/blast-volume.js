@@ -23,6 +23,8 @@
 // `?blastvol=0` turns it off; every blast is then a card.
 
 import * as THREE from './vendor/three.module.js';
+import { GPU } from './gpu-renderer.js';
+import { createVolumeNode } from './blast-volume-tsl.js';
 import { blastFogUniforms, blastDepthUniforms, BLAST_FOG_DEFINES, BLAST_FOG_VERTEX, BLAST_FOG_FRAGMENT, BLAST_DEPTH_FRAGMENT } from './blast-fog.js';
 
 const VERT = /* glsl */`
@@ -174,7 +176,7 @@ export function createBlastVolume(page, shared, config) {
     // wall in front hides it); from inside its far side, untested (the near
     // side is behind the eye). Swapping the material, not its `side`, keeps
     // the second program from compiling the first time the camera walks in.
-    const mat = (inside) => new THREE.ShaderMaterial({
+    const mat = (inside) => GPU ? createVolumeNode(uniforms, inside) : new THREE.ShaderMaterial({
       vertexShader: VERT, fragmentShader: FRAG, uniforms, transparent: true, depthWrite: false,
       defines: { ...BLAST_FOG_DEFINES }, fog: true,
       side: inside ? THREE.BackSide : THREE.FrontSide, depthTest: !inside,

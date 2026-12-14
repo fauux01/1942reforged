@@ -29,7 +29,7 @@
 // fixed: see `fireShot` on muzzle alternation.
 
 import * as THREE from './vendor/three.module.js';
-import { CONTRAIL, createSmokeRibbons, JET_SMOKE, PLANE_SMOKE, ROUND_STREAK, SHELL_TRAIL } from './smoke-ribbon.js';
+import { CONTRAIL, createSmokeRibbons, JET_SMOKE, PLANE_SMOKE, ROUND_STREAK, SHELL_TRAIL, WINGTIP } from './smoke-ribbon.js';
 import { idleFirePose } from './idle-vehicle.js';
 import { salvo } from './bomb-release.js';
 import { advanceGroups, FLASH_RAMP_MAX, RECOIL_KICK_SCALE } from './gun-cycle.js';
@@ -97,6 +97,8 @@ export class GunFire {
     // `vehicle-wrecks.js`.
     this.planeSmoke = createSmokeRibbons(this, PLANE_SMOKE);
     this.contrails = createSmokeRibbons(this, CONTRAIL);
+    // Local mod (features/plane-wingtip-vapour): wingtip lines in hard turns.
+    this.wingtips = createSmokeRibbons(this, WINGTIP);
     this.tracerPool = [];
     // What a round runs into. A `WorldCollider` from `collision.js`, or null —
     // the model browser fires a model on a turntable with no world around it,
@@ -274,6 +276,7 @@ export class GunFire {
     this.shellTrails?.clear();
     this.planeSmoke?.clear();
     this.contrails?.clear();
+    this.wingtips?.clear();
     for (const impact of this.impacts) {
       this.scene.remove(impact.mesh);
       impact.mesh.visible = false;
@@ -543,6 +546,7 @@ export class GunFire {
     if (this.shellTrails) { this.shellTrails.tick(dt); if (this.shellTrails.count) active = true; }
     if (this.planeSmoke) { this.planeSmoke.tick(dt); if (this.planeSmoke.count) active = true; }
     if (this.contrails) { this.contrails.tick(dt); if (this.contrails.count) active = true; }
+    if (this.wingtips) { this.wingtips.tick(dt); if (this.wingtips.count) active = true; }
     if (advanceImpacts(this, dt)) active = true;
     return active;
   }
