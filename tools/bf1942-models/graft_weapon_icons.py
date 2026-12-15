@@ -50,6 +50,19 @@ ICONS = {
     # drums) for the class screen's MG 42 assault.
     "icon_mg42lmg": "Weapon/Icon_mg42lmg.tga",
     "icon_assault_mg42": "Kits/Icon_assault_mg42.tga",
+    # The owner's renders of 2026-12-15: the weapon bar's PPSh-41, M1 Carbine,
+    # M3 Grease Gun, M2 flamethrower and Panzerfaust, the ammo bag's HUD
+    # picture (supply-bags-page.js), and the class screen's four new kits.
+    "icon_ppsh41": "Weapon/Icon_ppsh41.tga",
+    "icon_m1carbine": "Weapon/Icon_m1carbine.tga",
+    "icon_m3greasegun": "Weapon/Icon_m3greasegun.tga",
+    "icon_m2flamethrower": "Weapon/Icon_m2flamethrower.tga",
+    "icon_panzerfaust": "Weapon/Icon_panzerfaust.tga",
+    "icon_ammobag": "Weapon/Icon_ammobag.tga",
+    "icon_medic_ppsh41": "Kits/Icon_medic_ppsh41.tga",
+    "icon_engineer_m1carbine": "Kits/Icon_engineer_m1carbine.tga",
+    "icon_medic_m3greasegun": "Kits/Icon_medic_m3greasegun.tga",
+    "icon_assault_m2flamethrower": "Kits/Icon_assault_m2flamethrower.tga",
 }
 
 MODS = ("xpack1", "xpack2")
@@ -84,7 +97,7 @@ def entry(name: str) -> dict:
         "file": published_name(name),
         # The menu's own size, as the 4x tree lists its weapon icons.
         "size": [64, 64],
-        "source": f"local: weapon-icons/{name}.png (the owner's render, 2026-11-21)",
+        "source": f"local: weapon-icons/{name}.png (the owner's render)",
         "ref": ICONS[name],
     }
 

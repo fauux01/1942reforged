@@ -60,7 +60,7 @@ export const KIT_SWAPS = {
     // late in the war ("carry a couple of grenades and the panzerfaust").
     // The anti-tank kit keeps its Panzerschreck. `?panzerfaust=0` leaves it out.
     ...(params.get('panzerfaust') === '0' ? [] : [{ cls: 'Assault', kits: ['German_Assault', 'German_Assault_Desert'],
-      weapon: { German: 'Panzerfaust' }, icon: 'weapon/Icon_panzerschreck.tga' }]),
+      weapon: { German: 'Panzerfaust' }, icon: 'Weapon/Icon_panzerfaust.tga' }]),
   ],
   /** Kit -> { shipped weapon: its stand-in }. */
   kits: {
@@ -77,6 +77,11 @@ export const KIT_SWAPS = {
   },
   /** Kit -> items taken out of it (its slot, its bar icon). */
   removes: {},
+  /** Kit -> its class-screen picture, for a kit whose gun changed (the
+   *  owner's render of 2026-12-15: the Soviet medic with the PPSh-41). */
+  kitIcons: {
+    ...(params.get('ppsh') === '0' ? {} : { Rus_Medic: 'Kits/Icon_medic_ppsh41.tga' }),
+  },
   /**
    * A class's second kit, picked on the class screen with a switch on the
    * class's row, as Battlefield 2 gave each class two (the owner,
@@ -121,7 +126,7 @@ export const KIT_SWAPS = {
       const rifle = base !== 'USMarine_Engineer' && params.get('garand') === '0' ? ['No4', 'No. 4'] : ['M1Garand', 'M1 Garand'];
       return [base, [
         ...(params.get('carbine') === '0' ? [] : [{ id: 'carbine', base: rifle[1], label: 'M1 Carbine', swaps: { [rifle[0]]: 'M1Carbine' },
-          botShare: 0.4, levels: ['omaha_beach', 'battle_of_the_bulge', 'market_garden', 'anzio', 'salerno', 'gothic_line', 'coral_sea', 'midway'] }]),
+          kitIcon: 'Kits/Icon_engineer_m1carbine.tga', botShare: 0.4, levels: ['omaha_beach', 'battle_of_the_bulge', 'market_garden', 'anzio', 'salerno', 'gothic_line', 'coral_sea', 'midway'] }]),
         ...(params.get('shotgun') === '0' ? [] : [{ id: 'shotgun', base: rifle[1], label: 'Shotgun', swaps: { [rifle[0]]: 'Shotgun' },
           kitIcon: SHOTGUN_KIT_ICON, botShare: 0.3, levels: ['guadalcanal', 'iwo_jima', 'wake', 'invasion_of_the_philippines', 'bocage', 'eagles_nest', 'mimoyecques', 'peenemunde'] }]),
       ]];
@@ -138,7 +143,8 @@ export const KIT_SWAPS = {
     ...(params.get('m3') === '0' ? {} : Object.fromEntries(['US_Medic', 'USMarine_Medic'].map(base => [base, {
       // As common among the medic bots as the Thompson (`even`: not held
       // under the base kit's count, kit-variants.js).
-      id: 'm3', base: 'Thompson', label: 'M3 Grease Gun', swaps: { Thompson: 'M3GreaseGun' }, botShare: 0.5, even: true,
+      id: 'm3', base: 'Thompson', label: 'M3 Grease Gun', swaps: { Thompson: 'M3GreaseGun' },
+      kitIcon: 'Kits/Icon_medic_m3greasegun.tga', botShare: 0.5, even: true,
       levels: ['bocage', 'market_garden', 'battle_of_the_bulge', 'iwo_jima', 'gothic_line', 'eagles_nest',
         'mimoyecques', 'peenemunde'],
     }]))),
@@ -149,7 +155,8 @@ export const KIT_SWAPS = {
     // Few bots take it, always fewer than the BAR (kit-variants.js).
     // `?m2=0` leaves the assault with its BAR alone.
     ...(params.get('m2') === '0' ? {} : Object.fromEntries(['Us_Assault', 'UsMarine_Assault'].map(base => [base, {
-      id: 'm2', base: 'BAR', label: 'M2 Flamethrower', swaps: { Bar1918: 'M2Flamethrower' }, botShare: 0.2,
+      id: 'm2', base: 'BAR', label: 'M2 Flamethrower', swaps: { Bar1918: 'M2Flamethrower' },
+      kitIcon: 'Kits/Icon_assault_m2flamethrower.tga', botShare: 0.2,
       levels: ['guadalcanal', 'iwo_jima', 'wake', 'midway', 'coral_sea', 'invasion_of_the_philippines'],
     }]))),
   },
@@ -191,8 +198,12 @@ export const ICONS = params.get('weaponicons') === '0' ? {} : {
   // The Marine kits' own Garand icon, for the US Army engineer's Garand,
   // which takes the No. 4's slot and icon (`kits`).
   M1Garand: 'Weapon/icon_m1_garand.tga',
-  // The Panzerschreck's until it has its own.
-  Panzerfaust: 'weapon/Icon_panzerschreck.tga',
+  // The owner's renders, 2026-12-15 (graft_weapon_icons.py).
+  Panzerfaust: 'Weapon/Icon_panzerfaust.tga',
+  PPSh41: 'Weapon/Icon_ppsh41.tga',
+  M1Carbine: 'Weapon/Icon_m1carbine.tga',
+  M3GreaseGun: 'Weapon/Icon_m3greasegun.tga',
+  M2Flamethrower: 'Weapon/Icon_m2flamethrower.tga',
 };
 
 /** A stand-in's name where the game shows one (the kill line, `comms.js`):
@@ -323,6 +334,10 @@ export function applyKitSwaps(data, missing = new Set()) {
     if (Array.isArray(kit.items)) kit.items = kit.items.filter(i => !out.has(i));
     if (Array.isArray(kit.weapons)) kit.weapons = kit.weapons.filter(w => !out.has(w?.weapon));
     if (Array.isArray(kit.weaponIcons)) kit.weaponIcons = kit.weaponIcons.filter(i => !icons.has(i));
+  }
+  for (const [kitName, icon] of Object.entries(KIT_SWAPS.kitIcons ?? {})) {
+    const kit = data.kits[kitName];
+    if (kit) kit.kitIcon = { ...(kit.kitIcon ?? {}), icon };
   }
   for (const [kitName, swaps] of perKit) {
     const kit = data.kits[kitName];

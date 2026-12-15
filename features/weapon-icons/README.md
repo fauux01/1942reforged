@@ -64,3 +64,22 @@ too.
 - Not looked at in a Road to Rome or Secret Weapons level in the browser.
 - The kill feed and the deploy screen show no weapon pictures, so nothing
   there changed.
+
+## The second set (2026-12-15)
+
+The owner's renders for the guns that still showed another's icon, and the
+class pictures for the kits that carry them. All in `weapon-icons/`, listed
+in `graft_weapon_icons.py` `ICONS`:
+
+| Sprite | Where it shows |
+|---|---|
+| `icon_ppsh41`, `icon_m1carbine`, `icon_m3greasegun`, `icon_m2flamethrower`, `icon_panzerfaust` | the weapon bar (`kit-swaps.js` `ICONS`) |
+| `icon_ammobag` | beside the engineer's ammo-bag count (`supply-bags-page.js`) |
+| `icon_medic_ppsh41` | the Soviet medic (`kit-swaps.js` `kitIcons`, a base kit whose gun changed) |
+| `icon_engineer_m1carbine` | the US engineers' M1 Carbine kit (the Marines' too) |
+| `icon_medic_m3greasegun` | the US medics' M3 kit |
+| `icon_assault_m2flamethrower` | the US assaults' M2 kit |
+
+Checked on Iwo Jima, Stalingrad and Omaha Beach: each picture on the class
+screen with its choice, the base choices keeping theirs, and each gun's icon
+in the bar.

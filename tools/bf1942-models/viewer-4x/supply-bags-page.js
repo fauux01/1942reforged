@@ -39,6 +39,12 @@ export function createSupplyBags(page) {
   hud.style.cssText = 'position:fixed;right:24px;bottom:96px;font:600 13px/1 var(--hud-font, sans-serif);'
     + 'letter-spacing:.08em;color:#e8e4d0;text-shadow:0 1px 2px #000;pointer-events:none;display:none;z-index:5';
   document.body.appendChild(hud);
+  // The ammo bag's picture beside its count (the owner's render, 2026-12-15); the medic bag has none yet.
+  const pic = document.createElement('img');
+  pic.alt = '';
+  pic.style.cssText = 'width:40px;height:40px;vertical-align:middle;margin-right:6px;display:none';
+  const label = document.createElement('span');
+  hud.append(pic, label);
 
   function model(kind) {
     models[kind] ??= new Promise((resolve, reject) => {
@@ -247,7 +253,9 @@ export function createSupplyBags(page) {
       ? bagKindForPack(page.healingPack?.()?.kind) : null;
     const n = pack ? carry.count(page.LOCAL_PLAYER, pack) : 0;
     const text = pack ? `${LABEL[pack]} ${n}  [RMB THROW]` : '';
-    if (hud.textContent !== text) hud.textContent = text;
+    if (label.textContent !== text) label.textContent = text;
+    const src = pack === 'ammo' ? (() => { try { return page.hudPaths?.url('icon_ammobag.png') ?? ''; } catch { return ''; } })() : '';
+    if (pic.getAttribute('src') !== src) { pic.setAttribute('src', src); pic.style.display = src ? 'inline-block' : 'none'; }
     hud.style.display = pack ? 'block' : 'none';
   }
 

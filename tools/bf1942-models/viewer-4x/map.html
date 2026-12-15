@@ -3921,7 +3921,7 @@ const supplyBags = createSupplyBags(bag(
   from(() => soldierKit, `currentKit healingPack loadouts`),
   {
     get scene() { return scene; }, get camera() { return camera; }, get loader() { return loader; },
-    get bust() { return bust; }, get MODELS_BASE() { return MODELS_BASE; },
+    get bust() { return bust; }, get MODELS_BASE() { return MODELS_BASE; }, get hudPaths() { return hudPaths; },
     get LOCAL_PLAYER() { return LOCAL_PLAYER; },
     bots: () => referee.bots,
     playerTeamOf: id => playerTeamOf(id),
