@@ -53,7 +53,7 @@ export const WATER_REFLECT = {
   gate: PARAMS.get('watergate') !== '0',
   /** The mirrored view's far plane, at most (m). */
   far: 3000,
-  /** Local mod (features/performance-60fps): drawn every `every`-th frame;
+  /** Base interval. Low reuses up to five frames for a steady camera unless overridden;
    *  between, the sea keeps the last one with the camera it was drawn from
    *  (`uReflectVP`), so the still world stays where it was. The pass cost
    *  5.5-5.7 ms of CPU a frame on Wake with 64 bots, the sea in view, at
@@ -83,6 +83,8 @@ export const REFLECTION_HIDDEN = new Set();
 
 export function createWaterReflection(page) {
   let target = null;
+  const fixedRate = PARAMS.has('waterreflectevery');
+  const lastRotation = new THREE.Quaternion();
   let skipped = 0;           // frames the last reflection has stood for
   let fresh = false;         // a reflection drawn since the sea came into view
   const cam = new THREE.PerspectiveCamera();
@@ -180,7 +182,7 @@ export function createWaterReflection(page) {
   }
 
   return {
-    render() {
+    render(ticked = false) {
       const sky = page.sky?.();
       const water = sky?.waterObj;
       const u = uniformsOf(sky?.waterUniforms);
@@ -202,7 +204,20 @@ export function createWaterReflection(page) {
       // The last one stands for this frame while it is fresh (drawn on the
       // frame before, not before the sea went out of view).
       if (!want || !sea) { fresh = false; return; }
-      if (fresh && ++skipped < WATER_REFLECT.every) return;
+      // The stored VP reprojects stationary scenery. On low, reuse it for
+      // longer unless the camera turns, zooms or moves appreciably. Prefer a
+      // frame without a physics step, but never wait more than one extra.
+      if (fresh) {
+        skipped++;
+        const adaptive = !fixedRate && WATER_REFLECT.scale <= 0.3;
+        const steady = adaptive && camera.fov === cam.fov && camera.aspect === cam.aspect
+          && Math.abs(lastRotation.dot(camera.quaternion)) > 0.999
+          && Math.hypot(camera.position.x - cam.position.x, camera.position.y + cam.position.y - 2 * h,
+                        camera.position.z - cam.position.z) < Math.max(0.5, over * 0.05);
+        const interval = steady ? 4 : WATER_REFLECT.every;
+        if (skipped < interval || (steady && ticked && skipped === interval)) return;
+      }
+      lastRotation.copy(camera.quaternion);
       skipped = 0;
       fresh = true;
       const renderer = page.renderer;

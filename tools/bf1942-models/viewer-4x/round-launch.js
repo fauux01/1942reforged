@@ -687,11 +687,13 @@ function onTimeEffectOf(spec, entry) {
 }
 
 function launchTimeToLive(guns, spec, entry) {
+  let ttl = spec.timeToLive;
   if (Array.isArray(entry?.timeToLive)) {
     const drawn = sampleCrd(entry.timeToLive, guns.rand);
-    if (drawn > 0) return drawn;
+    if (drawn > 0) ttl = drawn;
   }
-  return spec.timeToLive;
+  // The floating mine waits for contact. Its authored fuse outlasts the flight ceiling.
+  return spec.template === 'FloatingMine' ? ttl : roundTimeToLive(ttl, spec.damage, spec.hasPointPhysics);
 }
 
 const _boxPart = new THREE.Box3();
@@ -884,8 +886,7 @@ function spawnProjectile(guns, muzzle, group, spec, barrel = 0) {
     // clamping an explosives pack's 240 s to 20 s now drops 12 m of real
     // splash on the player twenty seconds after he puts the charge down.
     maxRange: tank ? (tank.full ?? tank.speed) * tank.ttl : null,
-    ttl: air ? air.ttl : tank ? tank.ttl : roundTimeToLive(launchTimeToLive(guns, spec, entry), spec?.damage,
-                                         spec?.hasPointPhysics),
+    ttl: air ? air.ttl : tank ? tank.ttl : launchTimeToLive(guns, spec, entry),
     // Burst or vanish when that runs out (`onTimeEffectOf`, PROX-7).
     onTimeEffect: onTimeEffectOf(spec, entry),
     trail: group.trailQuad && !flame ? spec.trail : null,

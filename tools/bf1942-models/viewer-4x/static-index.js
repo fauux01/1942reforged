@@ -110,6 +110,7 @@ export class CollisionIndex {
     this.cellMaxY = null;
     this._stamp = new Int32Array(this.count);
     this._query = 0;
+    this._denseCells = new Map();
     // Owners whose hull should not block walking or rounds — a faded wreck
     // whose visual is gone but whose triangles are still in the bake.
     this._disabled = new Uint8Array(ownerNodes.length);
@@ -367,6 +368,27 @@ export class CollisionIndex {
 
   cell(ix, iz) { return iz * this.cols + ix; }
 
+  // Repeated short deck probes concentrate in a few crowded grid cells.
+  // Subdivide those cells lazily, keeping original order and every triangle
+  // overlapping a bin. Live owner/subpart filters still run on each cast.
+  #denseCell(cell, from, to, x, z) {
+    let bins = this._denseCells.get(cell);
+    if (!bins) {
+      bins = Array.from({ length: 16 }, () => []);
+      const p = this.tris;
+      for (let k = from; k < to; k++) {
+        const tri = this.cellItems[k], j = tri * 9;
+        const x0 = Math.max(0, Math.floor((Math.min(p[j], p[j+3], p[j+6]) - x) * 4 / this.cellSize));
+        const x1 = Math.min(3, Math.floor((Math.max(p[j], p[j+3], p[j+6]) - x) * 4 / this.cellSize));
+        const z0 = Math.max(0, Math.floor((Math.min(p[j+2], p[j+5], p[j+8]) - z) * 4 / this.cellSize));
+        const z1 = Math.min(3, Math.floor((Math.max(p[j+2], p[j+5], p[j+8]) - z) * 4 / this.cellSize));
+        for (let b = z0; b <= z1; b++) for (let a = x0; a <= x1; a++) bins[b * 4 + a].push(tri);
+      }
+      this._denseCells.set(cell, bins);
+    }
+    return bins;
+  }
+
   /**
    * Nearest hit along a segment, or null.
    *
@@ -476,8 +498,19 @@ export class CollisionIndex {
             const z0 = oz + dz * tEnter, z1 = oz + dz * tOut;
             const loZ = Math.min(z0, z1), hiZ = Math.max(z0, z1);
             const p = this.tris;
-            for (let k = from; k < to; k++) {
-              const tri = this.cellItems[k];
+            let items = this.cellItems, start = from, end = to;
+            if (onlyOwner >= 0 && to - from >= 96) {
+              const x = this.minX + ix * size, z = this.minZ + iz * size;
+              const a = Math.floor((loX - x) * 4 / size), b = Math.floor((loZ - z) * 4 / size);
+              if (a >= 0 && a < 4 && b >= 0 && b < 4 &&
+                  a === Math.floor((hiX - x) * 4 / size) && b === Math.floor((hiZ - z) * 4 / size)) {
+                items = this.#denseCell(cell, from, to, x, z)[b * 4 + a];
+                start = 0;
+                end = items.length;
+              }
+            }
+            for (let k = start; k < end; k++) {
+              const tri = items[k];
               if (this._stamp[tri] === stamp) continue;
               stats.candidates++;
               if (onlyDrivable && !this.drivable[tri]) continue;

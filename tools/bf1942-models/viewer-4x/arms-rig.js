@@ -465,8 +465,9 @@ export function createArmsRig(page) {
     // the standing aim state and on nothing else — so a crouched or prone
     // soldier fidgets in the engine no more than he does here.
     // Local mod: no fidget down the sights (ads.js): one swung the gun off
-    // the line every 4-7 s while aiming.
-    if (hw.active === 'idle' && page.soldier?.gait === 'stand' && !hw.ads
+    // the line every 4-7 s while aiming. Nor down a scope, which `hw.ads`
+    // leaves out: the PiP scope's lens swung with it, the reticle bobbing.
+    if (hw.active === 'idle' && page.soldier?.gait === 'stand' && !hw.ads && !hw.zoomed
         && stance === 'stand' && hw.fidgetNames.length
         && hw.actions[hw.fidgetNames[0]]) {
       if (hw.fidgetTimer == null) hw.fidgetTimer = 4 + Math.random() * 3;

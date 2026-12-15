@@ -86,7 +86,9 @@ export function createLensNode(U) {
       col.assign(mix(col, r.rgb, r.a.mul(step(0.5, uRetOn))));
     }
     if (!(dbg & 4)) {
-      const tRing = liveTex(U, 'tRing', blank);
+      // Its own stand-in: built on the reticle's, the two shared one binding and
+      // the grime layer drew the reticle a second time, at its own lag.
+      const tRing = liveTex(U, 'tRing', new THREE.Texture());
       const q = d.sub(uRingOff).div(uWin);
       const ruv = uRingC.add(vec2(q.x.mul(554.75 / 1820), q.y.mul(554.75 / 1024)));
       const sheetEdge = max(ruv.x.sub(0.5).abs(), ruv.y.sub(0.5).abs()).mul(2);

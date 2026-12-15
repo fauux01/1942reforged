@@ -23,9 +23,7 @@
 // middle; its edges blur (post-fx.js `adsEdge`, the suppression blur's taps
 // without its darkening). `?adsfocus=0` takes both away.
 //
-// `blurOver` is the near half alone, for a gun that is part of the world (a
-// stationary machine gun, mg-feel.js): the caller draws its near parts, this
-// blurs them and lays them over what is in the target.
+// `renderNear` also draws the isolated gun layer for a mounted gun (mg-feel.js).
 
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
@@ -178,11 +176,8 @@ export function createAdsFocus() {
       renderer.clippingPlanes = [keepFar];
       renderer.render(scene, camera);
       // The near part, alone over a clear background, blurred over it.
-      blurOver(renderer, () => {
-        renderer.clippingPlanes = [keepNear, keepAll];
-        renderer.render(scene, camera);
-        renderer.clippingPlanes = planes ?? [];
-      }, focus.share);
+      renderer.clippingPlanes = planes ?? [];
+      renderNear(renderer, scene, camera, keepNear, focus.share);
       renderer.autoClear = autoClear;
     },
     /**
@@ -198,8 +193,20 @@ export function createAdsFocus() {
       compileThree(renderer, scene, camera, scene);
     },
     warmRoot(root) { pendingRoots.add(root); },
-    blurOver,
+    renderNear,
   };
+
+  function renderNear(renderer, scene, camera, plane, share) {
+    blurOver(renderer, () => {
+      const planes = renderer.clippingPlanes;
+      renderer.clippingPlanes = [plane, keepAll];
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        renderer.clippingPlanes = planes ?? [];
+      }
+    }, share);
+  }
 
   /** `draw()` renders the near parts; they land in a target of their own over
    *  a clear background, are blurred (`share`: how far into the aim, 0..1)

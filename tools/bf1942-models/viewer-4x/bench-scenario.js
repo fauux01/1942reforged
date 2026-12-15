@@ -55,11 +55,14 @@ export function installBenchScenario(page) {
   window.__benchScenario = state;
   let pose = parsePose(params.get('benchcam'));
 
+  const sweep = params.get('benchsweep') === '1';
+  let started;
   const hold = () => {
     if (!pose) return;
     const [x, y, z, yaw, pitch] = pose;
     page.camera.position.set(x, y, z);
-    page.freeCamera.setLook(yaw, pitch);
+    const turn = sweep ? (performance.now() - started) * Math.PI / 6000 : 0;
+    page.freeCamera.setLook(yaw + turn, pitch);
   };
 
   const watch = setInterval(() => {
@@ -75,6 +78,15 @@ export function installBenchScenario(page) {
         pose = [c.x, c.y, c.z, l.yaw, l.pitch].map(v => +v.toFixed(3));
       }
       state.pose = pose;
+      started = performance.now();
+      if (sweep) {
+        const rotate = () => {
+          if (state.phase === 'done') return;
+          hold();
+          requestAnimationFrame(rotate);
+        };
+        requestAnimationFrame(rotate);
+      }
       hold();
       state.phase = 'warm';
       bench.startScenario({
@@ -92,7 +104,7 @@ export function installBenchScenario(page) {
       return;
     }
     if (state.phase === 'warm' || state.phase === 'measure') {
-      hold();
+      if (!sweep) hold();
       const left = state.phase === 'warm' ? `warming up` : `measuring`;
       page.show?.(`63-bot benchmark: ${left}. Hands off.`);
     }

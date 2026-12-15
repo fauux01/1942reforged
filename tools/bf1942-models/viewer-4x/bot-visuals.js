@@ -2232,7 +2232,7 @@ export function createBotVisuals(page) {
       // Local mod (60 fps): past 15 m the man is one draw call (bot-merge.js);
       // nearer, or where he cannot be merged, his small parts go by range.
       vis._merged = false;
-      if (vis.rig.scene.visible && !(vis._merged = botMerge.sync(vis, vis.group.parent))) detailLod(vis);
+      if (vis.rig.scene.visible && !(vis._merged = botMerge.sync(vis, vis.group.parent, botBodies.frameHeavy))) detailLod(vis);
       else if (!vis.rig.scene.visible) botMerge.sync(vis, null);
       // After `detailLod`, which settles his small parts' layers first.
       shadowOnlyRig(vis, shadowBehind, vis._merged !== !!vis._mergedPrev);

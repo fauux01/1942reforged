@@ -39,8 +39,6 @@ export const BELT_FLEX = {
   on: typeof location === 'undefined' || new URLSearchParams(location.search).get('beltflex') !== '0',
   /** Farthest from the camera a belt is bent (m). */
   range: 150,
-  /** How often new hulls are looked for (s). */
-  rebuild: 3,
   /** A vertex follows fully at or below the wheels' axles, and not at all
    *  this share of a wheel's radius above them. */
   topShare: 0.6,
@@ -130,15 +128,14 @@ export function beltWeights(positions, wheels, { topShare = BELT_FLEX.topShare, 
   return { idxA, idxB, wA, wB };
 }
 
-/** `page`: `scene()`, `camera()`. */
+/** `page`: `camera()`. */
 export function createBeltFlex(page) {
-  let belts = [];
-  let since = Infinity;
-  const seen = new WeakSet();
+  const belts = [];
+  let seen = new WeakSet();
 
-  function gather() {
-    belts = belts.filter(b => b.bundle.parent);
-    page.scene()?.traverse(o => {
+  function gather(root) {
+    if (!BELT_FLEX.on) return;
+    root.traverse(o => {
       if (seen.has(o) || o.userData?.templateKind !== 'AnimatedBundle' || !o.userData?.skin) return;
       const wheels = o.children.filter(c => c.userData?.templateKind === 'Spring');
       if (wheels.length < 2) return;
@@ -200,10 +197,8 @@ export function createBeltFlex(page) {
   }
 
   const _p = new THREE.Vector3();
-  function tick(dt) {
+  function tick() {
     if (!BELT_FLEX.on) return;
-    since += dt;
-    if (since >= BELT_FLEX.rebuild) { since = 0; gather(); }
     const cam = page.camera()?.position;
     if (!cam) return;
     for (const belt of belts) {
@@ -236,5 +231,6 @@ export function createBeltFlex(page) {
     }
   }
 
-  return { tick, get count() { return belts.length; }, belts: () => belts };
+  function reset() { belts.length = 0; seen = new WeakSet(); }
+  return { tick, gather, reset, get count() { return belts.length; }, belts: () => belts };
 }

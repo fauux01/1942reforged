@@ -184,7 +184,7 @@ const eyeNow = new THREE.Vector3(), eyeLast = new THREE.Vector3(), eyeDrawn = ne
 let lastAt = 0, drawnAt = -Infinity, flaggedAt = 0;
 /** Per frame, before the world draws: `toSun` the unit vector toward the sun, `radius` the level row's shadow radius.
  *  True when the map was drawn this frame (its pass walked the scene's matrices). */
-export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX.radius) {
+export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX.radius, ticked = false) {
   if (!SUN_SHADOW.on) return false;
   U.s.value.copy(toSun);
   frame++;
@@ -195,7 +195,11 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   const speed = lastAt ? eyeNow.distanceTo(eyeLast) / Math.max(1e-3, (now - lastAt) / 1000) : 0;
   eyeLast.copy(eyeNow); lastAt = now;
   const jumped = eyeNow.distanceTo(eyeDrawn) > 30;
-  if (!(jumped || speed > GFX.ownMotionSpeed || frame - drawnAt >= GFX.shadowEvery || radius !== SUN_SHADOW.radius)) return false;
+  // Prefer the frame between simulation ticks. A single extra frame to
+  // change phase is enough, even if every frame carries a tick.
+  const age = frame - drawnAt;
+  const due = age >= GFX.shadowEvery && !(ticked && GFX.shadowEvery === 2 && age === 2);
+  if (!(jumped || speed > GFX.ownMotionSpeed || due || radius !== SUN_SHADOW.radius)) return false;
   drawnAt = frame; eyeDrawn.copy(eyeNow);
   const r = SUN_SHADOW.radius = radius;
   SPAN.value.set(2 * r, (2 * r) / SUN_SHADOW.size);

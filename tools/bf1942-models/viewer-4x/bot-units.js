@@ -486,10 +486,8 @@ export function createBotUnits(env) {
       get groups() { return seat.groups.driven; },
       get manned() { return seat.groups.manned; },
       nav,
-      // A helm routed on the landing craft's map orders as one (the SAI's
-      // `LandingCraft` search type).
-      landingCraft: typed?.type ? /^LandingCraft/i.test(typed.type.name) && !!nav
-        : !!nav && nav === units.navWater.get('LandingCraft'),
+      // The helm's equipment determines beach orders even on maps without a navigation grid.
+      landingCraft: !!drive && (cand.equipmentType === 7 || landingCraft || /^LandingCraft/i.test(typed?.type?.name ?? '')),
       // The search type's name on a land map (the `setOrderPosition` key the
       // SAI's `getOrderPos` reads through the unit's map); the water types
       // keep the landing orders' own names.

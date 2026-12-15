@@ -264,7 +264,7 @@ export function createMgFeel(page) {
     afterWorld(scene, camera) {
       if (!clipped) return;
       const renderer = page.renderer;
-      clipGun(keepNear);
+      unclipGun();
       const list = gunMeshes();
       if (lightsFor !== scene.children.length) {
         lightsFor = scene.children.length;
@@ -283,14 +283,13 @@ export function createMgFeel(page) {
       renderer.shadowMap.autoUpdate = false;
       renderer.info.autoReset = false;
       try {
-        adsFocus.blurOver(renderer, () => renderer.render(scene, camera), focusNow.share);
+        adsFocus.renderNear(renderer, scene, camera, keepNear, focusNow.share);
       } finally {
         camera.layers.mask = mask;
         scene.background = background;
         renderer.shadowMap.autoUpdate = shadows;
         renderer.info.autoReset = autoReset;
         for (const m of on) m.layers.disable(MG_FOCUS_LAYER);
-        unclipGun();
       }
     },
 

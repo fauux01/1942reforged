@@ -28,10 +28,8 @@
 //                           Video{Low,Medium,High}.con (VID-8); CUSTOM is any
 //                           other mix
 //
-// With nothing stored every value is the game's HIGH, which is also what
-// the viewer drew before these rows existed: LOD percent 1, every emitter at
-// its full intensity, reflections and lightmaps on, full mips (80 %), the
-// level's whole view distance. Two rows are this site's own: RENDER SCALE
+// Fresh profiles use the level's own distance and medium mesh detail,
+// with full textures, lighting and effects. Two rows are this site's own: RENDER SCALE
 // (the WebGL canvas's pixel ratio, a fraction of the screen's) and
 // ANTI-ALIASING, which keeps its own key (`render-antialias.js`).
 //
@@ -42,16 +40,19 @@ export const VIDEO_KEY = 'bf42-mesh-video';
 /** Local mod: how far past the level's own view distance the slider goes, in percent. */
 export const MAX_VIEW_PERCENT = 800;
 
-/** The game's HIGH (Settings/Default/VideoHigh.con) and this page's
- *  extra rows at the look the viewer has always had. */
+// Use the existing 75% step on Retina and 4K-class screens. A player's
+// saved scale always wins. The HUD remains at the display's resolution.
+const displayPixels = (globalThis.screen?.width || 0) * (globalThis.screen?.height || 0)
+  * Math.min(globalThis.devicePixelRatio || 1, 2) ** 2;
+
 export const DEFAULT_VIDEO = Object.freeze({
-  graphicsQuality: 3,
+  graphicsQuality: 2,
   effectsQuality: 3,
   environmentMapping: true,
   lightmaps: true,
   textureQuality: 5,   // 4x texture copy: 100 %, the GPU's full anisotropic filtering
-  viewDistance: 400, // local mod: the original's 100, raised so the haze starts far out
-  renderScale: 100,
+  viewDistance: 100,
+  renderScale: displayPixels >= 6e6 ? 75 : 100,
   // Local mod: the world's field of view on foot, degrees (57 is retail's 57.3).
   fieldOfView: 57,
   // Local mod (2026-11-15): ENHANCED GRAPHICS, this page's real-time sun
@@ -65,9 +66,8 @@ export const DEFAULT_VIDEO = Object.freeze({
   // it as an option, for a cinematic look). Needs ENHANCED GRAPHICS.
   motionBlur: 0,
   // Local mod (2026-11-30): WATER REFLECTIONS (water-reflection.js), the world
-  // mirrored in the sea: 0 off, 1 low (a 0.3-size view, the default), 2 high
-  // (0.5), with off as a choice, as the owner asked.
-  waterReflections: 1,
+  // mirrored in the sea: 0 sky only, 1 low (a 0.3-size view), 2 high (0.5).
+  waterReflections: 0,
   // Local mod (2026-12-01): SURFACE DETAIL, 0 off / 1 low / 2 high: the
   // engine's specular term on the materials that declare one, the terrain
   // detail texture's relief, and the crevice shading baked into its alpha
@@ -77,7 +77,7 @@ export const DEFAULT_VIDEO = Object.freeze({
   // Local mod (2026-12-03): GRASS, 0 off / 1 low / 2 high (grass.js,
   // features/grass-density-map): only on a level with a painted grass map.
   // Off also takes the flowers, rocks and rubble scattered with it.
-  grass: 2,
+  grass: 1,
   // Local mod (2026-12-08, features/graphics-presets): DYNAMIC LIGHT, the
   // light of muzzle flashes, shells and fires on the world around them
   // (combat-light.js). Off is the original game's look. Live.

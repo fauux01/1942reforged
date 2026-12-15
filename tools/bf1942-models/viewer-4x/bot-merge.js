@@ -400,7 +400,7 @@ export function createBotMerge() {
   return {
     /** Per bot, after his visibility is decided: merged past the range,
      *  his parts within it. `holder` is the group the merged mesh hangs in. */
-    sync(vis, holder) {
+    sync(vis, holder, heavy = false) {
       let rec = merges.get(vis);
       const scene = vis.rig?.scene;
       const far = BOT_MERGE.on && !!holder && scene?.visible && (vis._camD2 ?? 0) > BOT_MERGE.range * BOT_MERGE.range;
@@ -414,6 +414,13 @@ export function createBotMerge() {
       if (rec && !intact(rec)) { dropMerge(vis, rec); rec = null; }
       if (!rec) {
         if (vis._mergeRetryAt && performance.now() < vis._mergeRetryAt) return false;
+        // A new kit can take most of a frame to assemble. Leave the
+        // original parts on screen for one busy frame at most.
+        if (heavy && !vis._mergeDeferred) {
+          vis._mergeDeferred = true;
+          return false;
+        }
+        vis._mergeDeferred = false;
         let built = null;
         const t0 = performance.now();
         try { built = build(vis); } catch (error) { console.warn('bot merge', error); }

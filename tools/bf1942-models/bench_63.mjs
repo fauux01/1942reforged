@@ -18,8 +18,9 @@
 // compare.
 //
 // Options: --url (http://localhost:5274), --map (berlin), --runs (3),
-// --warm (60 s), --secs (30 s), --size (1920x1080), --seed (1), --params
+// --warm (60 s), --secs (30 s), --size (1920x1080 CSS), --dpr (1), --seed (1), --params
 // (extra query), --label, --out (a JSON file for the runs), --port (9341),
+// --vsync (normal Chrome pacing), --sweep (turn through 360 degrees every 12 seconds),
 // --headful (a visible window instead), --shot <file> (a picture at the end),
 // --cpuprofile <file> (the raw profile, for DevTools' Performance panel),
 // --ab (after the scenario, the page's A/B run of its switches in the same fight).
@@ -44,6 +45,8 @@ const runs = Number(arg('runs', 3));
 const warm = Number(arg('warm', 60));
 const secs = Number(arg('secs', 30));
 const [W, H] = arg('size', '1920x1080').split('x').map(Number);
+const dpr = Number(arg('dpr', 1));
+if (!(dpr > 0 && dpr <= 4)) throw new Error('--dpr must be in (0, 4]');
 const seed = arg('seed', '1');
 const extra = arg('params', '');
 const label = arg('label', '');
@@ -54,6 +57,7 @@ const profile = flag('profile');
 function pageUrl() {
   const q = new URLSearchParams({ ...(flag('ab') || flag('phases') ? { shots: '1' } : {}), map, mode: 'CoOp', team: '1', botSkill: '0.5', mute: '1', bench: '1',
     benchwarm: String(warm), benchsecs: String(secs), seed });
+  if (flag('sweep')) q.set('benchsweep', '1');
   for (const [k, v] of new URLSearchParams(extra)) q.set(k, v);
   return `${base.replace(/\/$/, '')}/map.html?${q}`;
 }
@@ -64,7 +68,8 @@ async function launch() {
     ...(flag('headful') ? [] : ['--headless=new']),
     ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-    '--disable-gpu-vsync', '--disable-frame-rate-limit', '--autoplay-policy=no-user-gesture-required', `--window-size=${W},${H}`, '--force-device-scale-factor=1',
+    ...(flag('vsync') ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
+    '--autoplay-policy=no-user-gesture-required', `--window-size=${W},${H}`, '--force-device-scale-factor=1',
     'about:blank'];
   const proc = spawn(CHROME, args, { stdio: 'ignore' });
   let list = null;
@@ -126,6 +131,9 @@ async function runOnce(n) {
       errors.push(String(m.params.exceptionDetails?.exception?.description ?? m.params.exceptionDetails?.text).slice(0, 300));
     }
   });
+  // Chrome's window size includes browser decorations, even headless.
+  const metrics = await b.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: dpr, screenWidth: W, screenHeight: H, mobile: false });
+  if (metrics.error) { b.close(); throw new Error(metrics.error.message); }
   await b.send('Runtime.enable');
   if (profile) { await b.send('Profiler.enable'); await b.send('Profiler.setSamplingInterval', { interval: 1000 }); }
   const url = pageUrl();
@@ -192,7 +200,7 @@ for (let i = 1; i <= runs; i++) {
 const med = (k) => { const v = results.map(k).filter(Number.isFinite).sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : null; };
 const span = (k) => { const v = results.map(k).filter(Number.isFinite); return v.length ? `${Math.min(...v)}..${Math.max(...v)}` : '-'; };
 const summary = {
-  label, map, runs, size: `${W}x${H}`, warm, secs, params: extra,
+  label, map, runs, dpr, vsync: flag('vsync'), sweep: flag('sweep'), size: `${W}x${H}`, warm, secs, params: extra,
   fps: med(r => r.fps), fpsRange: span(r => r.fps),
   frameMsMedian: med(r => r.frameMs.median), frameMsP99: med(r => r.frameMs.p99),
   low1Fps: med(r => r.low1Fps), low1Range: span(r => r.low1Fps),

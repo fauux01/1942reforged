@@ -478,3 +478,13 @@ SCOPE | <walk key> HOLD BREATH" over the weapon bar for 5 s as a scoped rifle
 The breath key is the player's own WALK binding (`controls.rowLabels`), so a
 rebind shows. It is the bazooka's hint (`key-hint.js`). Checked in the
 browser on El Alamein's scout; see `features/base-artillery-batteries`.
+
+## The doubled reticle on WebGPU (2026-12-15)
+
+The owner: the scope drew the reticle twice, side by side. WebGPU only; WebGL
+drew one. `pip-scope-tsl.js` built the reticle (`tRet`) and the glass's grime
+mask (`tRing`, `sniper_wide.png`) on the same stand-in texture, and the two
+nodes shared one binding: the grime layer sampled the reticle sheet at its own,
+more trailing offset and drew a second reticle. The grime mask now has its own
+stand-in. Checked on Wake as the US scout (No4): one reticle, steady over
+several frames; blanking the reticle had taken both copies away before.

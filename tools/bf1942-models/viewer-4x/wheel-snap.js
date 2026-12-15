@@ -22,21 +22,18 @@ export const WHEELS = {
   range: 150,
   /** Most a wheel is raised (m). */
   maxLift: 0.35,
-  /** How often the list of wheels is gathered again (s): respawned hulls. */
-  rebuild: 3,
 };
 
 const _c = new THREE.Vector3(), _up = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
 
-/** `page`: `scene()`, `camera()`, `groundHeight(x, z)`. */
+/** `page`: `camera()`, `groundHeight(x, z)`. */
 export function createWheelSnap(page) {
-  let wheels = [];
-  let since = Infinity;
+  const wheels = [];
+  let seen = new WeakSet();
 
-  function gather() {
-    const seen = new Set(wheels.map(w => w.node));
-    const next = wheels.filter(w => w.node.parent);
-    page.scene()?.traverse(o => {
+  function gather(root) {
+    if (!WHEELS.on) return;
+    root.traverse(o => {
       if (seen.has(o) || o.userData?.templateKind !== 'Spring' || !(o.userData.physics?.strength > 0)) return;
       const geo = o.isMesh ? o.geometry : null;
       if (!geo?.attributes?.position) return;
@@ -48,15 +45,13 @@ export function createWheelSnap(page) {
       const radius = Math.max(b.max.y - b.min.y, b.max.z - b.min.z) / 2;
       if (!(radius > 0.05 && radius < 1.5)) return;
       // Its authored rest, shared with belt-flex.js (the belt follows the lift).
-      next.push({ node: o, base: wheelRest(o), centre, radius });
+      seen.add(o);
+      wheels.push({ node: o, base: wheelRest(o), centre, radius });
     });
-    wheels = next;
   }
 
-  function tick(dt) {
+  function tick() {
     if (!WHEELS.on) return;
-    since += dt;
-    if (since >= WHEELS.rebuild) { since = 0; gather(); }
     const cam = page.camera()?.position;
     if (!cam) return;
     for (const w of wheels) {
@@ -80,5 +75,6 @@ export function createWheelSnap(page) {
     }
   }
 
-  return { tick, get count() { return wheels.length; } };
+  function reset() { wheels.length = 0; seen = new WeakSet(); }
+  return { tick, gather, reset, get count() { return wheels.length; } };
 }

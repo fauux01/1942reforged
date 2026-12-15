@@ -873,7 +873,18 @@ export function advanceProjectiles(guns, dt) {
       let struck = sweep(guns, shot.group, shot.mesh.position,
                                  shot.velocity, step, 0, shot.law ?? null);
       // Local mod: and just under the surface, where a landing boat's hull is.
-      if ((!struck || struck.kind === 'water') && shot.torpedo.running) {
+      if ((!struck || struck.kind === 'water') && shot.group.stats.projectile.template === 'FloatingMine'
+          && shot.group.stats.projectile.box && guns.collider?.castSolid) {
+        // Once the mine is afloat its travel segment can be zero. Probe across
+        // the mine's own body so a hull sailing into it still makes contact.
+        const p = shot.mesh.position;
+        const [width, height, length] = shot.group.stats.projectile.box;
+        const owner = gunOwner(guns, shot.group);
+        const collider = guns.collider;
+        struck = collider.castSolid(p.x - width / 2, p.y, p.z, 1, 0, 0, width, owner, CG_PROJECTILES)
+          ?? collider.castSolid(p.x, p.y - height / 2, p.z, 0, 1, 0, height, owner, CG_PROJECTILES)
+          ?? collider.castSolid(p.x, p.y, p.z - length / 2, 0, 0, 1, length, owner, CG_PROJECTILES);
+      } else if ((!struck || struck.kind === 'water') && shot.torpedo.running) {
         _torpedoHigh.copy(shot.mesh.position);
         _torpedoHigh.y = shot.torpedo.waterLevel - 0.25;
         const high = sweep(guns, shot.group, _torpedoHigh, shot.velocity, step, 0);

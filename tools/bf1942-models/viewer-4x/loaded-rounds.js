@@ -142,7 +142,11 @@ export function mountLoadedRounds(gun) {
       // torpedo hung 0.6 m under its rack and through the runway (the owner).
       // It hangs at the rack.
       const m = muzzle.position;
-      if (m && Math.abs(m.x) < 0.05 && Math.abs(m.z) < 0.05 && m.y < -0.2) {
+      if (body.userData.projectileMesh.template === 'FloatingMineLauncherDummy') {
+        // The Elco's crane carries the mine at the launcher origin. Its release
+        // muzzle is two metres farther astern to clear the hull on the drop.
+        round.position.copy(rotateByInverse(muzzle.quaternion, -m.x, -m.y, -m.z));
+      } else if (m && Math.abs(m.x) < 0.05 && Math.abs(m.z) < 0.05 && m.y < -0.2) {
         const q = muzzle.quaternion;
         round.position.copy(rotateByInverse(q, 0, -m.y, 0));
       }
@@ -165,6 +169,11 @@ export function syncLoadedRounds(gun, roundsLeft) {
   const magSize = gun.userData?.fireArms?.magSize;
   const unlimited = magSize == null || magSize < 0 || !(roundsLeft < Infinity);
   const spent = unlimited ? 0 : Math.max(0, Math.min(rounds.length, magSize - roundsLeft));
+  // A single feed serves every round in the Elco's six-mine magazine.
+  if (gun.userData.fireArms.projectile?.template === 'FloatingMine' && rounds.length === 1) {
+    rounds[0].visible = unlimited || roundsLeft > 0;
+    return rounds;
+  }
   for (const round of rounds) {
     round.visible = round.userData[LOADED_ROUND_KEY].barrel >= spent;
   }

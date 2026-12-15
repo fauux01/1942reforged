@@ -510,7 +510,7 @@ import './fast-hypot.js';
 import * as THREE from 'three';
 import { BRAIN as SOLDIER_BRAIN } from './soldier-brain.js';
 import { createPostFx, postFxOptions } from './post-fx.js';
-import { GPU, createRenderer } from './gpu-renderer.js';
+import { GPU, createRenderer, backendName } from './gpu-renderer.js';
 import { createGpuPost } from './gpu-post.js';
 import { SUN_SHADOW, updateSunShadow } from './sun-shadow-tsl.js';
 import { updateTerrainShadow } from './terrain-shadow-tsl.js';
@@ -986,10 +986,11 @@ if (renderQuery.get('twopass') !== '1') {
     set(_) { /* the constructor's and copy()'s `false`: one pass regardless */ },
   });
 }
-// WebGPU (the default; `?renderer=webgl` for WebGL) has no post chain or GLSL patches yet: features/webgpu-renderer.
+// WebGPU owns a separate post chain. Keep its sample count in sync
+// with the renderer (alpha-to-coverage also reads renderer.samples).
 if (GPU) postFxOpts.enabled = false;
 const renderer = await createRenderer({
-  antialias: msaa.antialias && !postFxOpts.enabled,
+  antialias: GPU && renderQuery.get('post') !== '0' ? postMsaa : msaa.antialias && !postFxOpts.enabled,
   preserveDrawingBuffer: renderQuery.has('shots') && !renderQuery.has('nopreserve'),
 });
 // What the page draws at with OPTIONS > VIDEO's RENDER SCALE at 100 %; the
@@ -6565,11 +6566,14 @@ let WARM_TRICKLE = params.get('warmtrickle') !== '0';
 const warmTrickle = createWarmTrickle({ get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } });
 if (params.has('shots')) window.__warmTrickle = () => warmTrickle.stats();
 const wheelSnap = createWheelSnap({
-  scene: () => scene, camera: () => camera, groundHeight: (x, z) => level.groundHeight(x, z),
+  camera: () => camera, groundHeight: (x, z) => level.groundHeight(x, z),
 });
 if (params.has('shots')) window.__wheelSnap = () => wheelSnap.count;
 // Local mod: tank belts riding their road wheels (belt-flex.js).
-const beltFlex = createBeltFlex({ scene: () => scene, camera: () => camera });
+const beltFlex = createBeltFlex({ camera: () => camera });
+// Respawns reuse their nodes. The level replaces this list at load and
+// appends to it when a round needs another hull (level-statics.js).
+let wheelVehicles, wheelCount = 0;
 if (params.has('shots')) window.__beltFlex = beltFlex;
 function presentWorld(step, dt) {
   // After the drive model has moved the player's vehicle and before the damage
@@ -6583,9 +6587,21 @@ function presentWorld(step, dt) {
   // ... and what spawn effects stood up: a raft floating off its boat.
   effectObjects.step(step);
   // Local mod: the drawn wheels on the ground they rest on (wheel-snap.js).
-  wheelSnap.tick(dt);
+  const vehicles = level.mapVehicles;
+  if (wheelVehicles !== vehicles) {
+    wheelSnap.reset();
+    beltFlex.reset();
+    wheelVehicles = vehicles;
+    wheelCount = 0;
+  }
+  while (vehicles && wheelCount < vehicles.length) {
+    const root = vehicles[wheelCount++];
+    wheelSnap.gather(root);
+    beltFlex.gather(root);
+  }
+  wheelSnap.tick();
   // ...and the belts over them (belt-flex.js), after every wheel has moved.
-  beltFlex.tick(dt);
+  beltFlex.tick();
   // After `advance`, so a round that landed this frame is already accounted for
   // when the tier is picked. Unconditional for the same reason `advance` is: a
   // tank set alight before the player climbed out keeps burning down to nothing
@@ -6713,7 +6729,7 @@ function draw3d(dt) {
   pipScope.render();
   // Local mod (water-reflection.js): the world mirrored in the sea, drawn
   // before the world's pass reads it.
-  waterReflection.render();
+  waterReflection.render(frameBalance.ticked);
   // Local mod (underwater.js): under the sea, the surface hidden for the
   // post pass to draw from below.
   underwater.tick(camera);
@@ -6767,7 +6783,7 @@ function draw3d(dt) {
             ? new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
             : sun.position.clone().sub(sun.target.position).normalize();
           // Drawn this frame, its pass walked the scene's matrices a moment ago: the world's pass need not again.
-          if (updateSunShadow(renderer, scene, camera, toSun, row?.shadowRadius ?? gfxSettings.radius)) scene.matrixWorldAutoUpdate = false;
+          if (updateSunShadow(renderer, scene, camera, toSun, row?.shadowRadius ?? gfxSettings.radius, frameBalance.ticked || WATER_REFLECT.stats.drawn)) scene.matrixWorldAutoUpdate = false;
           // The hills' long shadow (terrain-shadow-tsl.js): traced again only when the level or the sun changes.
           updateTerrainShadow(renderer, level.collider?.heightfield, toSun);
         }
@@ -7090,7 +7106,20 @@ function worldCounts() {
 if (params.has('shots')) window.__worldCounts = worldCounts;
 // Local mod (bench.js): the diagnostics panel's one-minute benchmark.
 // A new kit's merged material compiled and its atlas uploaded before a far man is drawn with it (bot-merge.js `prepare`).
-BOT_MERGE.prepare = async mesh => { await mesh.userData.bfAtlasReady; await level.warmSubtree(mesh); };
+BOT_MERGE.prepare = async mesh => {
+  await mesh.userData.bfAtlasReady;
+  if (!gpuPost) return level.warmSubtree(mesh);
+  // WebGPU caches pipelines by target format and sample count. Compile
+  // against the actual world target. Three reads it synchronously before
+  // waiting for compilation, so restore it before yielding to another frame.
+  const previous = renderer.getRenderTarget();
+  try {
+    renderer.setRenderTarget(gpuPost.target);
+    return level.warmSubtree(mesh);
+  } finally {
+    renderer.setRenderTarget(previous);
+  }
+};
 const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,
   // The A/B run's switches (bench.js `startAB`): the draw-call savings worth
@@ -7168,6 +7197,7 @@ installBenchScenario({
       bots: referee?.bots?.length ?? null,
       canvas: `${renderer.domElement.width}x${renderer.domElement.height}`,
       dpr: renderer.getPixelRatio(),
+      video: { ...videoApply.settings, samples: renderer.samples, backend: backendName(renderer) },
       gpu: diagnostics?.report?.().gpu?.renderer ?? null,
       browser: navigator.userAgent,
       // The sound running as a player's (`?mute=1` runs it silent).

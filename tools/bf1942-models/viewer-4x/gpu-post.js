@@ -27,9 +27,9 @@ export function createGpuPost(renderer, scene, camera, levelName) {
   // (a depth texture and an MRT attachment both read 0 here, see the README), the way the sun shadow draws its map.
   const dbg = new URLSearchParams(location.search).get('gpufog');
   const haze = dbg !== null && dbg !== '0';
-  const target = new THREE.RenderTarget(Math.max(1, size.x), Math.max(1, size.y), { type: THREE.HalfFloatType, samples: 4 });
+  const target = new THREE.RenderTarget(Math.max(1, size.x), Math.max(1, size.y), { type: THREE.HalfFloatType, samples: renderer.samples });
   target.depthBuffer = true;
-  // The world's depth, readable (motion blur). Multisampled as the target is: WebGPU cannot resolve depth, so it is
+  // Match the world's depth to its color target. With MSAA, WebGPU cannot resolve depth, so it is
   // read per sample (`texture_depth_multisampled_2d`), as three's own PassNode does. Read needs vendor/three.webgpu.js's
   // non-filtering sampler patch.
   target.depthTexture = new THREE.DepthTexture(Math.max(1, size.x), Math.max(1, size.y));
