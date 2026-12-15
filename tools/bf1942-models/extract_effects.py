@@ -499,6 +499,9 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path(__file__).parent / "viewer" / "maps" / "_shared")
     ap.add_argument("--name", action="append", default=[],
                     help="extra bundle template(s) to bake")
+    ap.add_argument("--only", action="store_true",
+                    help="bake the --name bundles alone, not the mod's whole set "
+                         "(graft_shotgun.py's few xpack2 bundles for the vanilla tree)")
     ap.add_argument("--max-texture", type=int, default=512)
     ap.add_argument("--shared-sounds", type=Path, default=None,
                     help="where the samples land (default: <out>/sounds, the "
@@ -533,7 +536,7 @@ def main() -> int:
     meshes, textures, objects, game = build_pools(chain, [])
     library = build_library(objects)
     tables = load_damage_tables(game)
-    names = effect_names(tables, library, args.name)
+    names = set(args.name) if args.only else effect_names(tables, library, args.name)
     if args.sound_only:
         return write_sound_manifest(args, chain, names, library, objects)
 

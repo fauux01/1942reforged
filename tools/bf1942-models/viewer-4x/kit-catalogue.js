@@ -47,8 +47,7 @@ export function gameKits(rows) {
   for (const kit of rows) {
     const own = withAdds(swapped(kit, swapsOf(kit)));
     out.push(own);
-    const v = KIT_SWAPS.variants?.[kit.template];
-    if (v) {
+    for (const v of [].concat(KIT_SWAPS.variants?.[kit.template] ?? [])) {
       out.push({ ...swapped(own, lower(v.swaps), v.removes ?? []), template: `${kit.template}__${v.id}`,
                  class: `${kit.class} (${v.label})`, variantOf: kit.template });
     }
@@ -148,7 +147,7 @@ export async function createKitCatalogue(page) {
   const standIns = new Set([
     ...Object.values(KIT_SWAPS.nations ?? {}).flatMap(t => Object.values(t)),
     ...Object.values(KIT_SWAPS.kits ?? {}).flatMap(t => Object.values(t)),
-    ...Object.values(KIT_SWAPS.variants ?? {}).flatMap(v => Object.values(v.swaps ?? {})),
+    ...Object.values(KIT_SWAPS.variants ?? {}).flatMap(v => [].concat(v)).flatMap(v => Object.values(v.swaps ?? {})),
     ...(KIT_SWAPS.adds ?? []).flatMap(a => Object.values(a.weapon ?? {})),
   ].map(n => String(n).toLowerCase()));
   const standInEntry = name => (standIns.has(String(name).toLowerCase())

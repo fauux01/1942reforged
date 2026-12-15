@@ -94,7 +94,13 @@ export const MUZZLE = [
   [/tt ?33|tokarev/i, 420, 0.00178],            // TT-33, 116 mm; 7.62x25 5.5 g
   [/nambu/i, 290, 0.00169],                     // Type 14 Nambu; 8 mm Nambu 6.6 g
   // Shotgun
-  [/shotgun|trench/i, 400, 0.00454],            // a trench gun's 00 buckshot ball, 3.5 g
+  // A 28 g Foster slug, 18.5 mm, from a 20 in barrel: 475 m/s, k from its
+  // 1560 to 977 ft/s over 100 yd (features/sw-shotgun, "Shells").
+  [/shotgun ?slug|foster/i, 475, 0.0055],
+  // A trench gun's 00 buckshot ball, 3.5 g: 400 m/s, k from its 1325 to
+  // about 900 ft/s over 50 yd (a round ball's drag near the speed of sound,
+  // well over its subsonic Cd 0.47).
+  [/shotgun|trench/i, 400, 0.0085],
 ];
 
 /**

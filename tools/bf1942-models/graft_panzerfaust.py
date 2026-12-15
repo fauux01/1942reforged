@@ -62,6 +62,82 @@ PLACE = (0.0, 0.0, 0.0)
 
 PARTS = ("Complex", "Trigger", "Rocket")
 
+#: Where the hands close on the tube (`ppsh-hold.js`, features/panzerfaust,
+#: "Hands"). The bazooka's clips leave the left hand on the warhead; these
+#: move each clip palm in the gun's frame (x right, y up, z back, m) and turn
+#: it about the palm (degrees), first person (`fp`) and third (`pose`). The
+#: shape is the hand tuner's Copy (`?handtune=1`), so its output pastes in.
+HANDS = {
+    # First person: the hands as a rifleman's on his Kar98k (the first-person
+    # `k98` rig, idle, measured in the pane) instead of the bazooka's, whose
+    # hands are shaped for its two upright pistol grips (the owner: "holding
+    # a small rifle ... should be holding it like a tube"). The left palm up
+    # under the tube behind the warhead (`pos`, `hand`), the right wrapped
+    # round it at the firing lever, index along the top (the clip's right
+    # palm is at (0.034, -0.004, 0.02)). The tube stays at `PLACE` (ADS).
+    "fp": {"left": {"pos": [0.0, -0.035, -0.25], "hand": [0.1339, 0.3535, -0.1995, 0.9041], "elbow": None,
+                    "fingers": {
+                        "Bip01 L Finger0": [-0.6491, 0.2119, 0.4082, 0.606], "Bip01 L Finger01": [0, 0, -0.0828, 0.9966],
+                        "Bip01 L Finger02": [0, 0, 0.061, 0.9981], "Bip01 L Finger1": [-0.0888, -0.0205, 0.6981, 0.7102],
+                        "Bip01 L Finger11": [0, 0, 0.4067, 0.9136], "Bip01 L Finger12": [0, 0, 0.2882, 0.9576],
+                        "Bip01 L Finger2": [-0.0071, 0.0081, 0.7007, 0.7134], "Bip01 L Finger21": [0, 0, 0.4344, 0.9007],
+                        "Bip01 L Finger22": [0, 0, 0.3048, 0.9524], "Bip01 L Finger3": [-0.0187, -0.0793, 0.7402, 0.6674],
+                        "Bip01 L Finger31": [0, 0, 0.4344, 0.9007], "Bip01 L Finger32": [0, 0, 0.2672, 0.9636],
+                        "Bip01 L Finger4": [-0.0637, -0.0815, 0.7324, 0.673], "Bip01 L Finger41": [0, 0, 0.3746, 0.9272],
+                        "Bip01 L Finger42": [0, 0, 0.3543, 0.9351]}},
+           "right": {"gripShift": [-0.004, 0.014, -0.12], "gripTurn": [0, 0, 0], "hand": [-0.5784, 0.557, 0.456, 0.3837],
+                     "index": None, "elbow": None,
+                     "fingers": {
+                         "Bip01 R Finger0": [0.3629, -0.0142, 0.4783, 0.7996], "Bip01 R Finger01": [0, 0, -0.4618, 0.887],
+                         "Bip01 R Finger02": [0, 0, -0.2672, 0.9636], "Bip01 R Finger1": [-0.0378, 0.0274, 0.021, 0.9987],
+                         "Bip01 R Finger11": [0, 0, 0.3543, 0.9351], "Bip01 R Finger12": [0, 0, 0.4848, 0.8746],
+                         "Bip01 R Finger2": [-0.0201, 0.0852, 0.62, 0.7797], "Bip01 R Finger21": [0, 0, 0.5225, 0.8526],
+                         "Bip01 R Finger22": [0, 0, 0.4226, 0.9063], "Bip01 R Finger3": [0.0011, 0.0898, 0.6734, 0.7338],
+                         "Bip01 R Finger31": [0, 0, 0.4848, 0.8746], "Bip01 R Finger32": [0, 0, 0.2714, 0.9625],
+                         "Bip01 R Finger4": [0.0593, 0.0632, 0.6918, 0.7169], "Bip01 R Finger41": [0, 0, 0.3048, 0.9524],
+                         "Bip01 R Finger42": [0, 0, 0.3907, 0.9205]}}},
+    # Third person, the tube on the shoulder (`FIX_POSE`), the hands as a
+    # rifleman's on his Kar98k (`German__k98` pose, standing, measured in the
+    # Kit Inspector): the left palm up under the tube behind the warhead,
+    # the right wrapped round it at the firing lever, its index along it.
+    # `pos` is the left palm's place on the tube; `hand` each hand's turn in
+    # the gun's frame (xyzw). The clip's right palm is at (0.032, -0.004, 0.019).
+    "pose": {"left": {"pos": [-0.027, 0.072, 0.05], "hand": [0.0657, 0.2823, -0.2476, 0.9245], "elbow": None,
+                      "fingers": {
+                          "Bip01 L Finger0": [-0.5643, 0.1812, 0.3935, 0.7028], "Bip01 L Finger01": [0, 0, -0.2164, 0.9763],
+                          "Bip01 L Finger02": [0, 0, 0.1951, 0.9808], "Bip01 L Finger1": [-0.0374, -0.0696, 0.6491, 0.7566],
+                          "Bip01 L Finger11": [0, 0, 0.2164, 0.9763], "Bip01 L Finger12": [0, 0, 0.2882, 0.9576],
+                          "Bip01 L Finger2": [0.0152, 0.0156, 0.71, 0.7039], "Bip01 L Finger21": [0, 0, 0.2334, 0.9724],
+                          "Bip01 L Finger22": [0, 0, 0.3461, 0.9382], "Bip01 L Finger3": [-0.0545, -0.0564, 0.6894, 0.7201],
+                          "Bip01 L Finger31": [0, 0, 0.3867, 0.9222], "Bip01 L Finger32": [0, 0, 0.2546, 0.967],
+                          "Bip01 L Finger4": [-0.1537, -0.0092, 0.634, 0.7579], "Bip01 L Finger41": [0, 0, 0.4656, 0.885],
+                          "Bip01 L Finger42": [0, 0, 0.1694, 0.9856]}},
+             "right": {"gripShift": [0.003, 0.104, 0.151], "gripTurn": [0, 0, 0], "hand": [0.5784, -0.557, -0.456, -0.3837],
+                       "index": None, "elbow": None,
+                       "fingers": {
+                           "Bip01 R Finger0": [0.4494, 0.1042, 0.3751, 0.804], "Bip01 R Finger01": [0, 0, -0.2923, 0.9563],
+                           "Bip01 R Finger02": [0, 0, -0.3007, 0.9537], "Bip01 R Finger1": [-0.0429, 0.0447, 0.0211, 0.9979],
+                           "Bip01 R Finger11": [0, 0, 0.2588, 0.9659], "Bip01 R Finger12": [0, 0, 0.4848, 0.8746],
+                           "Bip01 R Finger2": [-0.0225, 0.1372, 0.6616, 0.7368], "Bip01 R Finger21": [0, 0, 0.5628, 0.8266],
+                           "Bip01 R Finger22": [0, 0, 0.4226, 0.9063], "Bip01 R Finger3": [0.0133, 0.1075, 0.6529, 0.7496],
+                           "Bip01 R Finger31": [0, 0, 0.4848, 0.8746], "Bip01 R Finger32": [0, 0, 0.2714, 0.9625],
+                           "Bip01 R Finger4": [0.0888, 0.119, 0.6534, 0.7423], "Bip01 R Finger41": [0, 0, 0.3048, 0.9524],
+                           "Bip01 R Finger42": [0, 0, 0.3907, 0.9205]}}},
+}
+
+
+def hold_nodes(doc: dict, view: str) -> None:
+    """The hand nodes `ppsh-hold.js` reads, on the tube (`HANDS[view]`)."""
+    body = doc["nodes"][node_named(doc, f"{NAME}Complex")]
+    for side, hold in (("left", "leftHand"), ("right", "rightHand")):
+        spec = {k: copy.deepcopy(v) for k, v in HANDS[view][side].items() if v is not None}
+        node = {"name": f"{NAME} {side} hand"}
+        if "pos" in spec:
+            node["translation"] = spec.pop("pos")
+        node["extras"] = {"ppshHold": hold, **spec}
+        doc["nodes"].append(node)
+        body.setdefault("children", []).append(len(doc["nodes"]) - 1)
+
 
 def mat4_trs(t=(0, 0, 0), r=(0, 0, 0, 1), s=1.0):
     x, y, z, w = r
@@ -89,6 +165,15 @@ def node_matrix(node):
 #: The owner's frame to the game's: half a turn about Y (x, z -> -x, -z),
 #: scaled about the tube's axis, then placed.
 FIX = mat4_trs((PLACE[0], PLACE[1] - AXIS_Y * SCALE, PLACE[2]), (0, 1, 0, 0), SCALE)
+#: Third person: over the right shoulder, as it was fired (the owner's
+#: reference pictures, 2026-12-15). The bazooka's own tube axis in these
+#: clips is 0.10 m over the grips, level with the head and 0.12 m to its
+#: right (measured in the Kit Inspector), so the tube goes up there, and
+#: 0.30 m back, which puts the sight leaf a few cm in front of the eye and
+#: the back end 0.4 m behind the head. First person keeps `PLACE`: the ADS
+#: steps (`ads.js` `LAUNCHER_ADS`) are tuned against it.
+PLACE_POSE = (0.0, 0.10, 0.30)
+FIX_POSE = mat4_trs((PLACE_POSE[0], PLACE_POSE[1] - AXIS_Y * SCALE, PLACE_POSE[2]), (0, 1, 0, 0), SCALE)
 
 
 def apply(m, p, w=1.0):
@@ -177,7 +262,7 @@ def owner_world(src: dict, part: str):
     return node["mesh"], (node_matrix(node) if part != "Complex" else mat4_trs())
 
 
-def graft_doc(dst: dict, dst_bin: bytearray, src: dict, src_bin: bytes, tree: Path, up: str) -> None:
+def graft_doc(dst: dict, dst_bin: bytearray, src: dict, src_bin: bytes, tree: Path, up: str, fix=FIX) -> None:
     """The bazooka in `dst` becomes the Panzerfaust."""
     if node_named(dst, f"{NAME}Complex") is not None:
         raise SystemExit("already grafted")
@@ -188,7 +273,7 @@ def graft_doc(dst: dict, dst_bin: bytearray, src: dict, src_bin: bytes, tree: Pa
         mesh, world = owner_world(src, part)
         node = dst["nodes"][node_named(dst, f"{DONOR}{part}")]
         # Into the donor node's own frame: inverse(node) * FIX * owner's place.
-        local = mul(inverse_rigid(node_matrix(node)) if part != "Complex" else mat4_trs(), mul(FIX, world))
+        local = mul(inverse_rigid(node_matrix(node)) if part != "Complex" else mat4_trs(), mul(fix, world))
         node["mesh"] = imp.placed_mesh(mesh, local, f"panzerfaust_{part.lower()}")
     # The flying round, turned to fly nose first (-z, `projectile-flight.js`).
     proj_src = node_named(src, f"{DONOR} projectile")
@@ -201,7 +286,7 @@ def graft_doc(dst: dict, dst_bin: bytearray, src: dict, src_bin: bytes, tree: Pa
     for name in ("e_rocketFumeBack", f"{DONOR} muzzle 1"):
         s, d = node_named(src, name), node_named(dst, name)
         if s is not None and d is not None and "translation" in src["nodes"][s]:
-            dst["nodes"][d]["translation"] = [round(v, 4) for v in apply(FIX, src["nodes"][s]["translation"])]
+            dst["nodes"][d]["translation"] = [round(v, 4) for v in apply(fix, src["nodes"][s]["translation"])]
     for n in dst["nodes"]:
         if "name" in n:
             n["name"] = rename(n["name"])
@@ -242,6 +327,7 @@ def graft_fp(tree: Path, src: dict, src_bin: bytes) -> Path:
     vm = tree / "models" / "viewmodels"
     dst, dst_bin = read_glb(vm / f"{FP_DONOR}.fp.glb")
     graft_doc(dst, dst_bin, src, src_bin, tree, "../../")
+    hold_nodes(dst, "fp")
     set_fire_arms(dst)
     ex = extras_of(dst)
     ex["weapon"] = NAME
@@ -289,7 +375,8 @@ def graft_poses(tree: Path, src: dict, src_bin: bytes) -> list[Path]:
     for donor in sorted(poses.glob(f"*__{DONOR}.pose.glb")):
         soldier = donor.name.split("__")[0]
         dst, dst_bin = read_glb(donor)
-        graft_doc(dst, dst_bin, src, src_bin, tree, "../../")
+        graft_doc(dst, dst_bin, src, src_bin, tree, "../../", FIX_POSE)
+        hold_nodes(dst, "pose")
         set_fire_arms(dst)
         extras_of(dst)["weapon"] = NAME
         out = poses / f"{soldier}__{NAME}.pose.glb"

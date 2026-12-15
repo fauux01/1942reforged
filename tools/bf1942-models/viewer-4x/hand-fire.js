@@ -230,20 +230,22 @@ export function createHandFire(page) {
     if (magazine.autoReload && hw.mags > 0) startReload();
   }
 
-  /** Begin a magazine change. True if one actually started. */
-  function startReload() {
+  /** Begin a magazine change. True if one actually started. `keep` (local
+   *  mod, shotgun-shells.js): the arms and the clock of one, with no round
+   *  moved, for a swap of the shotgun's load. */
+  function startReload({ keep = false } = {}) {
     const hw = page.handWeapon;
     const magazine = hw?.data?.magazine;
-    if (!hw || !magazine || hw.reload > 0 || hw.mags <= 0) return false;
+    if (!hw || !magazine || hw.reload > 0 || (hw.mags <= 0 && !keep)) return false;
     // No active item, no magazine change: the ask goes through `handleMessage`
     // like every other item message and is dropped while `c_AsmHideWeapon` is up.
     // This also covers the automatic change `footFire` starts on a dry magazine.
     if (page.itemsLocked()) return false;
-    if (hw.rounds >= magazine.size) return false;
+    if (hw.rounds >= magazine.size && !keep) return false;
     // `allowReloadOnEmptyClipOnly` (the Garand's en-bloc clip): `FireArms::
     // Reload` 0x08289d80 returns before it starts anything while the loaded
     // magazine holds a round (FA-6). The dry magazine's change is the only one.
-    if (magazine.reloadOnEmptyOnly && hw.rounds > 0) return false;
+    if (magazine.reloadOnEmptyOnly && hw.rounds > 0 && !keep) return false;
     // Not while the last round's fire cycle runs (`hw.cool`, the round's
     // `1 / roundOfFire`): the reload message is refused while
     // `timeToFireFinished` is positive (`handleMessage` 0x082899c8), and the
@@ -265,7 +267,9 @@ export function createHandFire(page) {
     // frame clock fired at 119 or 120.
     // A shell-at-a-time gun (Battlefield Vietnam's M91) adds its
     // `singleBulletReloadtime` per round it is short (magazine-change.js).
-    hw.reloadTicks = timerTicks(changeSpan(magazine, hw.rounds, hw.mags, hw.ammo?.backUsed ?? 0));
+    hw.reloadTicks = timerTicks(keep ? magazine.reloadTime ?? 3
+      : changeSpan(magazine, hw.rounds, hw.mags, hw.ammo?.backUsed ?? 0));
+    hw.reloadKeep = keep;
     hw.reload = hw.reloadTicks / 30;
     hw.postReloadDue = false;
     // The tick this press's word runs on: the next the world steps.
@@ -924,7 +928,10 @@ export function createHandFire(page) {
       } else {
         hw.reload -= dt;
       }
-      if (hw.reload <= 0) {
+      if (hw.reload <= 0 && hw.reloadKeep) {
+        hw.reload = 0;
+        hw.reloadKeep = false;
+      } else if (hw.reload <= 0) {
         hw.reload = 0;
         // A full magazine for the spare one, or (a shell-at-a-time gun) the
         // rounds in the gun topped up from what he carries.

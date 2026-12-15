@@ -381,6 +381,9 @@ export function createModernHudFeed(page) {
         ammo.heat = { meter: hh.locked ? 1 : heat, mode: hot ? 'hot' : 'heat',
           state: hot ? 'Overheat' : heat > 0.02 ? 'Heat' : 'Ready' };
       }
+      // Local mod (features/sw-shotgun): the shotgun's load names its box.
+      const shells = onFoot && ammo ? page.handShells?.() : null;
+      if (shells) ammo.label = shells.switching > 0 ? `${shells.label}...` : shells.label;
       // The kit: while he picks, and a moment after a switch.
       let kit = null;
       const n = Number(v['Weapon/NumberOfItems']) || 0;

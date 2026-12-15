@@ -418,6 +418,8 @@ export class GunFire {
    * BOMB-3's `FireArms+0x296` is.
    */
   fireShot(group) {
+    // Local mod (shotgun-shells.js): the pull's pellet pattern, laid on the barrels.
+    group.beforePull?.();
     const pull = salvo(group.muzzles.length, {
       asynchronyFire: !!group.stats.asynchronyFire,
       // A salvo charged as one round (BOMB-13): shotgun pellets, canister.

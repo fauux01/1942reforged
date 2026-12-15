@@ -185,10 +185,11 @@ export const FOV_DEG = 57.30;
 /**
  * Local mod: the world's field of view on foot, the player's own (OPTIONS >
  * VIDEO > FIELD OF VIEW, `video-apply.js`), degrees, retail's `FOV_DEG` until
- * he picks another. Only the world camera reads it: the arms are drawn in
+ * he picks another. The world camera reads it, and so do the arms: drawn in
  * their own pass at the engine's first-person FOV (`hand-weapon.js`
- * `renderViewmodel`, `set1pFov`), so the weapon keeps its size and place in
- * the frame whatever this is.
+ * `renderViewmodel`, `set1pFov`), they widen by this over retail's up to a
+ * cap their sleeves allow (`viewmodel-fov.js`), and go back to `set1pFov`
+ * as he aims.
  */
 export const VIEW = { fov: FOV_DEG };
 

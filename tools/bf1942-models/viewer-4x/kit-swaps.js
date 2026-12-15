@@ -12,6 +12,8 @@ import { TANK_GUNS } from './ballistics.js';
 
 const params = (() => { try { return new URLSearchParams(location.search); } catch { return new URLSearchParams(); } })();
 
+// Secret Weapons' Commando engineer's class picture, the Auto-5 kit (graft_shotgun.py `ICONS`).
+const SHOTGUN_KIT_ICON = 'kits/Kit_AlliesEngineer_Auto5.tga';
 export const KIT_SWAPS = {
   on: params.get('m91') !== '0',
   /** Every kit of a nation (the loadouts' `nation`) -> { shipped weapon: its
@@ -106,13 +108,28 @@ export const KIT_SWAPS = {
     // Secret Weapons) and the Marine engineer's M1 Garand. The rest of the
     // kit stays. No class picture of its own yet. `?carbine=0` leaves the
     // engineers with their rifles alone.
-    ...(params.get('carbine') === '0' ? {} : {
+    //
+    // Secret Weapons' shotgun (2026-12-15, `graft_shotgun.py`,
+    // features/sw-shotgun): the US engineers' other second kit. A class has
+    // two choices, never three, so each US map gives the engineer the Garand
+    // and one of these, by its `levels`: the shotgun for the Pacific islands
+    // and the close fighting of the hedgerows and the raids, the carbine for
+    // the open Army fronts and the carrier maps (chosen with the owner,
+    // 2026-12-15). `?shotgun=0` leaves it out.
+    ...Object.fromEntries(['US_Engineer', 'It_US_Engineer', 'USMarine_Engineer'].map(base => {
       // Made from the base as it stands: the Garand, unless `?garand=0`.
-      ...Object.fromEntries(['US_Engineer', 'It_US_Engineer'].map(base => [base, params.get('garand') === '0'
-        ? { id: 'carbine', base: 'No. 4', label: 'M1 Carbine', swaps: { No4: 'M1Carbine' }, botShare: 0.4 }
-        : { id: 'carbine', base: 'M1 Garand', label: 'M1 Carbine', swaps: { M1Garand: 'M1Carbine' }, botShare: 0.4 }])),
-      USMarine_Engineer: { id: 'carbine', base: 'M1 Garand', label: 'M1 Carbine', swaps: { M1Garand: 'M1Carbine' }, botShare: 0.4 },
-    }),
+      const rifle = base !== 'USMarine_Engineer' && params.get('garand') === '0' ? ['No4', 'No. 4'] : ['M1Garand', 'M1 Garand'];
+      return [base, [
+        ...(params.get('carbine') === '0' ? [] : [{ id: 'carbine', base: rifle[1], label: 'M1 Carbine', swaps: { [rifle[0]]: 'M1Carbine' },
+          botShare: 0.4, levels: ['omaha_beach', 'battle_of_the_bulge', 'market_garden', 'anzio', 'salerno', 'gothic_line', 'coral_sea', 'midway'] }]),
+        ...(params.get('shotgun') === '0' ? [] : [{ id: 'shotgun', base: rifle[1], label: 'Shotgun', swaps: { [rifle[0]]: 'Shotgun' },
+          kitIcon: SHOTGUN_KIT_ICON, botShare: 0.3, levels: ['guadalcanal', 'iwo_jima', 'wake', 'invasion_of_the_philippines', 'bocage', 'eagles_nest', 'mimoyecques', 'peenemunde'] }]),
+      ]];
+    })),
+    // The British engineer's only second kit, on every map: the shotgun for
+    // his No. 4.
+    ...(params.get('shotgun') === '0' ? {} : Object.fromEntries(['GB_Engineer', 'It_GB_Engineer'].map(base => [base,
+      { id: 'shotgun', base: 'No. 4', label: 'Shotgun', swaps: { No4: 'Shotgun' }, kitIcon: SHOTGUN_KIT_ICON, botShare: 0.3 }]))),
     // The M3 Grease Gun (2026-12-08, `graft_m3greasegun.py`,
     // features/m3-grease-gun): the US medics' second gun in place of the
     // Thompson, on the late-war maps only (`levels`, the levels' folder
@@ -139,6 +156,14 @@ export const KIT_SWAPS = {
   /** A stand-in whose bots handle it as another weapon than the one it
    *  replaced (the AI tables' row): the MG 42 as the Bren, not the StG 44. */
   aiLike: { MG42LMG: 'BrenLMG', Panzerfaust: 'Panzershreck' },
+  /** A whole AI row for a stand-in a tree's tables lack, left alone where
+   *  the tree has its own (xpack2's commando's shotgun): xpack2's
+   *  `ShotgunAI` row, selected by the key of the weapon it replaces. */
+  aiRows: {
+    Shotgun: { aiTemplate: 'ShotgunAI', burst: 0, deviation: 5, deviationCorrectionTime: 10, indirect: 0, minRange: 0, maxRange: 50,
+      weaponActivate: 'PIMenuSelect3', weaponFire: 'PIFire',
+      strength: { Infantry: 8, LightArmour: 0, HeavyArmour: 0, NavalArmour: 0, Submarine: 0, Air: 1 }, soundSphereRadius: 150, healing: false },
+  },
   /** Over a stand-in's borrowed AI row (`aiLike`): the M2 flamethrower is
    *  used from 25 m in (a bot walks in to 22 m, and never fires farther:
    *  `closeOnly`), on men and light hulls (features/m2-flamethrower). */
@@ -212,7 +237,12 @@ export function weaponWords(name, data) {
   return words && data ? { ...data, ...words } : data;
 }
 
-/** Patch a loadouts file (`_shared/loadouts.json`) in place; returns it. */
+/** Every `[base kit, variant]` of `KIT_SWAPS.variants`, whose value is one
+ *  variant or a list of them (each list's `levels` apart). */
+export function variantList() {
+  return Object.entries(KIT_SWAPS.variants ?? {}).flatMap(([base, v]) => [].concat(v).map(x => [base, x]));
+}
+
 /** Every model a swap, an added item or a second kit brings in. */
 export function swapModels() {
   const out = new Set();
@@ -220,7 +250,7 @@ export function swapModels() {
     for (const to of Object.values(swaps)) out.add(to);
   }
   for (const add of KIT_SWAPS.adds) for (const w of Object.values(add.weapon)) out.add(w);
-  for (const v of Object.values(KIT_SWAPS.variants ?? {})) for (const to of Object.values(v.swaps)) out.add(to);
+  for (const [, v] of variantList()) for (const to of Object.values(v.swaps)) out.add(to);
   return out;
 }
 
@@ -238,6 +268,7 @@ export async function missingModels(base = 'models') {
   return new Set(names.filter((_, i) => gone[i]));
 }
 
+/** Patch a loadouts file (`_shared/loadouts.json`) in place; returns it. */
 export function applyKitSwaps(data, missing = new Set()) {
   if (!KIT_SWAPS.on || !data?.kits) return data;
   const have = swaps => Object.fromEntries(Object.entries(swaps).filter(([, to]) => !missing.has(to)));
@@ -256,6 +287,7 @@ export function applyKitSwaps(data, missing = new Set()) {
       // The bots handle an added weapon as its `aiLike` (the Panzerfaust as the Panzerschreck).
       const aiLike = KIT_SWAPS.aiLike?.[weapon];
       if (aiLike && data.aiWeapons?.[aiLike] && !data.aiWeapons[weapon]) data.aiWeapons[weapon] = data.aiWeapons[aiLike];
+      if (data.aiWeapons && !data.aiWeapons[weapon] && KIT_SWAPS.aiRows?.[weapon]) data.aiWeapons[weapon] = { ...KIT_SWAPS.aiRows[weapon] };
       // In the place of the first item it replaces, else in the next slot.
       const old = (add.replaces ?? []).find(r => kit.items?.includes(r));
       const like = (add.iconLike ?? []).map(n => kit.weapons?.find?.(w => w?.weapon === n)?.icon).find(Boolean);
@@ -276,7 +308,7 @@ export function applyKitSwaps(data, missing = new Set()) {
       }
       if (Array.isArray(kit.items)) kit.items.push(weapon);
       if (Array.isArray(kit.weapons)) {
-        const slot = Math.max(0, ...kit.weapons.map(w => w?.slot ?? 0)) + 1;
+        const slot = add.slot ?? Math.max(0, ...kit.weapons.map(w => w?.slot ?? 0)) + 1;
         kit.weapons.push({ slot, weapon, icon });
       }
       if (Array.isArray(kit.weaponIcons)) kit.weaponIcons = [...kit.weaponIcons, icon];
@@ -308,7 +340,7 @@ export function applyKitSwaps(data, missing = new Set()) {
   }
   // The classes' second kits, each made from its base as the base now
   // stands (`variants`), before the icons below give the stand-ins theirs.
-  for (const [baseName, v] of Object.entries(KIT_SWAPS.variants ?? {})) {
+  for (const [baseName, v] of variantList()) {
     const base = data.kits[baseName];
     if (!base || Object.values(v.swaps).some(to => missing.has(to))) continue;
     const name = `${baseName}__${v.id}`;
@@ -327,6 +359,10 @@ export function applyKitSwaps(data, missing = new Set()) {
     base.variants = [...(base.variants ?? []).filter(x => x.id !== v.id),
       { id: v.id, kit: name, label: v.label, base: v.base, botShare: v.botShare ?? 0, ...(v.even ? { even: true } : {}), ...(v.levels ? { levels: v.levels } : {}) }];
     for (const [from, to] of Object.entries(v.swaps)) {
+      const row = KIT_SWAPS.aiRows?.[to];
+      if (row && data.aiWeapons && !data.aiWeapons[to]) {
+        data.aiWeapons[to] = { ...row, weaponActivate: data.aiWeapons[from]?.weaponActivate ?? row.weaponActivate };
+      }
       const like = KIT_SWAPS.aiLike?.[to] ?? from;
       if (data.aiWeapons?.[like] && !data.aiWeapons[to]) data.aiWeapons[to] = data.aiWeapons[like];
     }

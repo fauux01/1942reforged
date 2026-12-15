@@ -21,6 +21,7 @@
 import * as THREE from './vendor/three.module.js';
 import { PIP } from './pip-scope.js';
 import { FOV_DEG as FOOT_FOV, VIEW } from './soldier.js';
+import { viewmodelHipFov } from './viewmodel-fov.js';
 import { DeviationModel } from './deviation.js';
 import { handAimRay, releaseFor } from './hand-aim.js';
 import { KitAmmo, itemHeat } from './kit-ammo.js';
@@ -43,6 +44,7 @@ import { weaponWords } from './kit-swaps.js';
 import { ADS, spreadOf, tunerViewCamera } from './ads.js';
 import { createAdsFocus } from './ads-focus.js';
 import { VM_EYE_SHIFT } from './gfx-lab.js';
+import { installShells } from './shotgun-shells.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -648,6 +650,8 @@ export function createHandWeapon(page) {
         // Its report is decoded now: the first stab is as loud as the second.
         page.playWorldShot?.prime?.(hw.alt.name);
       }
+      // Local mod (features/sw-shotgun): the shotgun's buckshot and slugs.
+      installShells(hw, { kitAmmo, guns: page.guns, startReload: opts => startReload(opts) });
     }
     soldierKit.handWeapon = hw;
     // A spawn into a seat (`setEnterOnSpawn`, SPAWN-25) starts this load and
@@ -909,7 +913,12 @@ export function createHandWeapon(page) {
     // set1pFov.
     const baseFov = soldierKit.handWeapon.fov1p && page.params.get('fov1p') !== 'world'
       ? soldierKit.handWeapon.fov1p / soldierKit.DEG_TO_RAD : FOOT_FOV;
-    soldierKit.vmCamera.fov = baseFov * soldierKit.handWeapon.fovCur;
+    // Local mod (features/viewmodel-fov): the arms widen with the world's FOV
+    // at the hip and go back to the rig's own as he aims, so the sights sit
+    // the same at every FIELD OF VIEW setting.
+    const hipFov = viewmodelHipFov(baseFov, VIEW.fov);
+    const aimShare = soldierKit.handWeapon.adsShare ?? 0;
+    soldierKit.vmCamera.fov = (hipFov + (baseFov - hipFov) * aimShare) * soldierKit.handWeapon.fovCur;
     soldierKit.vmCamera.aspect = page.camera.aspect;
     soldierKit.vmCamera.near = 0.1;   // the engine's render-view near, baked unchanged
     soldierKit.vmCamera.far = page.camera.far;

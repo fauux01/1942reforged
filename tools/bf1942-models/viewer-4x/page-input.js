@@ -11,6 +11,7 @@ import { TOUCH_LOOK_SCALE } from './touch-controls.js';
 import { touchLook } from './ui/touch-settings.js';
 import { routePointerMove } from './pointer-route.js';
 import { access } from './ui/accessibility.js';
+import { SHELLS } from './shotgun-shells.js';
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -208,6 +209,14 @@ export function createPageInput(page) {
     // Local mod: the command wheel's hold key (command-wheel.js), before the
     // control map: Q is no soldier's key in the shipped maps.
     if (page.wheelKeydown?.(e)) return;
+    // Local mod (shotgun-shells.js): B swaps the shotgun's load. No soldier
+    // map binds B.
+    if (e.code === SHELLS.key && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey
+        && page.handWeapon?.shells && !page.soldierDead) {
+      e.preventDefault();
+      page.handWeapon.shells.toggle();
+      return;
+    }
     // The control map speaks first: what this keypress is, in the game's own
     // trigger vocabulary (`c_PIMap`, `c_PIShowScoreBoard`, ...), read from
     // the merged map — game, common and all three contexts, because a key's

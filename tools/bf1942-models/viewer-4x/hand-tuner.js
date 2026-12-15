@@ -52,6 +52,17 @@ export function mountHandTuner({ getRoot, invalidate }) {
   panel.style.cssText = 'position:fixed;right:12px;top:70px;z-index:50;width:300px;max-height:calc(100vh - 90px);'
     + 'overflow:auto;background:rgba(12,14,12,.92);color:#ddd;font:12px/1.35 ui-monospace,monospace;'
     + 'padding:10px 12px;border:1px solid #444;border-radius:6px';
+  // Over the game (map.html), F2 frees the mouse for the sliders without the
+  // menu Esc opens; a click on the game takes it back.
+  addEventListener('keydown', e => {
+    if (e.code !== 'F2' || !document.pointerLockElement) return;
+    e.preventDefault(); e.stopPropagation();
+    document.exitPointerLock();
+  }, true);
+  // Over the game (map.html): its keys and clicks stay out of the panel.
+  for (const type of ['keydown', 'keyup', 'pointerdown', 'mousedown', 'wheel', 'contextmenu']) {
+    panel.addEventListener(type, e => e.stopPropagation());
+  }
   document.body.appendChild(panel);
 
   const state = { root: null, nodes: null, base: null, side: 'left', d: null };
@@ -126,9 +137,10 @@ export function mountHandTuner({ getRoot, invalidate }) {
     title.style.marginTop = '0';
     panel.append(title);
     if (!state.base) {
-      panel.append('Show a kit whose gun has hold nodes (the Soviet medic\'s PPSh-41).');
+      panel.append('Show a kit whose gun has hold nodes (the Soviet medic\'s PPSh-41, the German assault\'s Panzerfaust).');
       return;
     }
+    if (document.querySelector('canvas') && location.pathname.endsWith('map.html')) panel.append('F2 frees the mouse; click the game to look again.');
     const pick = document.createElement('div');
     for (const side of ['left', 'right']) {
       const b = document.createElement('button');
@@ -167,6 +179,7 @@ export function mountHandTuner({ getRoot, invalidate }) {
           : { pos: left.position.toArray().map(r4), hand: left.userData.hand ?? null }),
           elbow: left.userData.elbow ?? null, fingers: left.userData.fingers } : null,
         right: right ? { gripShift: right.userData.gripShift, gripTurn: right.userData.gripTurn,
+          ...(right.userData.hand ? { hand: right.userData.hand } : {}),
           index: right.userData.index ?? null,
           elbow: right.userData.elbow ?? null, fingers: right.userData.fingers } : null,
       };

@@ -54,7 +54,10 @@ export const PPSH_HOLD = {
     'M3GreaseGun',
     // The M2 flamethrower (features/m2-flamethrower): the M3's hands, the
     // left on the front grip.
-    'M2Flamethrower'],
+    'M2Flamethrower',
+    // The Panzerfaust (features/panzerfaust): the bazooka's clips, the left
+    // hand off the warhead onto the tube, the right on the trigger lever.
+    'Panzerfaust'],
   /** The palm's offset from the hold node, in the gun's frame (m). */
   palm: [0, 0, 0],
   /** How fast the hold comes on and lets go (1/s). */
@@ -341,6 +344,10 @@ function rightOf(root) {
     // (the M2 flamethrower carried at the hip, not at the shoulder).
     carry: d.carry ? new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(
       ...(d.carry.turn ?? [0, 0, 0]).map(v => v * Math.PI / 180), 'XYZ')).setPosition(...(d.carry.shift ?? [0, 0, 0])) : null,
+    // `hand` (xyzw, the gun's frame): the hand's own turn there, the palm
+    // kept where `gripShift` puts it (the Panzerfaust's: a rifleman's wrist
+    // grip on its tube, not the bazooka's pistol grip).
+    handQ: d.hand ? new THREE.Quaternion().fromArray(d.hand) : null,
     lift: index && d.index ? new THREE.Quaternion().setFromEuler(new THREE.Euler(d.index[0], d.index[1], d.index[2], 'XYZ')) : null,
     // `fingers`: the other fingers' own turns, closed on a slim grip (the
     // M3's, from the MP40's clips).
@@ -400,6 +407,15 @@ function holdRight(root) {
     .multiply(r.turn).multiply(_M.makeTranslation(-_palm.x, -_palm.y, -_palm.z));
   _M.multiplyMatrices(_G, _D).multiply(_H);
   _M.decompose(_t, _hq, _s);
+  if (r.handQ) {
+    // The palm where the move put it; the wrist round it at the hand's turn.
+    _palm.copy(r.finger.position).multiplyScalar(0.5).multiply(_s);
+    _off.copy(_palm).applyQuaternion(_hq).add(_t);
+    _G.decompose(_b, _q, _c);
+    _hq.copy(_q).multiply(_pq.setFromRotationMatrix(r.turn)).multiply(r.handQ);
+    _t.copy(_off).sub(_palm.applyQuaternion(_hq));
+    r.hand.getWorldPosition(_c);
+  }
   r.upper.getWorldPosition(_a);
   r.fore.getWorldPosition(_b);
   const solve = solveTwoBone(arr(_a), arr(_b), arr(_c), arr(_t));

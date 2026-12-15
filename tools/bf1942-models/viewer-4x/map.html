@@ -720,6 +720,8 @@ const modernHud = modernUi(new URLSearchParams(location.search)) ? createModernH
   vehicleHud: () => { try { return vehicleHud; } catch { return null; } },
   // The hand weapon's barrel heat, for a carried machine gun's heat card (the
   // MG 42, features/mg42-lmg): its heat and whether it is locked out.
+  // Local mod (shotgun-shells.js): the shotgun's load, for the ammo box's word.
+  handShells: () => { try { return soldierKit?.handWeapon?.shells ?? null; } catch { return null; } },
   handHeat: () => {
     try {
       const heat = soldierKit?.handWeapon?.heat;
@@ -2463,15 +2465,22 @@ function prewarmCockpits(dt) {
 // pools from them; a level change flushes the pools (`level-terrain.js`), so
 // each level's are built from its own paint.
 async function paintEffectLibrary(library) {
-  if (library) await Promise.all([wearPagePaint(library.root), wearPagePaint(library.level?.root)]);
+  if (library) {
+    await Promise.all([wearPagePaint(library.root), wearPagePaint(library.level?.root),
+      wearPagePaint(library.grafts?.root)]);
+  }
   return library;
 }
 let effectsLoad = null;
 function loadEffectLibrary() {
   if (params.get('effects') === 'off') return effectsLoad;
   if (!effectsLoad) {
-    effectsLoad = EffectLibrary.load(`${MAPS_BASE}/_shared/effects.glb${bust()}`, loader)
-      .then(library => { effects.library = library; return library; })
+    // Local mod: the bundles grafted weapons bring from another pack
+    // (graft_shotgun.py), written into the vanilla tree only.
+    const grafts = /\/mods\//.test(MAPS_BASE) ? Promise.resolve(null)
+      : EffectLibrary.load(`${MAPS_BASE}/_shared/effects-grafts.glb${bust()}`, loader).catch(() => null);
+    effectsLoad = Promise.all([EffectLibrary.load(`${MAPS_BASE}/_shared/effects.glb${bust()}`, loader), grafts])
+      .then(([library, own]) => { library.setGrafts(own); effects.library = library; return library; })
       .catch(err => { console.warn('effects library unavailable', err); return null; });
     loadEffectSounds();
   }
@@ -4359,6 +4368,11 @@ if (params.has('shots')) window.__handMuzzle = () => handMuzzle();
 muzzleFx.attach(scene, camera, (x, z) => level?.groundHeight?.(x, z));
 if (params.has('shots')) window.__muzzleFx = muzzleFx;
 if (params.has('shots')) window.__muzzleRig = () => soldierKit.handWeapon?.muzzleFx ?? null;
+// The hand tuner over the first-person arms (`?handtune=1`, features/panzerfaust,
+// "Hands"): the hold nodes of the rig in hand, live. Local only, as `?grasstune`.
+if (params.get('handtune') === '1' && !/(^|\.)1942reforged\.com$/i.test(location.hostname)) {
+  import('./hand-tuner.js').then(m => m.mountHandTuner({ getRoot: () => soldierKit.handWeapon?.rig ?? null, invalidate() {} }));
+}
 // Where the human's round's sparks and light start, by the view he is in.
 if (params.has('shots')) window.__shotMuzzle = () => groupMuzzle(soldierKit.handWeapon?.group);
 // A bot's: where his sparks and light start, on the gun he is drawn holding.

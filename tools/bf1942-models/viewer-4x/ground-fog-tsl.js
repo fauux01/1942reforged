@@ -7,6 +7,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GFX, levelRow } from './gfx-lab.js';
 import { blastNoise } from './blast-volume.js';
+import { sunMapAt } from './sun-shadow-tsl.js';
 
 let U = null;
 // One value for the whole pass: in three's shared render group, written once a render call. In the object group (the
@@ -74,7 +75,7 @@ export function groundFogNode(worldPos, open = false, taps = 0) {
   const u = uniforms();
   if (!open && taps === 0) return worldFog()({
     p: worldPos, eye: u.eye, a: u.a, b: u.b, v1: u.v1, v2: u.v2, under: u.under, tint: u.tint, vtint: u.vtint,
-    floorT: u.floorT, sunT: u.sunT, sun: u.sun, g: u.g,
+    floorT: u.floorT, sunT: u.sunT, sun: u.sun, g: u.g, lit: sunMapAt(worldPos),
   });
   // Most levels have none: one uniform branch skips the whole march.
   return Fn(() => {
@@ -244,7 +245,7 @@ fn bfBand( h0: f32, dy: f32, dys: f32, R: f32, b: f32, t: f32, sLo: f32, sHi: f3
 }`);
   return THREE.wgslFn(`
 fn bfGroundFog( p: vec3f, eye: vec3f, a: vec4f, b: vec4f, v1: vec4f, v2: vec4f, under: f32, tint: vec3f, vtint: vec3f,
-    floorT: vec3f, sunT: vec3f, sun: vec3f, g: f32 ) -> vec4f {
+    floorT: vec3f, sunT: vec3f, sun: vec3f, g: f32, lit: f32 ) -> vec4f {
   if ( a.x <= 0.0 && v1.x <= 0.0 ) { return vec4f( 0.0, 0.0, 0.0, 1.0 ); }
   let d = p - eye; let len = max( length( d ), 1e-4 ); let dir = d / len;
   let h0 = eye.y; let dy = dir.y; let dys = select( 1e-5, dy, abs( dy ) > 1e-5 );
@@ -256,7 +257,10 @@ fn bfGroundFog( p: vec3f, eye: vec3f, a: vec4f, b: vec4f, v1: vec4f, v2: vec4f, 
   let I = bfBand( h0 + dy * sa, dy, dys, max( sb - sa, 0.0 ), gb, gt, s, s );
   let T = exp( -a.x * I );
   let cosT = dot( dir, sun );
-  let phase = 0.25 * ( 1.0 - g * g ) / pow( max( 1.0 + g * g - 2.0 * g * cosT, 1e-4 ), 1.5 );
+  // The sun's lobe only where the surface is in the sun: unshaded, a wall with the sun behind it wore a round glow
+  // round the sun (2026-12-15). shortcut: one shadow tap at the surface stands for the whole ray; march it if shafts
+  // through gaps are wanted here.
+  let phase = lit * 0.25 * ( 1.0 - g * g ) / pow( max( 1.0 + g * g - 2.0 * g * cosT, 1e-4 ), 1.5 );
   let white = 2.0 * ( floorT + sunT * ( 0.3 + 0.35 * phase ) );
   let L = tint * b.z * pow( clamp( white, vec3f( 0.0 ), vec3f( 1.4 ) ), vec3f( 2.2 ) );
   // The near haze over the ground under the eye, out to its range, and the ground fog's air scattering the sun there.

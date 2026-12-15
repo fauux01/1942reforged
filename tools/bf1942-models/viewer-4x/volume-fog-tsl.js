@@ -243,13 +243,14 @@ export function createVolumeFog(renderer, target, camera) {
       const phase = float(0.25).mul(float(1).sub(g.mul(g))).div(pow(max(float(1).add(g.mul(g)).sub(g.mul(2).mul(cosT)), 1e-4), 1.5)).toVar();
       const sunCol = pow(max(gfu.sunT, vec3(0)), vec3(2.2)).mul(gfu.vtint).toVar();
       const skyCol = pow(max(gfu.floorT, vec3(0)), vec3(2.2)).mul(gfu.vtint).toVar();
-      const acc = vec3(0).toVar(), tau = float(0).toVar();
+      const acc = vec3(0).toVar(), tau = float(0).toVar(), litSum = float(0).toVar();
       // The near haze and the ground fog's air, step by step, each in or out of the sun.
       THREE.Loop(steps, ({ i }) => {
         const p = o.add(dirW.mul(float(i).add(jitter).mul(dt)));
         const dens = fns.dens({ p, ground: groundAt(p), volA, volB, volC });
         const gd = select(gfu.a.x.greaterThan(0), gfu.a.x.mul(rho(p.y)), float(0));
         const lit = mix(float(1), sunMapAt(p), volD.x);
+        litSum.addAssign(lit);
         const T = exp(tau.negate());
         acc.addAssign(sunCol.mul(phase.mul(volA.y).mul(lit)).add(skyCol.mul(volA.w)).mul(dens.mul(dt).mul(T)));
         acc.addAssign(sunCol.mul(phase.mul(volA.y).mul(lit).mul(0.5)).mul(gd.mul(dt).mul(T)));
@@ -270,13 +271,17 @@ export function createVolumeFog(renderer, target, camera) {
           sum.addAssign(open.mul(near).mul(illum).mul(inside));
           illum.mulAssign(rays.z);
         });
-        acc.addAssign(sunCol.mul(rays.x.mul(sum).div(48).mul(sunUV.z)));
+        // As much ray light as there is air in front of the pixel: a wall a few metres off took the whole
+        // glow of the sky beside it, a round glow on the wall round the sun.
+        acc.addAssign(sunCol.mul(rays.x.mul(sum).div(48).mul(sunUV.z).mul(dist.div(max(volB.w, 1)))));
       }
       // The ground fog over the whole ray, then the high haze and the clouds.
       const open = select(sky.greaterThan(0.5), float(1), smoothstep(0.85, 0.98, z.negate().div(cam.y))).toVar();
       const camFwd = normalize(cw[2].xyz).negate();
       const gf = fns.ground({ o, dirW, dist: length(vp), open, jitter, camFwd, ga: gfu.a, gb: gfu.b, gTint: gfu.tint,
-        fogNF: gfu.fogNF, floorT: gfu.floorT, sunT: gfu.sunT, phase, groundPix, time: volC.z });
+        // Its sun lobe only as far as its air is in the sun: the march's own shadow reads, averaged. Unshaded, the ground
+        // fog in front of a wall with the sun behind it lit up as a round glow round the sun (2026-12-15).
+        fogNF: gfu.fogNF, floorT: gfu.floorT, sunT: gfu.sunT, phase: phase.mul(litSum.div(steps)), groundPix, time: volC.z });
       acc.addAssign(exp(tau.negate()).mul(gf.xyz));
       tau.addAssign(gf.w);
       if (cloudSteps > 0) {

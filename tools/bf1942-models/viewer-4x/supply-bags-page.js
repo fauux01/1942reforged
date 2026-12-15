@@ -17,6 +17,10 @@ const LABEL = { medic: 'MEDIC BAGS', ammo: 'AMMO BAGS' };
 /** A bot throws a bag at most this often (s), and only when one of his side
  *  within `reach` m needs it and no bag of his already lies within `reach`. */
 export const BOT_BAGS = { every: 20, reach: 10, hurt: 0.6, think: 0.5, lob: 0.7 };
+/** How often (s) a lying bag looks for what holds it up, and how far below
+ *  it (m) that may be before it falls. */
+const SUPPORT_EVERY = 0.25;
+const SUPPORT_GAP = 0.15;
 
 export function createSupplyBags(page) {
   const C = SUPPLY_BAGS;
@@ -66,7 +70,7 @@ export function createSupplyBags(page) {
     field.add(depot);
     const v = velocity ? new THREE.Vector3(...velocity)
       : new THREE.Vector3(dir[0], dir[1] + C.throwLift, dir[2]).normalize().multiplyScalar(C.throwSpeed);
-    const bag = { depot, mesh: null, v, flying: true, yaw: Math.atan2(-dir[0], -dir[2]), spin: 0 };
+    const bag = { depot, mesh: null, v, flying: true, air: 0, yaw: Math.atan2(-dir[0], -dir[2]), spin: 0 };
     lying.push(bag);
     model(kind).then(root => {
       if (depot.ended) return;
@@ -118,11 +122,34 @@ export function createSupplyBags(page) {
       d.moveTo(x, y, z);
       bag.spin += 9 * h;
     }
-    if (d.age > 8) land(bag, d.x, page.groundHeight?.(d.x, d.z) ?? d.y, d.z);
+    // Its own time in the air, not the depot's age: a bag knocked off its
+    // perch after 8 s must fall to the floor below, not snap to the terrain.
+    bag.air += dt;
+    if (bag.flying && bag.air > 8) land(bag, d.x, page.groundHeight?.(d.x, d.z) ?? d.y, d.z);
+  }
+
+  /** A lying bag still has something under it: the terrain, or whatever the
+   *  collider finds within a hand's breadth below (a vehicle's hull is in it,
+   *  and drives off; a wall or a crate can be blown away). */
+  function supported(bag) {
+    const d = bag.depot;
+    const ground = page.groundHeight?.(d.x, d.z);
+    if (Number.isFinite(ground) && d.y - ground <= SUPPORT_GAP) return true;
+    if (!page.collider) return true;
+    return !!page.collider.cast(d.x, d.y + 0.05, d.z, 0, -1, 0, 0.05 + SUPPORT_GAP, -1);
+  }
+
+  /** The floor went from under a lying bag: it falls again from where it lay. */
+  function drop(bag) {
+    bag.flying = true;
+    bag.depot.flying = true;
+    bag.v.set(0, 0, 0);
+    bag.air = 0;
   }
 
   function land(bag, x, y, z) {
     bag.flying = false;
+    bag.checkAt = clock + SUPPORT_EVERY;
     bag.depot.flying = false;
     bag.depot.moveTo(x, y, z);
     bag.spin = 0;
@@ -236,6 +263,10 @@ export function createSupplyBags(page) {
     if (!page.roomJoined) botThink();
     for (let i = lying.length - 1; i >= 0; i--) {
       const bag = lying[i];
+      if (!bag.flying && !bag.depot.ended && clock >= bag.checkAt) {
+        bag.checkAt = clock + SUPPORT_EVERY;
+        if (!supported(bag)) drop(bag);
+      }
       if (bag.flying && !bag.depot.ended) fly(bag, dt);
       if (bag.depot.advance(dt)) {
         if (bag.mesh) page.scene.remove(bag.mesh);

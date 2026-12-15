@@ -1301,3 +1301,37 @@ Sunflowers within 1 degree. Where the clipping is wide the angle is rough.
 Checked: all 42 faces load at 2048 px from localhost:5274, and the live copies
 and the localhost copies of the faces and `custom-skies.js` match the files
 byte for byte (Version 864df762).
+
+## The sun's glow on walls in front of it (2026-12-15)
+
+Reported: a round glow follows the sun behind buildings, on every level with a
+sun. It came from the rays toward the sun (`volume-fog-tsl.js`, and the
+`post-fx.js` WebGL copy). Each pixel walks toward the sun on screen and adds
+light for every open-sky sample, weighted by closeness to the sun. A wall pixel
+near the sun meets the sky past the roofline, so the wall took the sky's glow,
+though only a few metres of air lie in front of it. The rays now scale with that
+air: the marched distance over the fog's `range` (160 m on most levels). The
+sky and far ground keep all of it, and a wall 15 m off keeps about a tenth.
+
+That change is right, but it was not the reported halo: the owner still saw it
+the same day. The halo came from the sun's forward-scattering lobe (`phase`, a
+round lobe centred on the sun) in the fog terms that never asked whether their
+air was in the sun:
+
+- The world materials' fog (`ground-fog-tsl.js` `bfGroundFog`), drawn whenever
+  the volumetric pass is off (`GFX.vol.on` false, from a row's or a saved
+  tuning's `fx.vol`). Its `white` and its `shaft * 0.5 * Dg` both carried
+  `phase`, and `v1.z` (shafts, 1.4 on Guadalcanal) is set even with the pass
+  off. Looking straight at the sun `phase` is about 3.4, so any surface there
+  glowed. It now takes one shadow-map tap at the surface (`sunMapAt`): a wall
+  facing away from the sun, and ground in its shadow, lose the lobe; sunlit
+  ground keeps it. Shortcut: one tap stands for the whole ray.
+- The volumetric pass's ground fog (`bfVolGround`, and its `post-fx.js` copy):
+  its lobe is now scaled by the march's own shadow reads, averaged.
+
+Checked on Guadalcanal with `gfxvol=0`, the hospital between the soldier and
+the sun (19 m back): the wall lost about 30 grey levels and its warm disc, and
+now reads as it does with the volumetric pass on. Looking into the open sun over
+sunlit ground, the glow and the rays are unchanged. The pane's default settings
+(pass on) never showed the halo, so the owner's game is taken to run with the
+pass off; not confirmed on their machine.

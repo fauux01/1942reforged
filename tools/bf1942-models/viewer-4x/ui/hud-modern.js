@@ -312,6 +312,7 @@ export function createModernHud() {
       set($('.hm-rounds'), 'textContent', String(a.rounds));
       show($('.hm-mags'), a.mags != null);
       set($('.hm-box'), 'textContent', String(a.mags ?? ''));
+      set($('.hm-mags .hm-lbl'), 'textContent', a.label ?? 'Mags');
       // A barrel's heat under the rounds (the carried MG 42, modern-hud.js).
       const heat = $('.hm-heat');
       show(heat, !!a.heat);

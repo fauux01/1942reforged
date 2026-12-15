@@ -231,16 +231,27 @@ export class EffectLibrary {
 
   /** Put a level's own bundles in front of these, or take them away (null). */
   setLevel(library) { this.level = library && library !== this ? library : null; }
-  has(name) { return !!name && (!!this.level?.has(name) || this.bundles.has(name.toLowerCase())); }
+  /** Local mod: bundles a grafted weapon brings from another pack
+   *  (`_shared/effects-grafts.glb`, graft_shotgun.py), behind the mod's own. */
+  setGrafts(library) { this.grafts = library && library !== this ? library : null; }
+  has(name) {
+    return !!name && (!!this.level?.has(name) || this.bundles.has(name.toLowerCase())
+      || !!this.grafts?.bundles.has(name.toLowerCase()));
+  }
   get(name) {
     if (!name) return undefined;
-    return this.level?.get(name) ?? this.bundles.get(name.toLowerCase());
+    return this.level?.get(name) ?? this.bundles.get(name.toLowerCase())
+      ?? this.grafts?.bundles.get(name.toLowerCase());
   }
-  /** Every bundle a play can find: the level's, then the mod's it does not shadow. */
+  /** Every bundle a play can find: the level's, then the mod's it does not
+   *  shadow, then the grafts' neither does. */
   *all() {
     const level = this.level?.bundles ?? new Map();
     yield* level.values();
     for (const [key, bundle] of this.bundles) if (!level.has(key)) yield bundle;
+    for (const [key, bundle] of this.grafts?.bundles ?? []) {
+      if (!level.has(key) && !this.bundles.has(key)) yield bundle;
+    }
   }
   get names() { return [...this.all()].map(b => b.name); }
 }

@@ -500,7 +500,7 @@ function spawnTracer(guns, muzzle, group, bright, barrel = 0) {
   // muzzle velocity and is flown with drag and Earth's gravity
   // (`projectile-flight.js` `advanceTracers`).
   const law = air ?? (group.stats?.projectile?.kind === 'bullet' || !group.stats?.projectile
-    ? ballisticLaw(group.weapon ?? group.node?.userData?.name ?? group.node?.name, authored) : null);
+    ? ballisticLaw(group.ballisticAs ?? group.weapon ?? group.node?.userData?.name ?? group.node?.name, authored) : null);
   if (law && !air) velocity.setLength(law.speed);
   // What the engine draws for a tracer round is the authored mesh stretched
   // in place (ledger TRC-1..TRC-3, BF1942.exe `Projectile::handleUpdate`

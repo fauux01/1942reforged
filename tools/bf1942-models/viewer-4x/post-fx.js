@@ -826,6 +826,7 @@ const GFX_VOL = `
     vec3 skyCol = pow( max( gfxFloorT, vec3( 0.0 ) ), vec3( 2.2 ) ) * volTint;
     vec3 acc = vec3( 0.0 );
     float tau = 0.0;
+    float litSum = 0.0, litN = 0.0;
     for ( int i = 0; i < 96; i ++ ) {
       if ( i >= n ) break;
       vec3 p = o + dirW * ( ( float( i ) + jitter ) * dt );
@@ -847,6 +848,7 @@ const GFX_VOL = `
       if ( dens <= 0.0 && gd <= 0.0 ) continue;
       float lit = volSunMap( p );
       if ( volD.y > 0.5 ) lit *= smoothstep( -1.5, 1.5, p.y - ter.r );
+      litSum += lit; litN += 1.0;
       acc += ( sunCol * ( phase * volA.y * lit ) + skyCol * volA.w ) * ( dens * dt * exp( -tau ) );
       acc += sunCol * ( phase * volA.y * lit * 0.5 ) * ( gd * dt * exp( -tau ) );
       tau += dens * dt * volD.z;
@@ -867,7 +869,9 @@ const GFX_VOL = `
         sum += open * near * illum;
         illum *= rays.z;
       }
-      acc += sunCol * ( rays.x * sum / 48.0 * sunUV.z );
+      // As much ray light as there is air in front of the pixel: a wall a few metres off
+      // took the whole glow of the sky beside it, a round glow on the wall round the sun.
+      acc += sunCol * ( rays.x * sum / 48.0 * sunUV.z * dist / max( volB.w, 1.0 ) );
     }
     // The ground fog (GFX.ground): a layer of mist between two heights over
     // the whole map. Its depth along the ray is the profile's integral over
@@ -947,7 +951,10 @@ const GFX_VOL = `
         // Lit as a white surface under the level's own light: the engine's
         // combine doubles it (texture x light x 2), so mist reads milky white
         // in a lit field, warmer and brighter toward the sun.
-        vec3 white = 2.0 * ( gfxFloorT + gfxSunT * ( 0.3 + 0.35 * phase ) );
+        // Its sun lobe only as far as its air is in the sun (the march's shadow reads, averaged):
+        // unshaded, the fog in front of a wall with the sun behind it glowed round the sun.
+        float litAvg = litN > 0.0 ? litSum / litN : 1.0;
+        vec3 white = 2.0 * ( gfxFloorT + gfxSunT * ( 0.3 + 0.35 * phase * litAvg ) );
         vec3 lg = groundTint * groundB.z * pow( clamp( white, 0.0, 1.4 ), vec3( 2.2 ) );
         acc += exp( -tau ) * lg * ( 1.0 - exp( -dg ) );
         tau += dg;

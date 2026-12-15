@@ -41,4 +41,5 @@ All the numbers are in `SUPPLY_BAGS` (`supply-bags.js`) and `BOT_BAGS` (`supply-
 - The class screen's item list does not mention the bags.
 - Bots read only bots' pouches when deciding to throw ammo, never the human's.
 - A bag never bounces and is not affected by water.
+- A lying bag does not ride a vehicle it landed on. Every 0.25 s it looks for support within 15 cm below (the terrain, or anything the collider holds, vehicle hulls included). With none, it falls again from where it lay (2026-12-15: an ammo bag left floating over a Berlin street after the vehicle it was thrown onto drove off). Checked on Berlin: a bag on a Hanomag's roof at 40.34 m dropped to the street at 38.40 m once the Hanomag was moved away.
 - A kit picked up off a corpse fills the bags again.

@@ -132,7 +132,10 @@ the same integration as before (drag `dv/dt = -k |v| v`, 9.81 m/s^2).
   7.7 Arisaka 0.00077, 6.5 Carcano 0.00067, 7.92 Kurz 0.00132, 9x19 0.00171,
   .45 ACP 0.00149, 7.62x25 0.00178, 8 mm Nambu 0.00169, 00 buck 0.00454
   (Cd 0.30 pointed rifle bullet, 0.33 Kurz/Carcano/Tokarev, 0.35 round-nose
-  pistol bullet, 0.47 a ball). Before, k was by kind (rifle 0.0006, SMG
+  pistol bullet, 0.47 a ball). Buck is now 0.0085, from its published
+  velocities (a ball near the speed of sound drags more than its subsonic
+  0.47), and a 28 g slug is 0.0055 at 475 m/s (`features/sw-shotgun`,
+  "Shells"). Before, k was by kind (rifle 0.0006, SMG
   0.0016, pistol 0.0018) with the Kurz and the .45 named.
 - **The owner's check** (2026-11-23): M91/30 865, TT-33 420, Breda 620-630,
   shotgun 335-404 m/s agree with the table; the Johnson was 853 and is 866.
