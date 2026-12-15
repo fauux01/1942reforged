@@ -120,6 +120,11 @@ export const RECORDED_STATES = Object.freeze(new Set([
   'Ub_CrouchRaiseWeapon', 'Ub_LieRaiseWeapon',
 ]));
 
+/** The draw each pose plays when an item is raised (ledger ANIM-15). */
+const RAISE_STATE = Object.freeze({
+  stand: 'Ub_StandRaiseWeapon', crouch: 'Ub_CrouchRaiseWeapon', prone: 'Ub_LieRaiseWeapon',
+});
+
 /** A stance's gait family standing still. */
 const STILL_FAMILY = Object.freeze({ stand: 'stand', crouch: 'crouch', prone: 'prone' });
 
@@ -569,6 +574,22 @@ export class SoldierActions {
     if (this.held && /^Lb_Explosion(Forward|Backward)$/.test(this.held)) return false;
     if (this.upper.action === 'reload' && !recorded) return false;
     this.enter(this.upper, name, 'hit');
+    return true;
+  }
+
+  /**
+   * An item was raised (`BFSoldier::enableItem`, ledger ANIM-15): the torso
+   * into the draw of the pose the body is in, `Ub_{Stand,Crouch,Lie}RaiseWeapon`,
+   * which cuts in and returns to `_POSE_`. Entered as the recorded draw is, so
+   * a stance change keeps it (`stanceChanged` `drawing`). A live soldier has no
+   * recording to start it, so the page calls this when his hands change. True
+   * when the torso took it.
+   */
+  raise() {
+    if (this.dead || this.swim || this.heldStowed || this.heldUpper) return false;
+    const name = RAISE_STATE[this.bodyPose()] ?? RAISE_STATE.stand;
+    if (!this.rig.has(name)) return false;
+    this.enter(this.upper, name, 'recorded');
     return true;
   }
 

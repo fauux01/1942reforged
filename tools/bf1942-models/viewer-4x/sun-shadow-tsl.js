@@ -9,10 +9,10 @@ import * as THREE from './vendor/three.module.js';
 import { casts, GFX, startQuality, VM_EYE_SHIFT } from './gfx-lab.js';
 import { terrainLit, groundNormal } from './terrain-shadow-tsl.js';
 
-const Q = new URLSearchParams(location.search).get('gpushadow');
+const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gpushadow');
 export const SUN_SHADOW = { on: Q !== '0' && typeof THREE.uniform === 'function', rt: null, radius: GFX.radius, shade: 0.55, size: 4096, far: 2 * GFX.depth };
 const QUAL = GFX.qualities[startQuality()] ?? GFX.qualities.medium;
-const MAP_FORCED = Number(new URLSearchParams(location.search).get('gfxmap')) || 0;
+const MAP_FORCED = typeof location === 'undefined' ? 0 : Number(new URLSearchParams(location.search).get('gfxmap')) || 0;
 SUN_SHADOW.size = MAP_FORCED || QUAL.size;
 SUN_SHADOW.taps = QUAL.taps; SUN_SHADOW.softness = QUAL.softness;
 
@@ -34,7 +34,7 @@ const rt = SUN_SHADOW.on ? makeMap() : null;
 // light's square moves a coarse step, the radius changes, what is frozen changes, or every `staticMaxAge` ms; each redraw
 // of `rt` copies it and draws only what moves (the men, the vehicles, effects) on top. With 63 bots on Berlin the statics
 // were half the pass's 3.2 ms, every other frame.
-const CACHE = SUN_SHADOW.on && new URLSearchParams(location.search).get('gpushadowcache') !== '0';
+const CACHE = SUN_SHADOW.on && (typeof location === 'undefined' || new URLSearchParams(location.search).get('gpushadowcache') !== '0');
 let rtStatic = null; // made on first use: `cache.on` is switched at run time too (bench.js A/B)
 SUN_SHADOW.cache = { on: !!CACHE, staticDraws: 0, dynamicDraws: 0, staticMaxAge: 2000, snapTexels: 64 };
 const MAP = rt ? THREE.texture(rt.depthTexture) : null;

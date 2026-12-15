@@ -140,6 +140,8 @@ import { EXPLOSION_CLIPS, EXPLOSION_DEATHS, HELD_HIDES_WEAPON, canopyClipFor } f
 import { canopyNext, canopyPosition } from './soldier-body.js';
 import { rigCapsules } from './rig-capsules.js';
 import { DEFAULT_MORPH, FAMILY_HALVES, MORPH_CUT, MorphBlend, SoldierActions, stateInfo } from './soldier-actions.js';
+import { gaitRate } from './soldier-locomotion.js';
+import { FootPlant, groundCaster } from './foot-plant.js';
 import { LegTwist, TWIST_GAITS, chooseGaitWay, moveFrame, twistTarget } from './leg-twist.js';
 import { trackNodes } from './clip-nodes.js';
 import { TORSO_ROOT_BONE, aimOfPitch, bendTorso, makeAimBend, stanceBends, unbendTorso } from './replay-gait.js';
@@ -220,6 +222,12 @@ const DETAIL_LAYER = 30;
  *  moves every frame. 15 (was 40): the merged men (bot-merge.js) start there,
  *  and 40 left a busy fight's frames a millisecond over 60 fps. */
 const ANIM_HALF_RANGE = 15;
+// Local mod (foot-plant.js): the gaits whose feet are planted, and how near.
+const PLANT_GAITS = new Set(['stand', 'walk', 'run', 'crouch', 'crouchwalk']);
+const PLANT_RANGE = 40;
+let plantCollider = null, plantGround = null;
+const plantCaster = c => (c === plantCollider ? plantGround
+  : (plantCollider = c, plantGround = groundCaster(c)));
 /** Local mod: a body killed more than this far above the ground falls to it. */
 const CORPSE_FALL_MIN = 1.5;
 /** Metres above the ground a lying body may rest (a kerb, its own clip's
@@ -467,6 +475,7 @@ export function createBotVisuals(page) {
       next.reset();
       next.paused = false;
       next.timeScale = timeScale(name) * (reverse ? -1 : 1);
+      next.baseScale = next.timeScale;   // the state's own rate, before `gaitRate`
       if (Number.isFinite(time)) next.time = time;
       next.setEffectiveWeight(1);
       next.play();
@@ -768,7 +777,12 @@ export function createBotVisuals(page) {
   /** Put a built body on `vis`, in place of the one it wore. */
   function wear(vis, bot, built) {
     const old = vis.rig?.scene ?? null;
-    if (old && vis.rig) built.rig.adopt?.(vis.rig);
+    if (old && vis.rig) {
+      built.rig.adopt?.(vis.rig);
+      // A live man draws the new item (ledger ANIM-15); a replayed one's
+      // recording names the draw itself (`followRecorded`).
+      if (bot.recordedLower === undefined) built.rig.anim?.raise();
+    }
     if (old) {
       vis.group.remove(old);
       page.disposeFootBodyScene(old);
@@ -2348,18 +2362,36 @@ export function createBotVisuals(page) {
       lap('v:gait');
       if (due) {
         vis._animN = 0;
+        vis.footPlant?.undo();
         vis.legTwist?.undo();
         const stepDt = vis._animDt;
         vis.rig.step({ stance, family: want, trigger: !!bot.isFiring && !swimWant,
                        swim: swimWant ? swim : null, held, reverse,
                        recorded: recordedStates }, vis._animDt);
         vis._animDt = 0;
+        // Local mod (features/soldier-motion-blending): a moving gait at his
+        // own speed, so the feet hold the ground; a replayed man keeps the
+        // recording's rates.
+        if (vis.rig.halves && bot.recordedLower === undefined) {
+          for (const half of [vis.rig.halves.lower, vis.rig.halves.upper]) {
+            const a = half.action;
+            const rate = a && gaitRate(a.getClip().name.split('.')[0], vis.lastSpeed, reverse);
+            if (rate != null && a.baseScale !== undefined) a.timeScale = a.baseScale * rate;
+          }
+        }
         // The hips toward the way he goes, over the pose just stepped
         // (leg-twist.js); a merged far man is one static mesh and takes none.
         if (vis.rig.kind === 'halves' && !vis._merged) {
           const target = TWIST_GAITS.has(gait) && !swimWant && !heldWant
             ? twistTarget(way.along, way.side, vis.gaitWay) : 0;
           (vis.legTwist ??= new LegTwist()).apply(vis.rig.scene, target, stepDt);
+          // Local mod (foot-plant.js): his feet on the ground under each, near
+          // and in sight, upright on his feet; a replayed man is drawn as retail.
+          const collider = page.world?.collider;
+          if (collider && bot.recordedLower === undefined && PLANT_GAITS.has(base) && !swimWant && !heldWant && vis.rig.scene.visible
+              && !(vis.up?.y < 0.999) && (vis._camD2 ?? Infinity) < PLANT_RANGE * PLANT_RANGE) {
+            (vis.footPlant ??= new FootPlant()).apply(vis.rig.scene, plantCaster(collider), vis.group.position.y, stepDt);
+          } else vis.footPlant?.rest();
         }
       }
       lap('v:step');
@@ -2584,6 +2616,7 @@ export function createBotVisuals(page) {
         soldier: vis.soldierName, weapon: vis.weapon, kit: vis.kit,
         rig: vis.rig?.kind ?? null,
         lower: vis.rig?.anim?.lower.name ?? null, upper: vis.rig?.anim?.upper.name ?? null,
+        legRate: vis.rig?.halves?.lower.action?.timeScale ?? null, speed: vis.lastSpeed, planted: vis.footPlant ? (vis.footPlant.applied ? "on" : "idle") : null,
         held: vis.held, weaponShown: vis.rig?.weaponNode ? vis.rig.weaponNode.visible : null,
         canopy: vis.canopy?.scene.visible ? vis.canopy.want : null,
         stance: vis.stanceTick, shots: vis.shots, reloading: vis.reloading,

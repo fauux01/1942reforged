@@ -19,6 +19,9 @@ import { climbBodyOffset } from './ladder-climb.js';
 import { LegTwist, TWIST_GAITS, moveFrame, twistTarget } from './leg-twist.js';
 import { EXPLOSION_CLIPS } from './knockback.js';
 import { MorphBlend, STANCE_ENTRY, bundleClips, stanceEntryKey, stateMorph } from './soldier-actions.js';
+import { gaitRate } from './soldier-locomotion.js';
+import { FootPlant, groundCaster } from './foot-plant.js';
+
 import { trackNodes } from './clip-nodes.js';
 import { createSoldierDress, undress, weaponNodeOf } from './soldier-dress.js';
 import { showSling, slingPrimary } from './slung-weapon.js';
@@ -31,6 +34,9 @@ import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
 import { GFX, GFX_LOOK, SHADOW_ONLY_LAYER } from './gfx-lab.js';
 import { BURN_CLIPS } from './burning.js';
+
+/** Local mod: the families whose feet are planted (`foot-plant.js`). */
+const PLANT_FAMILIES = new Set(['stand', 'walk', 'run', 'crouch', 'crouchwalk']);
 
 /**
  * Built once by the page, where this code used to sit. `page` hands in
@@ -365,6 +371,16 @@ export function createFootBody(page) {
     };
     const fires = { stand: gun('Ub_Fire'), prone: gun('Ub_LieFire') };
     const reloads = { stand: action('Ub_StandReload', true), prone: action('Ub_LieReload', true) };
+    // The draw when the item in his hands changes (ledger ANIM-15), one per
+    // pose, at the state's own rate as the bots play it (`bot-visuals.js`
+    // `timeScale`): the clip's length times its speed, 1/1.6 s.
+    const raises = {};
+    for (const [pose, name] of [['stand', 'Ub_StandRaiseWeapon'], ['crouch', 'Ub_CrouchRaiseWeapon'], ['prone', 'Ub_LieRaiseWeapon']]) {
+      const a = action(name, true);
+      const speed = Math.abs(a?.getClip().userData?.speed ?? 0);
+      if (a && speed > 0) a.timeScale = a.getClip().duration * speed;
+      raises[pose] = a;
+    }
     // Local mod: the aim (the owner, 2026-11-13: "when a soldier shoots he
     // always puts his gun up to his face"). While the weapon is zoomed the
     // torso holds the gun's own fire clip at `AIM_HOLD` of its length, the
@@ -386,7 +402,7 @@ export function createFootBody(page) {
       aim.paused = true;
       aim.setEffectiveWeight(0);
     }
-    return { mixer, families, stabs, swings, fires, reloads, aim };
+    return { mixer, families, stabs, swings, fires, reloads, raises, aim };
   }
 
   /**
@@ -406,8 +422,11 @@ export function createFootBody(page) {
     // rather than restarting the clip ten times a second.
     const set = kind === 'swing' ? body.swings
       : kind === 'fire' ? body.fires
-        : kind === 'reload' ? body.reloads : body.stabs;
-    const action = set?.[page.soldier?.stance === 'prone' ? 'prone' : 'stand'];
+        : kind === 'reload' ? body.reloads
+          : kind === 'raise' ? body.raises : body.stabs;
+    // Only the draw has a crouched clip; the rest play the standing one crouched.
+    const stance = page.soldier?.stance;
+    const action = set?.[stance] ?? set?.[stance === 'prone' ? 'prone' : 'stand'];
     if (!action) return false;
     // Local mod (features/m2-flamethrower): the M2 is held at the hip
     // (ppsh-hold.js `carry`); the Thompson's torso fire, the gun put up to
@@ -424,7 +443,7 @@ export function createFootBody(page) {
     action.paused = false;
     action.setEffectiveWeight(1);
     action.play();
-    body.stab = { action, kind, left: action.getClip().duration };
+    body.stab = { action, kind, left: action.getClip().duration / Math.abs(action.timeScale || 1) };
     return true;
   }
 
@@ -609,6 +628,9 @@ export function createFootBody(page) {
    * with the same kit costs nothing. */
   async function ensureFootBody(soldierName, weapon, statesFrom = null, primary = null) {
     if (!soldierName || !weapon) return null;
+    // A body that held something else draws this one once it is on (ANIM-15).
+    const drew = footBodies.footBody?.weapon;
+    const raise = () => { if (drew && drew !== weapon) stabFootBody('raise'); };
     // `statesFrom` is the weapon held before this one: the pose a graft (a
     // weapon the state machine never names) is drawn in (`pose-compose.js`).
     const held = footBodies.footBody;
@@ -627,8 +649,11 @@ export function createFootBody(page) {
     if (kept) {
       ++footBodies.footBodyToken; // a load in flight for another weapon is stale
       parkFootBody();
+      // A one-shot it was parked in (a draw cut short) lets go of the torso.
+      kept.stab?.action.setEffectiveWeight(0);
       Object.assign(kept, { aiming: false, stab: null, want: null });
       holdFootBody(kept);
+      raise();
       dressFootBody();
       slingFootBody(kept, primary);
       return kept;
@@ -664,8 +689,9 @@ export function createFootBody(page) {
       upper: new MorphBlend(trackNodes(body, standHalves[1]?.getClip()).filter(Boolean)),
     };
     holdFootBody({ scene: body, mixer: rig.mixer, families: rig.families, halves,
-                 stabs: rig.stabs, swings: rig.swings, fires: rig.fires, reloads: rig.reloads, aim: rig.aim, aiming: false, stab: null, want: null, soldier: soldierName, weapon, weaponNode, kit: null,
+                 stabs: rig.stabs, swings: rig.swings, fires: rig.fires, reloads: rig.reloads, raises: rig.raises, aim: rig.aim, aiming: false, stab: null, want: null, soldier: soldierName, weapon, weaponNode, kit: null,
                  graftOf: pair.graftOf ?? null, dir: page.currentDir });
+    raise();
     dressFootBody();
     slingFootBody(footBodies.footBody, primary);
     // One canopy a level, kept across weapon switches (`parkFootBody` gives back another level's).
@@ -959,6 +985,10 @@ export function createFootBody(page) {
       for (const a of body.families[want] ?? []) if (a) a.timeScale = Math.abs(a.timeScale || 1) * (reversed ? -1 : 1);
     }
     body.lastTimed = want;
+    // Local mod (features/soldier-motion-blending): a moving gait at his own
+    // speed over the gait's, so the feet hold the ground as he speeds up and slows.
+    const rate = gaitRate(want, vel ? Math.hypot(vel.x, vel.z) : 0, reversed);
+    if (rate != null) for (const a of body.families[want]) if (a) a.timeScale = rate * (reversed ? -1 : 1);
     // A strafe's legs at his sideways speed over the clip's own, so the feet
     // hold the ground (the clip's `metersPerSecond`, measured off its planted
     // feet when it was retargeted).
@@ -978,6 +1008,8 @@ export function createFootBody(page) {
     if (bend) unbendTorso(bend.bone, bend);
     // Last frame's hip turn off too, before the mixer and the morphs read the legs.
     const twist = body.legTwist ?? (body.legTwist = new LegTwist());
+    const plant = body.footPlant ?? (body.footPlant = new FootPlant());
+    plant.undo();
     twist.undo();
     footBodies.footBody.mixer.update(dt);
     halves?.lower.update(dt);
@@ -991,6 +1023,17 @@ export function createFootBody(page) {
       twistTo = twistTarget(along, across, { backward: !!body.backward, strafing: !!body.strafing });
     }
     twist.apply(footBodies.footBody.scene, twistTo, dt);
+    // Local mod (foot-plant.js): his feet on the ground under each, upright on his feet.
+    if (!dead && !blastWant && PLANT_FAMILIES.has(want) && page.soldier.grounded
+        && !(page.soldier.body?.up?.y < 0.999)) {
+      const collider = page.collider;
+      if (collider && footBodies.plantCollider !== collider) {
+        footBodies.plantCollider = collider;
+        footBodies.plantGround = groundCaster(collider);
+      }
+      plant.apply(footBodies.footBody.scene, collider ? footBodies.plantGround : null,
+        footBodies.footBody.scene.position.y, dt);
+    } else plant.rest();
     // Local mod (mg42-hold.js): the carried MG 42's left hand on its bipod,
     // over the bend and the twist.
     holdMg42(footBodies.footBody.scene, { prone: page.soldier.stance === 'prone', dt,

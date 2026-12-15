@@ -4846,6 +4846,8 @@ const footBodies = createFootBody(bag(
     get scene() { return scene; },
     // The page's effect player: a worn rocket pack's flame (`rocket-flame.js`).
     get effects() { return effects; },
+    // The collision world, for the planted feet's ground casts (`foot-plant.js`).
+    get collider() { return level.world?.collider ?? null; },
   },
 ));
 // Local mod: `bindDynamicShading` was missing here, so the seat-pose loader's

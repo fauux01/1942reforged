@@ -27,6 +27,29 @@ export const STRAFE_SPEED = Object.freeze([4, 2, 1]);
 /** `BFSoldierTemplate::walkSpeedFactor` at `0x009581d8`: the walk toggle. */
 export const WALK_SPEED_FACTOR = 1 / 3;
 
+/**
+ * Local mod (features/soldier-motion-blending): the rate a moving gait's clip
+ * plays at, his speed over the speed the gait is made for, so the feet hold
+ * the ground while he speeds up, slows down or is held back. Retail plays
+ * every state at its own fixed rate (ledger ANIM-1). Null for a family that
+ * is not a moving gait; `?gaitrate=0` turns it off.
+ */
+const GAIT_NOMINAL = Object.freeze({
+  run: [DIRECTIONAL_SPEED[0], DIRECTIONAL_SPEED[1]],
+  walk: [DIRECTIONAL_SPEED[0] * WALK_SPEED_FACTOR, DIRECTIONAL_SPEED[1] * WALK_SPEED_FACTOR],
+  crouchwalk: [DIRECTIONAL_SPEED[2], DIRECTIONAL_SPEED[3]],
+  crawl: [DIRECTIONAL_SPEED[4], DIRECTIONAL_SPEED[5]],
+});
+export const GAIT_RATE_RANGE = Object.freeze([0.6, 1.4]);
+const GAIT_RATE_ON = typeof location === 'undefined'
+  || new URLSearchParams(location.search).get('gaitrate') !== '0';
+export function gaitRate(family, speed, backward = false) {
+  const own = GAIT_NOMINAL[family]?.[backward ? 1 : 0];
+  if (!own) return null;
+  if (!GAIT_RATE_ON || !(speed > 0)) return 1;
+  return Math.min(GAIT_RATE_RANGE[1], Math.max(GAIT_RATE_RANGE[0], speed / own));
+}
+
 /** Top speed for a pose and a forward input, before the walk toggle. */
 export function directionalSpeed(pose, forward) {
   return DIRECTIONAL_SPEED[pose * 2 + (forward <= 0 ? 1 : 0)];

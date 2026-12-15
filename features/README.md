@@ -100,6 +100,7 @@ folder answers.
 | [viewer-soldier-stance-and-blast](viewer-soldier-stance-and-blast/README.md) | build | What does a blast cost a soldier by stance, and which aim clips play? |
 | [playable-map-death-and-prone](playable-map-death-and-prone/README.md) | build | How does a vehicle death reach the spawn screen, and why does prone slide? |
 | [soldier-locomotion-animation](soldier-locomotion-animation/README.md) | build | How do soldiers get real walk and run animation from the game's .baf clips? |
+| [soldier-motion-blending](soldier-motion-blending/README.md) | build | How do soldiers draw a new weapon, keep their feet from sliding, and stand on slopes without sinking or floating? |
 | [soldier-death-animations](soldier-death-animations/README.md) | build | Which death animation does a killed soldier play, and how do rounds meet capsules? |
 | [round-see-through-faces](round-see-through-faces/README.md) | fix | Why did rounds spark in empty windows and on ship deck edges, which collision mesh does a round test in retail and in the page, and did the GLB conversion lose anything? |
 | [viewer-soldier-camera](viewer-soldier-camera/README.md) | research | What does the C key do to a soldier on foot and under a parachute? |

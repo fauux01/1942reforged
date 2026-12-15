@@ -550,6 +550,7 @@ export function installSoldierHooks(page) {
     // A gun's fire and reload torso, for the chase view on foot (`fires`, `reloads`).
     fires: Object.entries(page.footBody.fires ?? {}).filter(([, a]) => a).map(([k]) => k),
     reloads: Object.entries(page.footBody.reloads ?? {}).filter(([, a]) => a).map(([k]) => k),
+    raises: Object.entries(page.footBody.raises ?? {}).filter(([, a]) => a).map(([k]) => k),
     stabKind: page.footBody.stab?.kind ?? null,
     visible: !!page.footBody.scene?.visible,
     // The halves' morph weights (`foot-body.js` `halves`, 1 settled).
