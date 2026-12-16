@@ -851,6 +851,7 @@ export function createLevel(page) {
     // one takes the last level's away.
     bindGrass({ dir, scene: page.scene, renderer: page.renderer, extras: level.extras,
       heightfield: collision?.heightfield, terrainMeshes: terrain.terrainMeshes,
+      grassMask: terrain.detailMasks?.grass,
       mapsBase: page.MAPS_BASE, bust: page.bust(), texLoader: page.texLoader })
       .catch(err => console.warn('[grass]', err?.message || err));
     // Open sea past an island level's edge in the water too (level-sky.js).
@@ -879,6 +880,7 @@ export function createLevel(page) {
       const team = Number(page.deployTeamId ?? page.params?.get?.('team'));
       const ready = Promise.allSettled([
         page.botsLoaded?.(),
+        page.warmSandbags?.(),
         team === 1 || team === 2 ? page.preloadKitWeapons?.(team) : null,
       ]);
       load.hold?.(Promise.race([ready, new Promise(r => setTimeout(r, MATCH_READY_CAP_MS))]));

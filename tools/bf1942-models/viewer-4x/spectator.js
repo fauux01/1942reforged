@@ -51,10 +51,8 @@ let env = null;
 let hud = null;
 /** The followed bot's arms and weapon in first person (bot-viewmodel.js). */
 let viewmodel = null;
-/** The layer a followed bot's own body is put on while its eyes are ours:
- *  one the world's camera does not draw. */
-const HIDDEN_LAYER = 20;
-const hiddenBody = [];
+/** Suppressed only during first-person rendering. */
+let followedBody = null;
 const hiddenParts = [];
 let lens = null;
 let relYaw = 0, lookYaw0 = 0, smoothYaw = null;
@@ -209,13 +207,22 @@ function showHidden() {
   viewmodel?.hide();
 }
 /** The bot's own body out of the world's pass (its arms rig drawn instead). */
-function hideBody(root) {
-  if (hiddenBody.length || !root) return;
-  root.traverse(o => { if (o.isMesh || o.isSkinnedMesh) { hiddenBody.push([o, o.layers.mask]); o.layers.set(HIDDEN_LAYER); } });
-}
+function hideBody(root) { followedBody = root; }
 function showBody() {
-  for (const [o, mask] of hiddenBody) o.layers.mask = mask;
-  hiddenBody.length = 0;
+  if (followedBody) document.documentElement.classList.remove('spectator-aim');
+  followedBody = null;
+}
+
+// Bot LOD and equipment swaps can rewrite layers after the camera step.
+// Suppress the whole figure only for this render, after those updates.
+export function hideSpectatorBody() {
+  const root = followedBody;
+  const active = SPECTATOR.on && SPECTATOR.view === 'first' && viewmodel?.showing;
+  if (active || followedBody) document.documentElement.classList.toggle('spectator-aim', !!active);
+  if (!active || !root?.visible) return;
+  root.visible = false;
+  const restoreFlash = env.hideFlash?.(SPECTATOR.target);
+  return () => { root.visible = true; restoreFlash?.(); };
 }
 
 /** The near pass (map.html, after the frame's own): the followed bot's arms
@@ -300,7 +307,7 @@ SPECTATOR.frame = dt => {
 
   // Third person: round the head (on foot) or the hull, behind its heading
   // eased, swung by the mouse (the look's turn since this bot was picked).
-  if (hiddenParts.length || hiddenBody.length) showHidden();
+  if (hiddenParts.length || followedBody) showHidden();
   const k = 1 - Math.exp(-SPECTATOR.follow * Math.min(dt, 0.1));
   if (smoothYaw == null) smoothYaw = heading;
   let dh = heading - smoothYaw;

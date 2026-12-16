@@ -891,7 +891,7 @@ import { createEffectObjects } from './effect-objects.js';
 import { createAssetPrefetch } from './asset-prefetch.js';
 import { SITE } from './site-config.js';
 // Local mod (features/spectator-mode): follow a bot in first or third person.
-import { initSpectator, renderSpectatorViewmodel } from './spectator.js';
+import { SPECTATOR, initSpectator, renderSpectatorViewmodel, hideSpectatorBody } from './spectator.js';
 // Local mod (features/water-reflections): the world mirrored in the sea.
 import { createWaterReflection, WATER_REFLECT } from './water-reflection.js';
 import { createUnderwater } from './underwater.js';
@@ -1346,6 +1346,7 @@ const level = createLevel(bag(
     get scene() { return scene; }, get seatWorldPos() { return seatWorldPos; },
     get resetBots() { return resetBots; }, get spawnBotsForLevel() { return spawnBotsForLevel; },
     get botsLoaded() { return botsLoaded; },
+    warmSandbags: () => sandbags.warm(),
     prepareStaticBatches: () => staticBatch.sync(true),
     get worldTarget() { return gpuPost?.target; },
     preloadKitWeapons: team => { try { return soldierKit.preloadKitWeapons(team); } catch { return null; } },
@@ -4074,7 +4075,24 @@ const botLoads = new Set();
 async function botsLoaded() {
   if (!referee.bots.length) return;
   const world = level.world;
-  await Promise.allSettled([...botLoads, botUnits.warmDriverMaps()]);
+  await Promise.allSettled([...botLoads, botUnits.warmDriverMaps(),
+    pageAudio.ensureWorldFire().then(() => {
+      if (world === level.world) pageAudio.distantFire()?.prime();
+    }),
+  ]);
+  if (world !== level.world) return;
+  // The scene warmup can finish before dressing does. Compile one near
+  // rig of each loaded outfit as well as its distant, merged version.
+  if (GPU) {
+    const outfits = new Set();
+    for (const vis of botBodies.botVisuals.values()) {
+      if (world !== level.world) return;
+      const key = [vis.soldierName, vis.kit, vis.weapon].join('|');
+      if (!vis.rig?.scene || outfits.has(key)) continue;
+      outfits.add(key);
+      await level.warmSubtree(vis.rig.scene);
+    }
+  }
   if (world === level.world) await botBodies.warmBotMeshes();
 }
 
@@ -4674,6 +4692,7 @@ const sandbags = createSandbagBreak({
   collider: () => level.world?.collider ?? null,
   groundAt: (x, z) => { try { return level.groundHeight?.(x, z); } catch { return null; } },
   shade: root => level.bindDynamicShading?.(root),
+  warm: mesh => level.warmSubtree(mesh),
   dust: (at, scale) => battleSmoke?.dust([at.x, at.y, at.z], scale),
   guns: () => [...(level.vehicleDamage?.values() ?? [])].map(v => ({ owner: v.owner, name: v.template ?? v.name })),
   // A gun whose wall is down: killed outright, the wreck by the usual path.
@@ -4765,6 +4784,7 @@ const underwater = createUnderwater({
 if (params.has('shots')) window.__underwater = async () => (await import('./underwater.js')).UNDERWATER;
 // Local mod (features/spectator-mode): the spectator's view of the round.
 initSpectator({
+  hideFlash: id => botRounds.hideFlash(id),
   bots: () => referee?.bots ?? [],
   visuals: () => botBodies.botVisuals,
   world: () => level.world,
@@ -6373,7 +6393,9 @@ function simulate(dt, input, look, wire) {
   tracers.tick(dt);
   trajectories.tick();
   combatLight.tick(dt);
-  prewarmCockpits(dt);
+  // Passing a parked aircraft in flight or free camera cannot lead to
+  // entry. Keep the approach preload for a soldier walking up to it.
+  if (localPlayer.soldier && !localPlayer.occupancy && !localPlayer.soldierDead) prewarmCockpits(dt);
   ambientAir.tick(dt);
   sparks.tick(dt);
   playerCorpse.tick(dt);
@@ -6596,6 +6618,12 @@ const beltFlex = createBeltFlex({ camera: () => camera });
 let wheelVehicles, wheelCount = 0;
 if (params.has('shots')) window.__beltFlex = beltFlex;
 function presentWorld(step, dt) {
+  let at = PERF_ON ? performance.now() : 0;
+  const mark = name => {
+    const end = performance.now();
+    perfAdd(name, end - at);
+    at = end;
+  };
   // After the drive model has moved the player's vehicle and before the damage
   // pass, so a ram's hit points and its smoke tier land on the same frame.
   // The world's tick ran the bodies immediately before its own damage pass,
@@ -6606,6 +6634,7 @@ function presentWorld(step, dt) {
   hullBodies.stepSinkingHulls(step);
   // ... and what spawn effects stood up: a raft floating off its boat.
   effectObjects.step(step);
+  if (PERF_ON) mark('present:hulls');
   // Local mod: the drawn wheels on the ground they rest on (wheel-snap.js).
   const vehicles = level.mapVehicles;
   if (wheelVehicles !== vehicles) {
@@ -6623,11 +6652,13 @@ function presentWorld(step, dt) {
   // ...and the belts over them (belt-flex.js), after every wheel has moved.
   beltFlex.tick();
   groundTracks.tick(step.ticks / 30, level.collider, wrecks.damageVisuals, camera);
+  if (PERF_ON) mark('present:tracks');
   // After `advance`, so a round that landed this frame is already accounted for
   // when the tier is picked. Unconditional for the same reason `advance` is: a
   // tank set alight before the player climbed out keeps burning down to nothing
   // whatever the camera is doing.
   vehicleHits.stepVehicleDamage(step, dt);
+  if (PERF_ON) mark('present:damage');
   // After `advance`, not before: a manned gun's `Ammo/PrimaryAmmo` etc. must
   // reflect whatever `advance` just fired this frame, the same way the
   // on-foot `updateSoldierHud()` below already does for `hw.rounds`. `manned()`
@@ -6648,6 +6679,7 @@ function presentWorld(step, dt) {
   effects.advance(dt);
   boundingMines.tick(dt);
   pruneSmokeScreens();
+  if (PERF_ON) mark('present:effects');
   // The ear is the camera's, the same listener every other voice on the page
   // hangs off, so an impact is placed against the head the player is looking
   // out of in every camera mode.
@@ -6657,10 +6689,13 @@ function presentWorld(step, dt) {
     effectAudio.update(dt, camera.getWorldPosition(_effectEar));
   }
   level.applyVisibility();
+  if (PERF_ON) mark('present:visibility');
   level.updateTextureFade();
   level.updateAlphaLod();
   level.advanceSim(dt);
+  if (PERF_ON) mark('present:level');
   pageAudio.updateAudio(dt);
+  if (PERF_ON) mark('present:audio');
   level.updateSky();
 }
 
@@ -6775,6 +6810,7 @@ function draw3d(dt) {
   // Local mod (features/performance-60fps): on a frame the sea's reflection
   // was drawn, its pass walked the whole scene a moment ago and nothing has
   // moved since; a second walk of its 26,000 nodes was 1.7-2 ms on Wake.
+  const restoreSpectator = hideSpectatorBody();
   const walkWorld = scene.matrixWorldAutoUpdate;
   if (WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
   try {
@@ -6814,7 +6850,7 @@ function draw3d(dt) {
     gpuPost.render();
   }
     else renderer.render(scene, camera);
-  } finally { scene.matrixWorldAutoUpdate = walkWorld; }
+  } finally { scene.matrixWorldAutoUpdate = walkWorld; restoreSpectator?.(); }
   // The name tags off this very camera, the view motions still on it, so a
   // tag stays over the head it names while the view bobs and shakes (the
   // owner, 2026-11-17: they were projected after the motions were undone).
@@ -6845,7 +6881,7 @@ function draw3d(dt) {
   uncockpit?.();
   unblast?.();
   unkick?.();
-  soldierKit.renderViewmodel();
+  if (!SPECTATOR.on) soldierKit.renderViewmodel();
   // Local mod (spectator.js): a followed bot's arms, from its eyes.
   renderSpectatorViewmodel();
   unshake?.();
@@ -7130,10 +7166,7 @@ function worldCounts() {
 if (params.has('shots')) window.__worldCounts = worldCounts;
 // Local mod (bench.js): the diagnostics panel's one-minute benchmark.
 // A new kit's merged material compiled and its atlas uploaded before a far man is drawn with it (bot-merge.js `prepare`).
-BOT_MERGE.prepare = async mesh => {
-  await mesh.userData.bfAtlasReady;
-  return level.warmSubtree(mesh);
-};
+BOT_MERGE.prepare = mesh => level.warmSubtree(mesh);
 const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,
   // The A/B run's switches (bench.js `startAB`): the draw-call savings worth

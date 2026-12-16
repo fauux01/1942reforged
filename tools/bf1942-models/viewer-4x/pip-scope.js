@@ -82,10 +82,8 @@ export const PIP = {
   autoSize: !params.has('pipres'),
   sizeMin: 768, sizeMax: Math.max(512, Math.min(2048, Math.round(num('pipmax', 1536)))),
   samples: Math.max(0, Math.min(8, Math.round(num('pipaa', 0)))),
-  /** The look's speed while scoped, against the hip's (local-look.js). The
-   *  owner, 2026-11-16: "can you increase the mouse sensitivity when scoped
-   *  in?" — from 1/4 (one over the magnification) to 0.4. */
-  look: Math.max(0.05, num('piplook', 0.4)),
+  /** Scoped mouse speed relative to hip fire (local-look.js). */
+  look: Math.max(0.05, num('piplook', 0.26)),
   /** The first-person view while scoped, against the hip's field of view:
    *  closer to the eyepiece, the scope's own field unchanged (the owner,
    *  2026-11-16: "zoom in a bit more of the first person view, not the actual

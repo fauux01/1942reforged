@@ -195,10 +195,11 @@ export function fallDamageFor(landing, tables, {
   defenderMaterial = SOLDIER_MATERIAL,
 } = {}) {
   if (!landing) return 0;
+  if (landing.blast) landing = thrownLanding(landing);
   const material = landing.material;
   const { damageMod, materialDamage } =
     soldierFallScalars(tables, material, defenderMaterial);
-  return fallSeverity({
+  const hp = fallSeverity({
     impactSpeed: landing.impactSpeed,
     fallHeight: landing.fallHeight,
     cosTheta: landing.cosTheta,
@@ -208,4 +209,9 @@ export function fallDamageFor(landing, tables, {
     damageMod,
     materialDamage,
   });
+  if (!landing.blast || landing.underCanopy || material === MATERIAL_WATER) return hp;
+  // A launch can end on a glancing contact or a surface with very low
+  // damage. Use the measured, terrain-capped drop as a minimum on land.
+  const drop = Math.max(0, landing.fallHeight - 2.5);
+  return Math.max(hp, SOLDIER_HIT_POINTS * (drop / 4.5) ** 2 * kitDamping);
 }

@@ -179,14 +179,14 @@ export function createDynamicLitNode(m, opts) {
   mat.map = m.map || null;
   mat.bfShadeVec = shade;
   // Everything its object scope reads is above or the mesh's matrix: a still mesh skips it (three.webgpu.js patch #17).
-  mat.bfQuiet = true;
+  mat.bfQuiet = !opts.belt;
   // bot-merge.js's far man: the same light, drawn from his atlas.
   mat.bfAtlasCopy = map => createDynamicLitNode({ ...m, name: 'bot-merged', map, alphaTest: 0, transparent: false, opacity: 1, color: m.color }, { ...opts, atlas: true });
   mat.bfTint = m.color ? m.color.clone() : new THREE.Color(1, 1, 1);
   // Per material, read as each draws (`onObjectUpdate`): its tint, its diffuse, its highlight.
   mat.bfDiffuse = new THREE.Vector3(diffuse[0], diffuse[1], diffuse[2]);
   if (spec) { mat.bfSpecColor = new THREE.Vector3(spec[0], spec[1], spec[2]); mat.bfSpecPower = spec[3]; }
-  const sig = [floor, sun, dir, env?.uuid ?? '', spec ? 1 : 0, atlas ? 1 : 0, m.map ? 1 : 0].join('|');
+  const sig = [floor, sun, dir, env?.uuid ?? '', spec ? 1 : 0, atlas ? 1 : 0, opts.belt ? 1 : 0, m.map ? 1 : 0].join('|');
   // An alpha-cut source keeps a graph of its own (its shadow cut reads its own map, `cutShadow`); every other source
   // with the same light shares one, whatever material it came from: keyed by the source object, each new copy (a
   // bot-merge atlas, a clone's material) built again, 25-50 ms a stall in play.
@@ -214,6 +214,16 @@ export function createDynamicLitNode(m, opts) {
   } : null;
   mat.colorNode = Fn(() => {
     let base = m.map ? mapOf(texture(m.map)) : vec4(1, 1, 1, 1);
+    if (opts.belt && m.map) {
+      // Shared texture nodes may retain the first map's transform. Bind
+      // each belt's own UV matrix, including the interpolated scroll.
+      const matrix = uniform(new THREE.Matrix3()).onObjectUpdate(({ material }) => {
+        const map = material.map;
+        if (map.matrixAutoUpdate) map.updateMatrix();
+        return map.matrix;
+      });
+      base = mapOf(texture(m.map, matrix.mul(vec3(THREE.uv(), 1)).xy));
+    }
     if (atlas && m.map) {
       // bot-merge.js: the part's tile in the merged man's atlas (`bfAtlas` = offset, size), its UV wrapped into the
       // tile, the mip level from the unwrapped UV.

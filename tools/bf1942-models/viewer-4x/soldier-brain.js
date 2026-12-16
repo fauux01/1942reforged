@@ -20,8 +20,8 @@
 //   bound    an enemy in sight within `engageRange`: fire and movement. He
 //            runs `boundMove` s to the nearest cover toward his goal (or
 //            along his route), shooting on the move, then stops in it
-//            `boundShoot` s, crouched, and shoots; half a team is in each
-//            phase at once (by his id), so one half covers the other;
+//            `boundShoot` s, crouched. Exposed soldiers under fire move
+//            sooner, and nearby teammates can choose different spots;
 //   rush     an assault order within `assaultRange` of its point: runs at
 //            it, shooting, grenades at what he cannot see;
 //   close    an enemy within `closeRange`: fights him where he is, stepping
@@ -42,7 +42,7 @@
 // `fleeGrenade`) overrides any of it.
 
 import { execMouseTurretAimAt, execTrigger, tacticalGrenade, PLAN_ACTION } from './bot-plans.js';
-import { isWalkable, navHeight } from './nav-grid.js';
+import { isWalkable, navHeight, traceClear } from './nav-grid.js';
 import { TACTICAL } from './bot-decision.js';
 import { playerPosition } from './bot-sense.js';
 import { wireIndex, wireAt } from './bot-wire.js';
@@ -169,7 +169,10 @@ export const BRAIN_STATS = { resupply: 0, exits: 0, exitFailed: 0, post: 0, post
  *  engine's behaviours (bot.js). */
 export function tickSoldier(bot, now, dt) {
   const o = bot.waypoints;
-  if (!BRAIN.enabled || !o?.tactical || bot.vehicle || o.kind === 'WPBoard' || o.kind === 'WPLeave' || o.kind === 'WPPost') {
+  // A patrolling guard still uses his normal post order between contacts.
+  // Leave seat entry and the patrol's arrival/pause bookkeeping alone.
+  const patrolFight = o?.kind === 'WPPost' && o.phase === 'patrol' && (bot.targetVisible || bot.isUnderFire);
+  if (!BRAIN.enabled || !o?.tactical || bot.vehicle || o.kind === 'WPBoard' || o.kind === 'WPLeave' || (o.kind === 'WPPost' && !patrolFight)) {
     if (bot._brain) bot._brain.owns = false;
     return false;
   }
@@ -260,7 +263,7 @@ export function tickSoldier(bot, now, dt) {
   else if (o.assault && goal && dGoal < BRAIN.assaultRange && !inArea) mode = 'rush';
   // A defender goes after an attacker he saw near his area (`holdHunt` m
   // past its edge) rather than wait crouched for him to come round.
-  else if (holding && inArea && hunt && goal && Math.hypot(B.threat[0] - goal[0], B.threat[2] - goal[2]) < (o.radius ?? 6) + BRAIN.holdHunt) mode = 'hunt';
+  else if (holding && inArea && !seen && hunt && goal && Math.hypot(B.threat[0] - goal[0], B.threat[2] - goal[2]) < (o.radius ?? 6) + BRAIN.holdHunt) mode = 'hunt';
   else if (holding && inArea) mode = 'hold';
   // A side losing tickets pushes (`o.push`, doctrine-commander.js): only an
   // enemy within `PUSH.engage` m stops him to fight it out; the rest he
@@ -271,7 +274,11 @@ export function tickSoldier(bot, now, dt) {
   else mode = 'advance';
   BRAIN_STATS[mode]++;
   // Local mod: what a man's change of mind sounds like (bot-shouts.js).
-  if (mode !== B.lastMode) { B.lastMode = mode; bot.onBrainMode?.(mode); }
+  if (mode !== B.lastMode) {
+    // Never resume a half-finished run to a previous opponent's cover.
+    B.phase = B.cover = B.coverFor = B.scout = null;
+    B.lastMode = mode; bot.onBrainMode?.(mode);
+  }
 
   const fight = seen && dT < engage ? t : null;
   let stance = 'stand';
@@ -365,13 +372,34 @@ export function tickSoldier(bot, now, dt) {
           break;
         }
       }
-      if (!P.there) { P.there = true; BRAIN_STATS.postReached++; }
+      if (!P.there) {
+        P.there = true;
+        P.rotateAt = now + (role === 'sniper' ? 30 : 13) + bot.random() * 9;
+        BRAIN_STATS.postReached++;
+      }
+      // Ask for another angle once the window is quiet or compromised.
+      // With no other window, the commander returns him to ground duty.
+      if (now >= P.rotateAt && (!fight?.visible || bot.isUnderFire)) o.rotate = true;
       bot.moveForward = 0;
       bot.moveStrafe = 0;
       BRAIN_STATS.postTicks++;
       // Local mod: a sniper at a window takes out his binoculars too.
       if (!fight && role === 'sniper' && glass(bot, B, now, false)) { stance = 'stand'; behaviour = 'Scout'; break; }
-      if (fight) { shoot(bot, B, fight, now); stance = 'stand'; behaviour = 'Fire'; BRAIN_STATS.postFightTicks++; }
+      if (fight) {
+        if (bot.isUnderFire && now >= (P.peekUntil ?? 0)) {
+          P.duckUntil = now + 0.8 + bot.random() * 0.7;
+          P.peekUntil = P.duckUntil + 1.5 + bot.random() * 2;
+        }
+        if (now < P.duckUntil) {
+          aimOnly(bot, fight);
+          stance = 'crouch';
+          behaviour = 'TakeCover';
+        } else {
+          shoot(bot, B, fight, now);
+          behaviour = 'Fire';
+          BRAIN_STATS.postFightTicks++;
+        }
+      }
       else {
         // The gun on the last threat, else swept over the ground the post is
         // there to cover, a point every `POST.scanEvery` s, else out of the
@@ -475,7 +503,15 @@ export function tickSoldier(bot, now, dt) {
     }
     case 'close': {
       shoot(bot, B, fight, now);
-      if (!(now < B.strafeAt)) { B.strafe = -B.strafe; B.strafeAt = now + span(BRAIN.strafeEvery); }
+      if (now >= B.strafeAt) {
+        // Vary the direction and check the short step before committing.
+        const nav = bot._nav();
+        const open = side => !nav || traceClear(nav, bx, bz,
+          bx - Math.cos(bot.yaw) * side * 2, bz + Math.sin(bot.yaw) * side * 2, bot.obstacles);
+        const side = bot.random() < 0.5 ? 1 : -1;
+        B.strafe = open(side) ? side : open(-side) ? -side : 0;
+        B.strafeAt = now + span(BRAIN.strafeEvery);
+      }
       bot.moveForward = 0;
       bot.moveStrafe = B.strafe;
       bot.aimDownSights = false;
@@ -483,23 +519,38 @@ export function tickSoldier(bot, now, dt) {
       break;
     }
     case 'bound': {
-      if (!B.phase || now >= B.until) {
-        // The first phase by his id (half a team each way), then in turn.
-        const first = B.phase === null ? (hashId(bot.playerId) % 2 ? 'move' : 'shoot') : (B.phase === 'move' ? 'shoot' : 'move');
+      // Cut an exposed pause short under pressure. A soldier already
+      // sheltered can finish his pause without constantly changing spots.
+      const exposed = !B.cover || Math.hypot(B.cover[0] - bx, B.cover[2] - bz) > 1.2;
+      const pressured = bot.isUnderFire && exposed;
+      if (!B.phase || now >= B.until || (pressured && B.phase === 'shoot' && now >= B.reactAt)) {
+        const first = !B.phase ? (pressured || bot.random() < 0.6 ? 'move' : 'shoot')
+          : B.phase === 'move' ? 'shoot' : 'move';
+        B.reactAt = now + 0.45 + bot.random() * 0.55;
         B.phase = first;
         B.until = now + span(first === 'move' ? BRAIN.boundMove : BRAIN.boundShoot) * (first === 'move' ? (R.moveScale ?? 1) : (R.shootScale ?? 1))
           * (o.push ? (first === 'move' ? PUSH.moveScale : PUSH.shootScale) : 1);
-        B.cover = first === 'move' ? coverToward(bot, goal ?? fight.targetPos, fight.targetPos) : B.cover;
-        if (first === 'move' && B.cover) BRAIN_STATS.covers++;
+        if (first === 'move') {
+          B.cover = coverToward(bot, goal ?? fight.targetPos, fight.targetPos);
+          if (B.cover) BRAIN_STATS.covers++;
+          // At the objective there is no forward leg left. Change angle
+          // within the area instead of running at its centre repeatedly.
+          B.flank = !B.cover && goal && inArea && o.radius >= 5
+            ? scoutSpot(bot, goal, o.radius, now).p : null;
+        }
       }
       // Not 'MoveTo': the page's no-progress net (bot-decision.js) measures a
       // MoveTo against the order's point, and a run to cover is not that.
       behaviour = 'Fire';
       if (B.phase === 'move') {
-        const arrived = legsTo(bot, B, B.cover ?? goal ?? fight.targetPos, dt);
+        const arrived = legsTo(bot, B, B.cover ?? B.flank ?? goal ?? fight.targetPos, dt);
         fireOnTheMove(bot, B, fight, now);
         // In his cover before the time is out: he shoots from it now.
-        if (arrived && B.cover) { B.phase = 'shoot'; B.until = now + span(BRAIN.boundShoot); }
+        if (arrived) {
+          B.phase = 'shoot';
+          B.reactAt = now + 0.6;
+          B.until = now + span(BRAIN.boundShoot);
+        }
       } else {
         shoot(bot, B, fight, now);
         bot.moveForward = 0;
@@ -520,9 +571,15 @@ export function tickSoldier(bot, now, dt) {
           fireOnTheMove(bot, B, fight, now);
         } else { shoot(bot, B, fight, now); stance = 'crouch'; }
         behaviour = 'Fire';
-      } else if ((o.radius ?? 0) >= BRAIN.scoutArea) {
-        if (!B.scout || now > B.scout.until || Math.hypot(B.scout.p[0] - bx, B.scout.p[2] - bz) < 2) B.scout = scoutSpot(bot, goal, o.radius, now);
-        legsTo(bot, B, B.scout.p, dt);
+      } else if (goal && o.radius >= 5) {
+        if (!B.scout || now >= B.scout.until) B.scout = scoutSpot(bot, goal, o.radius, now);
+        if (B.scout.watching || legsTo(bot, B, B.scout.p, dt)) {
+          if (!B.scout.watching) {
+            B.scout.watching = true;
+            B.scout.until = now + 1.2 + bot.random() * 2.5;
+          }
+          stance = 'crouch';
+        }
         if (B.threat) aimOnly(bot, { targetPos: B.threat });
         behaviour = 'Scout';
       } else {
@@ -625,9 +682,12 @@ function climbDown(bot, B, now) {
 }
 
 function runMove(bot, B, point, dt) {
-  const key = `${Math.round(point[0])},${Math.round(point[2])}`;
+  // A three-metre waypoint tolerance leaves a soldier in front of a
+  // one-metre wall. Keep the normal route tolerance for long journeys.
+  const precise = point === B.cover || point === B.scout?.p || point === B.flank;
+  const key = `${Math.round(point[0])},${Math.round(point[2])}:${precise}`;
   if (B.moveKey !== key) {
-    B.move = { type: PLAN_ACTION.InfantryMoveTo, waypoint: [point[0], point[1] ?? bot.position[1], point[2]] };
+    B.move = { type: PLAN_ACTION.InfantryMoveTo, arrive: precise ? 0.85 : undefined, waypoint: [point[0], point[1] ?? bot.position[1], point[2]] };
     B.moveKey = key;
   }
   return bot._execInfantryMoveTo(B.move, dt) === true;
@@ -812,7 +872,10 @@ function coverToward(bot, goal, threat, within = null) {
     const dGoal = goal ? Math.hypot(sx - goal[0], sz - goal[2]) : 0;
     if (within !== null ? dGoal > within : dGoal > myGoal + BRAIN.coverBack) continue;
     if (nav && !isWalkable(nav, sx, sz)) continue;
-    const score = dGoal + 0.5 * dMe - 2 * (c.value ?? 1);
+    // Under pressure prefer nearby shelter. Vary close choices so a
+    // whole squad doesn't always pick the same corner.
+    const score = (bot.isUnderFire ? 0.35 * dGoal + dMe : dGoal + 0.5 * dMe)
+      - 2 * (c.value ?? 1) + bot.random() * 1.8;
     candidates.push({ score, point: [sx, nav ? navHeight(nav, sx, sz) : by, sz] });
   }
   candidates.sort((a,b) => a.score - b.score);
@@ -987,6 +1050,7 @@ function scoutSpot(bot, goal, radius, now) {
     const a = lean !== null && Math.random() < 0.7 ? lean + (Math.random() - 0.5) * Math.PI : Math.random() * 2 * Math.PI;
     const r = radius * (0.3 + 0.6 * Math.random());
     const x = goal[0] + Math.sin(a) * r, z = goal[2] + Math.cos(a) * r;
+    if (Math.hypot(x - bot.position[0], z - bot.position[2]) < 2.5) continue;
     if (nav && !isWalkable(nav, x, z)) continue;
     return { p: [x, bot.position[1], z], until: now + BRAIN.scoutEvery };
   }

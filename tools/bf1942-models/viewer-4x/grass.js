@@ -69,6 +69,7 @@ import * as THREE from './vendor/three.module.js';
 import { bindGfxMaterial, GFX, VOLUME } from './gfx-lab.js';
 import { REFLECTION_HIDDEN } from './water-reflection.js';
 import { GPU } from './gpu-renderer.js';
+import { shrubBatches } from './tree-foliage.js';
 import { createGrassMaterial } from './grass-tsl.js';
 
 /** The levels that grow grass, by their folder under `maps/`. The look is the
@@ -315,7 +316,7 @@ export function saveTune() {
 export const LOOK_DEFAULTS = {
   colour: [0.20, 0.27, 0.08], ground: 0.8, gain: 1.15, height: 1.0,
   amount: 1.0, dry: 0.0, rocks: 1.0, flowers: 1.0, rockGain: 1.0, variation: 0.2, width: 1.0, rubble: 1.0,
-  blur: 0.0,
+  blur: 0.0, shrubs: 0.8,
 };
 /** The look a level grows with: `LEVELS`, then the tuner's; null for none.
  *  `ranges` (m, by grid: near, far, distant, rocks, flowers) over QUALITY's. */
@@ -1366,6 +1367,10 @@ function plainMap() {
 export function unbindGrass() {
   if (!current) return;
   for (const r of [...ringsOf(current), ...scatterOf(current)]) disposeRing(r);
+  for (const mesh of current.shrubs ?? []) {
+    mesh.material.dispose();
+    mesh.dispose();
+  }
   current.group?.removeFromParent();
   if (current.group) REFLECTION_HIDDEN.delete(current.group);
   current.heights?.dispose();
@@ -1457,11 +1462,11 @@ export async function bindGrass(args) {
   group.name = 'grass';
   group.matrixAutoUpdate = false;
   Object.assign(current, {
-    group, look, world, clump, cards, density, groundTarget,
+    scene, group, look, world, clump, cards, density, groundTarget,
     ground: groundTarget?.texture ?? null,
     heights: heightTexture(heightfield), hdim: heightfield.dim, hspacing: heightfield.spacing,
     water: Number.isFinite(extras?.waterLevel) ? extras.waterLevel : -1e6,
-    eye: new THREE.Vector3(), heightfield,
+    eye: new THREE.Vector3(), heightfield, mask: args.grassMask,
     scatter, flower, rockModel, stone, sun: sunOf(extras), rubbleMap, rubbleModel, rubbleTex,
   });
   rebuildRings(current);
@@ -1486,6 +1491,7 @@ export function updateGrass(camera, nowMs = performance.now()) {
   const above = Number.isFinite(ground) ? g.eye.y - ground : 0;
   g.group.visible = !GRASS.hidden && !!last && above < Math.min(last.range, 65) * 0.8;
   if (!g.group.visible) return;
+  updateShrubs(g);
   const time = (nowMs / 1000) % 3600;
   for (const ring of [...rings, ...scatterOf(g)]) {
     const u = ring.uniforms;
@@ -1493,3 +1499,75 @@ export function updateGrass(camera, nowMs = performance.now()) {
     u.uTime.value = time;
   }
 }
+
+// Stable clusters in 12 m cells. Rebuild only after moving two metres or
+// changing the slider. Sample the same red channel as the grass shader.
+function updateShrubs(g) {
+  const share = g.look.shrubs;
+  if (NO_SCATTER || !g.look.density) return;
+  if (!g.shrubs) {
+    if (!share || !g.scene.userData.treeFoliage?.state?.trees.length) return;
+    g.shrubs = shrubBatches(g.scene, 512);
+    if (!g.shrubs.length) return;
+    // HD terrain skips the CPU detail masks. Keep a compact copy there.
+    if (!g.mask) {
+      const img = g.density.image;
+      const canvas = document.createElement('canvas');
+      const w = canvas.width = Math.min(img.width, 1024);
+      const h = canvas.height = Math.min(img.height, 1024);
+      try {
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        g.mask = { w, h, data: ctx.getImageData(0, 0, w, h).data };
+      } catch (error) {
+        console.warn('[grass] shrub mask unavailable', error);
+        g.shrubs = [];
+        return;
+      }
+    }
+    for (const mesh of g.shrubs) g.group.add(mesh);
+  }
+  if (!g.shrubs.length) return;
+  const range = effectiveQuality() === 2 ? 100 : 40;
+  const ex = g.eye.x, ez = g.eye.z;
+  if (g.shrubShare === share && g.shrubRange === range &&
+      Math.hypot(g.shrubX - ex, g.shrubZ - ez) < 2) return;
+  g.shrubX = ex; g.shrubZ = ez; g.shrubShare = share; g.shrubRange = range;
+  for (const mesh of g.shrubs) mesh.count = 0;
+  const { w: width, h: height, data } = g.mask;
+  const pose = new THREE.Matrix4(), sample = {};
+  const radius = Math.ceil(range / 12) + 1;
+  const ix = Math.floor(ex / 12), iz = Math.floor(ez / 12);
+  let seed;
+  const rand = () => ((seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296);
+  for (let i = ix-radius; i <= ix+radius; i++) for (let j = iz-radius; j <= iz+radius; j++) {
+    seed = Math.imul(i, 73856093) ^ Math.imul(j, 19349663);
+    const cx = (i + rand()) * 12, cz = (j + rand()) * 12;
+    const chance = rand();
+    if (chance >= share * 0.32) continue;
+    const count = rand() < 0.48 ? 1 : 2 + Math.floor(rand() * 3);
+    for (let k = 0; k < count; k++) {
+      const a = rand() * 6.283, r = k ? 1.2 + rand() * 2.7 : 0;
+      const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
+      const mesh = g.shrubs[Math.floor(rand() * g.shrubs.length)];
+      const angle = rand() * 6.283, scale = 0.38 + rand() * 0.42;
+      const distance = Math.hypot(x - ex, z - ez);
+      if (distance >= range || mesh.count >= mesh.instanceMatrix.count) continue;
+      const u = Math.floor(x / g.world * width), v = Math.floor((1 + z / g.world) * height);
+      if (u < 0 || u >= width || v < 0 || v >= height) continue;
+      const density = data[(v * width + u) * 4] / 255;
+      if (density < 0.08 || chance >= density * share * 0.32) continue;
+      const { y, ny } = g.heightfield.engineSurface(x, z, sample);
+      if (!Number.isFinite(y) || y < g.water + 0.25 || ny < 0.86) continue;
+      const size = scale * Math.min(1, (range - distance) / 16);
+      pose.makeRotationY(angle).scale(_shrubScale.setScalar(size)).setPosition(x, y - 0.04, z);
+      mesh.setMatrixAt(mesh.count++, pose);
+    }
+  }
+  for (const mesh of g.shrubs) {
+    mesh.visible = mesh.count > 0;
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.userData.treeInstances) mesh.userData.treeInstances.needsUpdate = true;
+  }
+}
+const _shrubScale = new THREE.Vector3();

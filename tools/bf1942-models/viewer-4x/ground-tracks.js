@@ -29,10 +29,13 @@ function treadMap() {
         const cleat = belt
           ? band(t, 0.32, 0.07) * (1 - 0.65 * band(u - 0.51, 0.055, 0.03)) + 0.36 * band(t, 0.07, 0.04)
           : band(t, 0.29, 0.09) * (1 - band(u - 0.38, 0.043, 0.04)) * ramp(u - 0.04, 0.035);
-        let shade = bed * (0.16 + 0.46 * cleat);
+        // Rubber prints break up between lugs. Leave the terrain grain
+        // visible even where front and rear tires follow the same rut.
+        let shade = belt ? bed * (0.16 + 0.46 * cleat)
+          : bed * (0.012 + 0.24 * cleat) * (0.45 + 0.55 * grit);
         if (!hard) {
-          shade += 0.28 * band(edge - 0.7, 0.05, 0.08);
-          shade += bed * 0.22 * band(t + 0.24, 0.055, 0.07);
+          shade += (belt ? 0.28 : 0.055) * band(edge - 0.7, 0.05, 0.08);
+          shade += bed * (belt ? 0.22 : 0.105) * band(t + 0.24, 0.055, 0.07);
         }
         const at = 4 * (j * 4 * w + tile * w + i);
         // Black RGB with normal alpha blending can only darken the ground.

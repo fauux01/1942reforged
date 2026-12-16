@@ -985,6 +985,7 @@ export class Soldier {
           underCanopy,
           fallHeight: this.body.fallHeight,
           apexHeight: this.body.apexHeight,
+          blast: this.body.blastLanding,
           cosTheta: this.body.impactCosTheta,
           normalY: this.body.impactNormalY,
           material: this.body.impactMaterial,

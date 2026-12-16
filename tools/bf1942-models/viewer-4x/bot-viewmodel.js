@@ -17,7 +17,9 @@
 // pass meanwhile (spectator.js).
 
 import * as THREE from './vendor/three.module.js';
-import { adsWanted, applyAds } from './ads.js';
+import { muzzleFx } from './muzzle-fx.js';
+import { weaponKind, isFirearm } from './tracers.js';
+import { adsWanted, applyAds, applyMuzzleTune } from './ads.js';
 import { createArmsRig } from './arms-rig.js';
 import { stanceClip } from './stance-clips.js';
 import { FOV_DEG as FOOT_FOV } from './soldier.js';
@@ -46,6 +48,7 @@ export function createBotViewmodel(ctx) {
     weaponToken: 0,
   });
   const rigs = new Map();
+  let lastEntry = null;
   let clock = 0;
   let shown = null;    // { entry, bot }
   let lastShots = null, lastBot = null;
@@ -86,6 +89,8 @@ export function createBotViewmodel(ctx) {
       entry.has = name => Object.hasOwn(entry.actions ?? {}, name);
       entry.status = 'warming';
       (warmups.rig ?? Promise.resolve()).catch(() => {}).then(() => {
+        // mountRig also restores visibility when its asynchronous warmup ends.
+        entry.rig.visible = false;
         if (entry.status === 'warming') entry.status = 'ready';
       });
     } catch (error) {
@@ -123,30 +128,51 @@ export function createBotViewmodel(ctx) {
      *  hands, its `soldier` template, `vis` its body (shots, reloading).
      *  False while its rig is not ready (the body shows meanwhile). */
     update(bot, weapon, soldier, vis, dt) {
-      for (const e of rigs.values()) if (e.rig && e !== shown?.entry) e.rig.visible = false;
+      if (shown) shown.entry.rig.visible = false;
       shown = null;
       if (!weapon || !soldier) return false;
       const entry = rigFor(weapon, soldier);
       if (entry.status !== 'ready' || !entry.rig) return false;
-      if (lastBot !== bot) { lastBot = bot; lastShots = vis?.shots ?? 0; entry.current = null; }
+      if (lastBot !== bot || lastEntry !== entry) {
+        if (entry.muzzleFx) entry.muzzleFx.age = 1;
+        lastEntry = entry;
+        lastBot = bot;
+        lastShots = vis?.shots ?? 0;
+        entry.mixer?.stopAllAction();
+        entry.current = entry.role = null;
+        entry.phase = 0;
+      }
+      const speed = Math.min(7, vis?.lastSpeed || 0);
+      const sighted = !!bot.aimDownSights && !vis?.reloading;
+      const gait = sighted || speed < 0.35 ? 'idle' : speed > 3.5 ? 'run' : 'walk';
       const shots = vis?.shots ?? 0;
       if (vis?.reloading) {
         if (entry.role !== 'reload') play(entry, 'reload', { once: true });
       } else if (shots !== lastShots) {
         play(entry, 'fire', { restart: true, once: true });
-      } else if (!entry.current || (entry.role !== 'idle' && !entry.current.isRunning())) {
-        play(entry, 'idle');
+      } else if (!entry.current || entry.role !== 'fire' || !entry.current.isRunning()) {
+        play(entry, gait);
       }
+      const fired = shots !== lastShots && isFirearm(weapon);
       lastShots = shots;
       entry.mixer?.update(dt);
       entry.rig.position.set(entry.viewHip?.x ?? 0, entry.viewHip?.y ?? 0, entry.viewHip?.z ?? 0);
-      const sighted = !!bot.aimDownSights && !vis?.reloading;
+      // Keep the baked gait and add a small distance-driven stride.
+      entry.phase = ((entry.phase ?? 0) + speed * dt * 2.4) % (2 * Math.PI);
+      const stride = sighted ? 0 : Math.min(1, speed / 5);
+      entry.rig.position.x += Math.sin(entry.phase) * 0.005 * stride;
+      entry.rig.position.y += Math.cos(entry.phase * 2) * 0.003 * stride;
       applyAds(entry, adsWanted(entry, sighted));
+      applyMuzzleTune(entry);
+      if (fired) muzzleFx.shot(entry, weaponKind(weapon), weapon, sighted);
+      muzzleFx.frame(entry, dt, arms.vmCamera);
       entry.rig.visible = true;
       shown = { entry, bot };
       return true;
     },
     hide() {
+      if (shown) muzzleFx.frame(null, 0, arms.vmCamera);
+      lastBot = lastEntry = null;
       for (const e of rigs.values()) if (e.rig) e.rig.visible = false;
       shown = null;
     },
@@ -175,9 +201,10 @@ export function createBotViewmodel(ctx) {
       vmCamera.updateProjectionMatrix();
       const autoClear = renderer.autoClear;
       renderer.autoClear = false;
-      renderer.clearDepth();
-      renderer.render(vmScene, vmCamera);
-      renderer.autoClear = autoClear;
+      try {
+        renderer.clearDepth();
+        renderer.render(vmScene, vmCamera);
+      } finally { renderer.autoClear = autoClear; }
     },
   };
 }

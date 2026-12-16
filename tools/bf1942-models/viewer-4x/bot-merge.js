@@ -114,6 +114,14 @@ export function createBotMerge() {
     const key = textures.map(t => t.uuid).sort().join('|');
     let a = atlases.get(key);
     if (a) return a;
+    // A dropped item or a holstered weapon changes the shape but often
+    // needs no new pixels. Keep the UV rectangles of the dressed kit.
+    for (const atlas of atlases.values()) {
+      if (textures.every(t => atlas.rects.has(t))) {
+        stats.subsets = (stats.subsets ?? 0) + 1;
+        return atlas;
+      }
+    }
     const S = BOT_MERGE.atlas, P = BOT_MERGE.pad;
     // Shelf packing, largest first, each tile its art over `shrink`.
     const tiles = textures.map(t => {
@@ -156,7 +164,11 @@ export function createBotMerge() {
       } catch (error) { lastWhy = 'atlas paint failed'; return null; }
       rects.set(tile.t, [(tile.x + 0.5) / S, (tile.y + 0.5) / S, (tile.dw - 1) / S, (tile.dh - 1) / S]);
     }
-    const texture = new THREE.CanvasTexture(canvas);
+    // transferToImageBitmap hands off the backing store. createImageBitmap
+    // with alpha conversion forced a synchronous 10–40 ms canvas readback
+    // in Brave. These tiles are opaque (transparent/cut parts stay separate).
+    const image = canvas.transferToImageBitmap?.() ?? canvas;
+    const texture = new THREE.CanvasTexture(image);
     texture.flipY = false;                      // the glTF convention the parts' UVs are in
     texture.colorSpace = textures[0].colorSpace;
     texture.generateMipmaps = true;
@@ -164,12 +176,7 @@ export function createBotMerge() {
     texture.magFilter = THREE.LinearFilter;
     texture.anisotropy = textures[0].anisotropy || 1;
     texture.needsUpdate = true;
-    // The paint finished off the frame: its upload then copies a picture that is ready (BOT_MERGE.prepare).
-    const ready = typeof createImageBitmap === 'function'
-      ? createImageBitmap(canvas, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-        .then(bitmap => { texture.image = bitmap; texture.needsUpdate = true; }, () => {})
-      : Promise.resolve();
-    a = { texture, rects, ready };
+    a = { texture, rects };
     atlases.set(key, a);
     return a;
   }
@@ -359,7 +366,6 @@ export function createBotMerge() {
     const material = materialFor(atlas, parts[0].material);
     const mesh = new THREE.SkinnedMesh(geometry, material);
     mesh.name = 'bot-merged';
-    mesh.userData.bfAtlasReady = atlas.ready;
     mesh.userData.botMerged = true;
     mesh.userData.sharedGeometry = true;
     mesh.frustumCulled = false;

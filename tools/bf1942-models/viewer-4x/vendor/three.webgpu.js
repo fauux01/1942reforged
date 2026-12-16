@@ -67455,7 +67455,7 @@ class Renderer {
 
 				// Local patch #18 (features/webgpu-renderer): a camera marked `bfCastersOnly` (sun-shadow-tsl.js) takes only
 				// what casts, by `castShadow`, as WebGL's shadow pass does, so no layer has to be set aside for the casters.
-				if ( ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) && ( camera.bfCastersOnly !== true || object.castShadow === true ) ) {
+				if ( ( camera.bfCastersOnly !== true || object.castShadow === true ) && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
 
 					const { geometry, material } = object;
 

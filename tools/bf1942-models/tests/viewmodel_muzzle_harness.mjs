@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import * as THREE from 'three';
+import * as THREE from './vendor/three.module.js';
 import { muzzlePointOf, projectMuzzlePoint } from './viewmodel-muzzle.js';
 import { EffectLibrary, EffectPlayer } from './effects.js';
 import { createViewmodelSway } from './viewmodel-sway.js';
@@ -18,7 +18,17 @@ const stored = new Map([['adsTune.v1', JSON.stringify({
 globalThis.location = { search: '?adstune=1&mute=1' };
 globalThis.localStorage = {getItem: k => stored.get(k), setItem: (k,v) => stored.set(k,v)};
 globalThis.window = { addEventListener: (name, fn) => keys.set(name, fn) };
-globalThis.document = { createElement: () => ({ style: {}, textContent: '' }), body: { append() {} } };
+// GunFire prewarms the smoke texture during construction.
+globalThis.document = {
+  createElement: () => ({
+    style: {}, textContent: '',
+    getContext: () => ({
+      createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      putImageData() {},
+    }),
+  }),
+  body: { append() {} },
+};
 const { ADS, applyMuzzleTune, tunerViewCamera } = await import('./ads.js');
 const press = code => keys.get('keydown')({ code, preventDefault() {}, stopImmediatePropagation() {} });
 const near = new THREE.Scene(), root = new THREE.Group(), rig = new THREE.Group(), weapon = new THREE.Group();
@@ -32,6 +42,10 @@ const point = () => muzzlePointOf(hw,new THREE.Vector3());
 const close = (a,b,msg) => assert.ok(a.distanceTo(b)<1e-9, `${msg}: ${a.toArray()} != ${b.toArray()}`);
 applyMuzzleTune(hw);
 close(point(),new THREE.Vector3(0,0.025,-0.74),'DP effective flash origin');
+// The TT33 spells out FirstPerson. Spectator rigs have no firing group.
+emitter.name = 'em_FirstPerson_MuzzHgunS';
+close(muzzlePointOf({ rig }, new THREE.Vector3()), point(), 'spectator flash origin');
+emitter.name = 'em_1P_MuzzSG44';
 assert.equal(ADS.tune.DP.sparks,undefined);
 assert.equal(ADS.tune.DP.eye,0.49); assert.equal(ADS.tune.Mp40.eye,0.42);
 // Repeated application and fallback animation cannot add the offset twice.

@@ -6,6 +6,7 @@
 
 import * as THREE from './vendor/three.module.js';
 import { chainOnShot } from './seats.js';
+import { ADS_FOV_SCALE } from './viewmodel-fov.js';
 import { FOV_DEG as FOOT_FOV, VIEW } from './soldier.js';
 import { fireVariantsFor, stanceClip, stanceFor } from './stance-clips.js';
 import { BOT_BODY_RADIUS, BOT_BODY_HEIGHT, BOT_FIRE_RANGE } from './bot-referee.js';
@@ -1214,7 +1215,11 @@ export function createHandFire(page) {
     // `0.7·cur + 0.3·target` per visual frame and snaps within 0.001 —
     // `BFSoldier::handleVisualUpdate`, no dt, frame-rate dependent by design.
     // The near pass in frame() draws the rig with it.
-    const fovTarget = zoomed ? (hw.data?.zoom?.soldierFov ?? 1) : 1;
+    const focus = zoomed && !hw.data?.zoom?.scope ? ADS_FOV_SCALE : 1;
+    const fovTarget = zoomed ? (hw.data?.zoom?.soldierFov ?? 1) * focus : 1;
+    const aim = zoomed ? 1 : 0;
+    hw.lensAim = (hw.lensAim ?? 0) * 0.7 + aim * 0.3;
+    if (Math.abs(hw.lensAim - aim) <= FOV_SNAP) hw.lensAim = aim;
     hw.fovCur = Math.abs(fovTarget - hw.fovCur) <= FOV_SNAP
       ? fovTarget
       : 0.7 * hw.fovCur + 0.3 * fovTarget;
@@ -1227,7 +1232,7 @@ export function createHandFire(page) {
     // (0x004fc8b6). Whether that side eases or snaps is unread, so it borrows
     // the arms' 0.7/0.3 ease. OPEN [stand-in].
     const worldTarget = zoomed && hw.data?.zoom?.fov
-      ? hw.data.zoom.fov / DEG_TO_RAD : VIEW.fov;
+      ? hw.data.zoom.fov / DEG_TO_RAD * focus : VIEW.fov;
     hw.worldFov = Math.abs(worldTarget - hw.worldFov) <= FOV_SNAP
       ? worldTarget
       : 0.7 * hw.worldFov + 0.3 * worldTarget;
@@ -1246,7 +1251,7 @@ export function createHandFire(page) {
       if (pip) {
         // A little closer to the eyepiece as the eye comes up (`PIP.view`).
         const u = Math.min(1, raw / SCOPE_FEEL.fadeAt);
-        hw.worldFov = VIEW.fov * (1 + (PIP.view - 1) * u * u * (3 - 2 * u));
+        hw.worldFov = VIEW.fov + (FOOT_FOV * PIP.view - VIEW.fov) * u * u * (3 - 2 * u);
       } else if (SCOPE_FEEL.raise && raw < SCOPE_FEEL.hideRifleAt) {
         // Raised to the eye like an iron-sighted rifle: the iron sights'
         // zoom, eased in over the raise and held through the fade.

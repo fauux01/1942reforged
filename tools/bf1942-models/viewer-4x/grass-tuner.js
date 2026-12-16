@@ -45,6 +45,7 @@ const SLIDERS = [
   ['rocks', 'Rocks', 0, 3, 0.1],
   ['rockGain', 'Rock brightness', 0.4, 1.6, 0.05],
   ['flowers', 'Flowers', 0, 3, 0.1],
+  ['shrubs', 'Shrubs', 0, 3, 0.1],
   ['rubble', 'Rubble', 0, 3, 0.1],
 ];
 /** The grids whose reach can be set (m), and their name here. */
@@ -97,7 +98,7 @@ export function entryText(dir) {
     density: base.density ?? 'terrain/grass.png',
     colour: look.colour.map(round),
   };
-  for (const k of ['ground', 'blur', 'gain', 'height', 'variation', 'width', 'amount', 'dry', 'rocks', 'flowers', 'rockGain', 'rubble']) {
+  for (const k of ['ground', 'blur', 'gain', 'height', 'variation', 'width', 'amount', 'dry', 'rocks', 'flowers', 'rockGain', 'shrubs', 'rubble']) {
     if (k in base || round(look[k]) !== LOOK_DEFAULTS[k]) out[k] = round(look[k]);
   }
   out.live = !!base.live;
@@ -200,7 +201,7 @@ function render() {
     const p = PRESETS[sel.value];
     if (!p) return;
     tuneOf(dir).type = sel.value;
-    setLook(dir, { ...LOOK_DEFAULTS, rocks: look.rocks, flowers: look.flowers, rockGain: look.rockGain, rubble: look.rubble, ...p.look });
+    setLook(dir, { ...LOOK_DEFAULTS, rocks: look.rocks, flowers: look.flowers, shrubs: look.shrubs, rockGain: look.rockGain, rubble: look.rubble, ...p.look });
     render();
   });
   panel.append(el('div', { class: 'group' }, el('div', { class: 'row' }, 'Type', sel)));

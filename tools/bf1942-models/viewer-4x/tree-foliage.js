@@ -740,6 +740,9 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
       // flags but drops `onBeforeCompile` and the cache key, so both are
       // carried across by hand.
       const cardMaterial = material.clone();
+      // Material.clone serializes userData. Keep the actual strip texture
+      // for the grass batches instead of its JSON descriptor.
+      if (GPU) cardMaterial.userData.impostor = material.userData.impostor;
       cardMaterial.onBeforeCompile = material.onBeforeCompile;
       cardMaterial.customProgramCacheKey = material.customProgramCacheKey;
       const impostor = new THREE.Mesh(geometry, cardMaterial);
@@ -763,4 +766,31 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
     if (TREE_BATCH.on) state.batches = buildBatches(root, state.trees, geometries, materials);
     return { trees: groups.size, sprites, impostors };
   });
+}
+
+// Use only low, named shrub species already loaded for this level.
+// These cards are scenery only and never enter the collision or AI lists.
+export function shrubBatches(scene, limit) {
+  const batches = [];
+  const seen = new Set();
+  for (const tree of scene.userData.treeFoliage?.state?.trees ?? []) {
+    const { entry, impostor } = tree;
+    if (!tree.shrub || !/bush|shrub|jungle_plant|monstrea/i.test(entry.file) || seen.has(entry)) continue;
+    seen.add(entry);
+    const mesh = new THREE.InstancedMesh(impostor.geometry, impostor.material, limit);
+    if (GPU) {
+      const { texture, frames } = impostor.material.userData.impostor;
+      mesh.material = createImpostorNode(texture, frames, EIGHTH_TURN, 0.38, mesh);
+    } else mesh.material = impostorMaterial(impostor.material.map, entry.frames || 8);
+    mesh.material.transparent = false;
+    mesh.material.depthWrite = true;
+    mesh.material.alphaTest = 0.38;
+    mesh.name = 'Grass shrubs ' + entry.file;
+    mesh.userData.effect = true;
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    batches.push(mesh);
+    if (batches.length === 3) break;
+  }
+  return batches;
 }

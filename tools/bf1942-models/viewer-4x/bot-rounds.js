@@ -128,6 +128,14 @@ export function createBotRounds(page) {
   const templates = new Map();
   /** Per bot and weapon: `{ root, group, ray }`. */
   const held = new Map();
+  botRounds.hideFlash = id => {
+    const hidden = [];
+    for (const h of held.values()) if (h.group.firer === id && h.root.visible) {
+      h.root.visible = false;
+      hidden.push(h.root);
+    }
+    return () => { for (const root of hidden) root.visible = true; };
+  };
   let holder = null;
 
   /**

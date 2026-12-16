@@ -100,7 +100,7 @@
   cursor: pointer;
   transition: filter .15s ease, transform .15s ease;
 }
-.ui-primary:hover { filter: brightness(1.07); }
+.ui-primary:hover:not(:disabled), .ui-dialog-actions .ui-yes:hover:not(:disabled) { filter: brightness(.82); }
 .ui-primary:active { transform: translateY(1px); }
 .ui-primary:disabled { cursor: default; filter: saturate(.3) brightness(.7); }
 .ui-primary .ui-trail { display: inline-flex; align-items: center; gap: 12px; }
@@ -547,6 +547,14 @@ body.ui-modern-deploy #nametag-canvas { visibility: hidden; }
 
 /* A stationary gun aimed down its sights (mg-feel.js): its sights, not the crosshair. */
 body.mg-ads #crosshair { visibility: hidden !important; }
+html.spectator-aim:not(.sb-open) body::after {
+  content: ''; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 24px; height: 24px; pointer-events: none; z-index: 40;
+  background: linear-gradient(#ffe667 0 0) center/2px 100% no-repeat,
+              linear-gradient(#ffe667 0 0) center/100% 2px no-repeat;
+  mask: radial-gradient(circle, transparent 4px, black 4.5px);
+  filter: drop-shadow(0 1px 1px #000);
+}
 
 /* ---- The end of a round (ui/end-modern.js), the owner's Figma frames
    "End of round / Victory" and "/ Defeat". ---- */
@@ -656,7 +664,7 @@ body.mg-ads #crosshair { visibility: hidden !important; }
 .en-btn:hover { background: rgba(32,42,33,.92); }
 .en-btn:disabled { cursor: default; opacity: .45; }
 .en-btn.en-go { border-color: transparent; background: var(--ui-accent); color: var(--ui-ink) !important; font-size: 18px; }
-.en-btn.en-go:hover { filter: brightness(1.07); }
+.en-btn.en-go:hover:not(:disabled) { filter: brightness(.82); }
 .en-btn.en-go .ui-key { background: transparent; border-color: rgba(16,23,19,.6); color: var(--ui-ink); }
 
 /* ---- The hold-TAB score board (ui/scoreboard-modern.js), the owner's Figma
@@ -1242,7 +1250,7 @@ html.sb-open .cw-screen { visibility: hidden !important; }
 .rf-root.rf-modern .rf-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 24px; }
 .rf-root.rf-modern .rf-btn { border-radius: 3px; border-color: var(--rf-edge); font-size: 12px; letter-spacing: .06em; }
 .rf-root.rf-modern .rf-btn.primary { background: var(--ui-accent); border-color: var(--ui-accent); color: var(--ui-ink); }
-.rf-root.rf-modern .rf-btn.primary:hover { filter: brightness(1.07); background: var(--ui-accent); }
+.rf-root.rf-modern .rf-btn.primary:hover:not(:disabled) { filter: brightness(.82); background: var(--ui-accent); }
 .rf-root.rf-modern .rf-seg { border-radius: 3px; }
 .rf-root.rf-modern .rf-seg button[aria-pressed="true"] { background: var(--ui-btn2); color: var(--ui-accent); box-shadow: inset 0 0 0 1px var(--ui-accent); }
 .rf-root.rf-modern .rf-cover { border-radius: 4px; }

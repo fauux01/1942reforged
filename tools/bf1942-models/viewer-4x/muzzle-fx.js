@@ -220,7 +220,8 @@ function rigFor(hw) {
   // A quad's size is in world units: undo whatever scale the rig carries.
   root.updateWorldMatrix(true, false);
   rig.comp = 1 / Math.max(1e-6, root.matrixWorld.getMaxScaleOnAxis());
-  hw.group.procMuzzle = true;   // round-launch.js: the retail 1P flash stays quiet
+  // Spectator rigs have no local firing group.
+  if (hw.group) hw.group.procMuzzle = true;
   return rig;
 }
 

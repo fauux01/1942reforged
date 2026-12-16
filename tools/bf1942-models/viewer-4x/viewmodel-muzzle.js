@@ -10,7 +10,7 @@ export function muzzleEmitterOf(hw) {
   if (hw.muzzle1p === undefined) {
     hw.muzzle1p = null;
     hw.rig.traverse(node => {
-      if (!hw.muzzle1p && /^em_1P_Muzz/i.test(node.name)) hw.muzzle1p = node;
+      if (!hw.muzzle1p && /^em_(?:1P|FirstPerson)_Muzz/i.test(node.name)) hw.muzzle1p = node;
     });
   }
   return hw.muzzle1p;

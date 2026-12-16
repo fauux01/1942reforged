@@ -273,14 +273,28 @@ function postTick(order, { id, position, command, candidates, actuators }) {
     });
     return postLeg(post, 'patrol', { point: post.ring[leg], leg, from: position });
   }
+  if (!order.arrived && order.tactical) {
+    // Do not keep walking into a blocked patrol point. A guard who has
+    // barely moved for five seconds tries the next leg of the same ring.
+    const last = order.progress;
+    if (!last || Math.hypot(position[0] - last.x, position[2] - last.z) > 1) {
+      order.progress = { x: position[0], z: position[2], at: now };
+    } else if (now - last.at >= 5) {
+      order.arrived = true;
+      order.pauseUntil = now;
+    }
+  }
   if (!order.arrived) return null;
   if (order.pauseUntil === null) {
-    order.pauseUntil = now + GARRISON.pauseMin + post.random() * (GARRISON.pauseMax - GARRISON.pauseMin);
+    const pause = GARRISON.pauseMin + post.random() * (GARRISON.pauseMax - GARRISON.pauseMin);
+    order.pauseUntil = now + pause * (order.tactical ? 0.5 : 1);
     return null;
   }
   if (now < order.pauseUntil) return null;
   const next = (order.leg + 1) % post.ring.length;
-  return postLeg(post, 'patrol', { point: post.ring[next], leg: next, from: position });
+  const leg = postLeg(post, 'patrol', { point: post.ring[next], leg: next, from: position });
+  if (order.tactical) leg.tactical = true;
+  return leg;
 }
 
 registerOrderKind('WPPost', { tick: postTick });

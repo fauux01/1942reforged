@@ -376,6 +376,21 @@ export function createSandbagBreak(page) {
   /** Which whole walls are near the camera: those drawn as the owner's
    *  model, one instanced mesh per template; the rest as baked. */
   const _cam = new THREE.Vector3();
+  function nearMesh(w) {
+    const template = w.template;
+    let mesh = instanced.get(template);
+    if (!mesh) {
+      const cap = walls.filter(wall => wall.template === template).length;
+      mesh = new THREE.InstancedMesh(w.kit.merged, materialOf(w), cap);
+      mesh.name = `${template} near sandbags`;
+      mesh.castShadow = mesh.receiveShadow = true;
+      mesh.visible = false;
+      instanced.set(template, mesh);
+      page.scene.add(mesh);
+    }
+    return mesh;
+  }
+
   function updateNear() {
     nearClock = 0;
     const cam = page.camera;
@@ -399,16 +414,7 @@ export function createSandbagBreak(page) {
       if (!lists.has(template)) { mesh.count = 0; mesh.visible = false; }
     }
     for (const [template, list] of lists) {
-      let mesh = instanced.get(template);
-      if (!mesh) {
-        const cap = walls.filter(w => w.template === template).length;
-        mesh = new THREE.InstancedMesh(list[0].kit.merged, materialOf(list[0]), cap);
-        mesh.name = `${template} near sandbags`;
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        instanced.set(template, mesh);
-        page.scene.add(mesh);
-      }
+      const mesh = nearMesh(list[0]);
       list.forEach((w, i) => mesh.setMatrixAt(i, w.world));
       mesh.count = list.length;
       mesh.visible = true;
@@ -599,6 +605,20 @@ export function createSandbagBreak(page) {
   const api = {
     stats: () => ({ ...stats, pieces: pieces.length, kitsReady: ready.size, near: walls.filter(w => w.near).length }),
     walls: () => walls,
+
+    // Instancing is keyed by mesh identity. Warm the same object that
+    // updateNear will fill, without replacing distant walls during loading.
+    async warm() {
+      if (!on || !(SANDBAG.near > 0)) return;
+      api.tick(0);
+      const root = seenRoot;
+      for (const template of new Set(walls.map(w => w.template))) {
+        await loadKit(template);
+        if (root !== page.root()) return;
+        const w = walls.find(w => w.template === template && w.kit);
+        if (w) await page.warm?.(nearMesh(w));
+      }
+    },
 
     /** A blast at `at` of splash `radius`, graded `tier` (`classifyBlast`). */
     blast(at, radius, tier = null) {

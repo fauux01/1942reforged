@@ -932,6 +932,8 @@ export function createLevelShading(page) {
           const sp = SPECULAR.on ? materialSpecularOf(m) : null;
           if (sp) SPECULAR.bound++, SPECULAR.names.add(String(m.name || '').toLowerCase());
           const g = createDynamicLitNode(m, {
+            belt: !!(obj.userData.animatedTextureSpeed ||
+              (!obj.userData.templateKind && obj.parent?.userData.animatedTextureSpeed)),
             floor: tuned ? tuned.floorT : [0, 1, 2].map(i => Math.min(1, (amb[i] || 0) + (glob[i] || 0))),
             sun: tuned ? tuned.sunT : diff, dir: L,
             diffuse: diffuseFor(m), shade: shadeVec, depthWrite: depthWriteOf(m),

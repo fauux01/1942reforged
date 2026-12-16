@@ -910,7 +910,12 @@ class CommanderDoctrine extends FireteamDoctrine {
       const p = held.post;
       const d = Math.hypot(p.x - center[0], p.z - center[2]);
       if (d >= minR - 1 && d <= maxR + 1 && held.zone === zone) {
-        held.pass = this.counts.passes; return held.order;
+        if (!held.order.rotate) {
+          held.pass = this.counts.passes;
+          return held.order;
+        }
+        // Let the guard resume ground duty if there is no other window.
+        this.postBad.set(p.id, view.time + 18);
       }
       this.postOf.delete(b.id);
     }

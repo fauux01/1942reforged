@@ -867,6 +867,7 @@ export function createHandWeapon(page) {
     hw.zoomed = false;
     hw.rezoom = 0;
     hw.fovCur = 1;
+    hw.lensAim = 0;
     hw.worldFov = VIEW.fov;
   };
   /** Back on foot (out of a seat, or a fresh body): the weapon in hand again. */
@@ -916,7 +917,10 @@ export function createHandWeapon(page) {
     // at the hip and go back to the rig's own as he aims, so the sights sit
     // the same at every FIELD OF VIEW setting.
     const hipFov = viewmodelHipFov(baseFov, VIEW.fov);
-    const aimShare = soldierKit.handWeapon.adsShare ?? 0;
+    // Some zooms have no alignment rig. Ease those back to the same
+    // authored field of view as an aligned sight.
+    const hw = soldierKit.handWeapon;
+    const aimShare = Math.max(hw.adsShare ?? 0, hw.lensAim ?? 0);
     soldierKit.vmCamera.fov = (hipFov + (baseFov - hipFov) * aimShare) * soldierKit.handWeapon.fovCur;
     soldierKit.vmCamera.aspect = page.camera.aspect;
     soldierKit.vmCamera.near = 0.1;   // the engine's render-view near, baked unchanged

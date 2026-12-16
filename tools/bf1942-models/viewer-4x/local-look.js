@@ -165,7 +165,8 @@ export function createLocalLook(page) {
     // its zoom in the lens: the look as fast in the lens as at the hip.
     if (page.handWeapon?.pipActive) return pipLookFactor();
     const zoomFov = page.handWeapon?.data?.zoom?.fov;
-    return Number.isFinite(zoomFov) && zoomFov > 0 ? zoomFov : 1;
+    if (!(Number.isFinite(zoomFov) && zoomFov > 0)) return 1;
+    return page.handWeapon.data.zoom.sniperSight ? zoomFov * 0.65 : zoomFov;
   }
 
   /** The axis pair the NEXT tick will read, from the counts standing right now.

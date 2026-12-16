@@ -274,6 +274,7 @@ export class SoldierBody {
     this.apexHeight = 0;
     this.airGap = 0;
     this.thrownBy = null;
+    this.blastFlight = this.blastLanding = false;
     this.landed = false;
     this.impactSpeed = 0;
     this.fallHeight = 0;
@@ -674,6 +675,7 @@ export class SoldierBody {
     // A blast's banked speed (`blast`): this tick's accumulator spends it,
     // after the locomotion force, as the engine's next tick would.
     const bdv = this._blastDv;
+    if (bdv.y > 0) this.blastFlight = true;
     if (bdv.x || bdv.y || bdv.z) {
       body.addAcceleration(bdv.x / dt, bdv.y / dt, bdv.z / dt);
       bdv.x = bdv.y = bdv.z = 0;
@@ -779,6 +781,10 @@ export class SoldierBody {
     const within = this.ignoreWithin;
     if (within && Math.hypot(this.body.position.x - within.x, this.body.position.z - within.z)
         > within.r + HULL_REACH) this.ignoreHull(-1, 0);
+    // Keep an upward impulse for this flight only. A grounded shove
+    // cannot charge a later jump, even if the same body is reused.
+    this.blastLanding = this.landed && !!this.blastFlight;
+    if (this.grounded || this._waterEntry) this.blastFlight = false;
     if (this.grounded) this.lastCollisionHeight = this.body.position.y;
     this.airTop = this.grounded ? this.body.position.y : Math.max(this.airTop, this.body.position.y);
 

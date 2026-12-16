@@ -16,6 +16,9 @@
 
 import { FOV_DEG } from './soldier.js';
 
+// Applied to both projections so the world and the sights close in together.
+export const ADS_FOV_SCALE = 0.92;
+
 export const VM_FOV = {
   /** Vertical degrees the arms are never drawn wider than: under the
    *  lowest measured limit (33.0, the Marine arms). */

@@ -844,6 +844,11 @@ export function createCombatAudio(page) {
   }
 
   function prime() {
+    if (off()) return;
+    // Build the long stereo buffers before the first scheduled voice.
+    // Suspended contexts can prepare this graph without playing sound.
+    const ctx = page.listener?.()?.context;
+    if (ctx) network(ctx);
     for (const n of Object.values(EXPLOSION.samples)) shared(n);
     shared('brownmlp');
   }
