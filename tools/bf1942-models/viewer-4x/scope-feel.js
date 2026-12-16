@@ -220,7 +220,7 @@ export function createScopeFeel(page) {
     // The walk: a bob in step with his feet, a figure of eight, and a slow
     // wander of the eye on top.
     const soldier = page.soldier;
-    const ms = soldier && soldier.grounded !== false ? (soldier.speed || 0) : 0;
+    const ms = soldier?.takingSteps ? soldier.speed : 0;
     const walk = smooth(c.walk.from, c.walk.full, ms);
     stepPhase += dt * Math.PI * 2 * c.walk.stepHz * Math.max(ms, 0.5);
     wander += dt * (0.7 + walk * 1.6);

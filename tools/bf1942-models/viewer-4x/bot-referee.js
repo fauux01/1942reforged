@@ -41,7 +41,7 @@ import { roleOf } from './soldier-brain.js';
 import { buildNavMap, isWalkable, navHeight } from './nav-grid.js';
 import { buildFloorGraph } from './nav-floors.js';
 import { spawnBots } from './bot.js';
-import { flagSide, spawnOffered } from './spawn-flags.js';
+import { botSpawnSide, flagSide, spawnOffered } from './spawn-flags.js';
 import { wantsSeat, SPAWN_STANDS } from './spawn-seat.js';
 import { EnemyStrengthTables } from './bot-strength.js';
 import { disembarkPath, DISEMBARK, LANDING_CRAFT_RE } from './doctrine-landing.js';
@@ -705,10 +705,10 @@ export function createBotReferee(env) {
   function redeployStuck(bot, w) {
     if (!bot._needsRespawn) return;
     const record = w.player(bot.playerId);
-    const moved = !!(record?.flag && !bot.vehicle);
+    const moved = !!(record?.flag && !bot.vehicle
+      && w.spawnPlayer(bot.playerId, { flag: record.flag, advance: true }));
     bot.redeployed(moved);
     if (moved) {
-      w.spawnPlayer(bot.playerId, { flag: record.flag, advance: true });
       bot.setPosition(record.soldier.x, record.soldier.y, record.soldier.z);
       leaveDeadEndSpawn(bot, record.flag, null);
       env.onRedeploy?.(bot, record.flag);
@@ -907,13 +907,16 @@ export function createBotReferee(env) {
     const u = units();
     const seatFor = u?.spawnSeat ? spawn => u.spawnSeat(spawn, bot.team) : null;
     const offered = f => (seatFor ? spawnOffered(f, { ai: true, seatFor }) : !f.inactive && !f.enterOnly);
-    const teamFlags = w.flags.filter(f => flagSide(f) === bot.team && !f.captureOnly && offered(f));
+    const teamFlags = w.flags.filter(f => botSpawnSide(f) === bot.team && !f.captureOnly && offered(f));
+    if (!teamFlags.length) {
+      bot._respawnIn = 0;
+      return true;
+    }
     // A first spawn keeps the flag he was dealt, so the sides start spread out.
     const dealt = bot._firstSpawn ? w.player(bot.playerId)?.flag ?? null : null;
-    const flag = dealt && teamFlags.includes(dealt) ? dealt : teamFlags.length
-      ? (referee.tactical && teamFlags.length > 1 ? frontSpawnFlag(teamFlags, bot.team, seatFor)
-        : teamFlags[Math.floor(Math.random() * teamFlags.length)])
-      : (w.player(bot.playerId)?.flag ?? null);
+    const flag = dealt && teamFlags.includes(dealt) ? dealt
+      : referee.tactical && teamFlags.length > 1 ? frontSpawnFlag(teamFlags, bot.team, seatFor)
+      : teamFlags[Math.floor(Math.random() * teamFlags.length)];
     // Nowhere to stand up: still down, and asking again next tick, as the
     // engine's bot keeps choosing a group `spawnPlayer` refuses.
     const spawned = w.spawnPlayer(bot.playerId, { flag, advance: true, group: bot.team, ai: !!seatFor, seatFor });

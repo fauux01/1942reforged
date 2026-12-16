@@ -227,7 +227,7 @@ function rigFor(hw) {
 // ---- smoke and dust: a pool of world-anchored puffs in the main scene ----
 const PUFFS = 40;
 const SMOKE = new THREE.Color(0.66, 0.66, 0.68), DUST = new THREE.Color(0.86, 0.75, 0.57), GLOW = new THREE.Color(1, 0.62, 0.26);
-let puffRoot = null, puffs = null, puffNext = 0, mainCamera = null, groundAt = null;
+let puffRoot = null, puffs = null, mainCamera = null, groundAt = null;
 let lastDust = 0;
 let flashGlow = 0;      // 0..1: how bright the flash is this frame
 
@@ -246,7 +246,14 @@ function makePuffs() {
 }
 
 function spawn(pos, vel, o) {
-  const p = puffs[puffNext]; puffNext = (puffNext + 1) % PUFFS;
+  // Lifetimes differ. Reuse dead slots before replacing live puffs. At
+  // capacity keep the dust plume and recycle the smoke nearest its end.
+  let p = null;
+  for (const slot of puffs) {
+    if (slot.age >= slot.life) { p = slot; break; }
+    if (!slot.dust && (!p || slot.life - slot.age < p.life - p.age)) p = slot;
+  }
+  if (!p) return;
   p.mesh.position.copy(pos); p.v.copy(vel);
   p.age = 0; p.life = o.life; p.s0 = o.s0; p.s1 = o.s1; p.a0 = o.alpha; p.dust = o.dust;
   p.rot = Math.random() * 6.28; p.spin = (Math.random() - 0.5) * 1.2; p.up = o.up;
@@ -303,7 +310,7 @@ export const muzzleFx = {
   /** Time scale of the flash, smoke and kick (1; a test hook slows it to photograph them). */
   slow: 1,
 
-  /** Hang the smoke pool in the world `scene`; `camera` billboards it, `ground(x, z)` is the terrain height. */
+  /** Hang the smoke pool in the world `scene`; `camera` billboards it, `ground(x, z, y)` finds the surface below the effect. */
   attach(scene, camera, ground) {
     if (!MUZZLE_FX.on || puffRoot) return;
     mainCamera = camera; groundAt = ground;
@@ -348,7 +355,7 @@ export const muzzleFx = {
       _opt.alpha = roll.smokeAlpha; _opt.dust = false; _opt.up = 0.25 + Math.random() * 0.3;
       spawn(_pos, _vel, _opt);
     }
-    const g = groundAt?.(at[0], at[2]);
+    const g = groundAt?.(at[0], at[2], at[1]);
     if (g == null || !Number.isFinite(g)) return;
     const near = Math.min(1, Math.max(0, 1 - (at[1] - g) / preset.dustReach));
     if (near <= 0) return;
@@ -365,7 +372,7 @@ export const muzzleFx = {
     for (let i = 0; i < n; i++) {
       const fwd = 0.1 + Math.random() * 0.9, side = (Math.random() - 0.5) * 1.1;
       _pos.set(at[0], 0, at[2]).addScaledVector(_d, fwd).addScaledVector(_side, side);
-      const gy = groundAt(_pos.x, _pos.z);
+      const gy = groundAt(_pos.x, _pos.z, at[1]);
       _pos.y = (Number.isFinite(gy) ? gy : g) + 0.3;
       _vel.copy(_d).multiplyScalar(1 + Math.random() * 3).addScaledVector(_side, side * 1.2);
       _vel.y = 0.5 + Math.random() * 1.1;

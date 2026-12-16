@@ -588,7 +588,9 @@ function attach(hw, data) {
     // on the rifle's lens bone): the rig's copy of it goes, the PiP lens
     // (its child, so it rides the bone) stands in for it.
     houseWas = [scope.geometry];
-    scope.geometry = new THREE.BufferGeometry();
+    // Keep the transform for the child lens. An empty mesh still reaches
+    // WebGPU's draw code, where a missing position attribute throws.
+    scope.layers.disableAll();
   } else if (data.housing.length) {
     console.warn(`[pip-scope] ${hw.name}: ${data.housing.length} housing primitives for ${parts.length} rig meshes; the rig's own kept`);
   }

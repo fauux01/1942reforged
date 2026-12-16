@@ -395,6 +395,7 @@ export function createGpuPost(renderer, scene, camera, levelName) {
   quadMaterial.fragmentNode = gradeNode(false);
   const edgeMaterial = new NodeMaterial();
   edgeMaterial.fragmentNode = gradeNode(true);
+  let edgeReady = false;
 
   // MOTION_BLUR (post-fx.js's MOTION_BLUR_FRAG): each pixel's world point from the depth, seen by last frame's camera,
   // the frame smeared along the way it moved, into `blurRT`, then copied back into the target without touching its depth.
@@ -745,7 +746,10 @@ export function createGpuPost(renderer, scene, camera, levelName) {
       focusFresh = false;
       renderer.setRenderTarget(api.presentTo);
       api.presentTo = undefined;
-      quad.material = fx.adsEdge > 0.01 ? edgeMaterial : quadMaterial;
+      // Draw the aimed variant once under the loading screen. At zero
+      // strength it returns the regular grade, with the same output format.
+      quad.material = !edgeReady || fx.adsEdge > 0.01 ? edgeMaterial : quadMaterial;
+      edgeReady = true;
       quad.render(renderer);
     },
   };

@@ -806,7 +806,13 @@ html.sb-open #mobile-controls, html.sb-open #mobile-pad, html.sb-open #mobile-pa
 .hm-side { display: flex; align-items: center; gap: 12px; }
 .hm-side img { width: 44px; height: 28px; border-radius: 2px; object-fit: cover; }
 .hm-side b { font-size: 26px; line-height: 31px; color: var(--ui-text); }
-.hm-side.hm-bleed b { color: var(--hm-axis); }
+@keyframes hm-ticket-bleed {
+  50% { color: #ff5959; text-shadow: 0 0 8px rgba(255, 45, 45, .8); }
+}
+.hm-side.hm-bleed b { animation: hm-ticket-bleed 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .hm-side.hm-bleed b { animation: none; color: #ff6969; }
+}
 
 /* Class, health and stamina, bottom left. */
 .hm-status { position: absolute; left: 40px; bottom: 40px; width: 146px; box-sizing: border-box; padding: 12px 16px 14px;

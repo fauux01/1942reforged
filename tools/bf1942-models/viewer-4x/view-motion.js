@@ -50,7 +50,7 @@ function createViewMotion() {
       const V = VIEW_MOTION;
       clock += dt;
       // Footsteps.
-      const speed = soldier?.grounded ? (soldier.speed ?? 0) : 0;
+      const speed = soldier?.takingSteps ? soldier.speed : 0;
       const want = V.bob && speed > V.still ? 1 : 0;
       amount += (want - amount) * Math.min(1, dt * V.ease);
       if (amount > 0.001) {

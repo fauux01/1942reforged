@@ -22,7 +22,7 @@ export function createFreeCamera(page) {
   };
   /** A mouse delta at `sens` radians a count, pitch held inside +-1.2. */
   freeCamera.turnLook = (dx, dy, sens) => {
-    if (page.briefingUp?.()) return;
+    if (page.introLocked?.()) return;
     look.yaw -= dx * sens;
     look.pitch = Math.max(-1.2, Math.min(1.2, look.pitch - dy * sens));
   };
@@ -36,10 +36,7 @@ export function createFreeCamera(page) {
   }
 
   function panCamera(dx, dy) {
-    // Local mod: the level's intro shot holds still while the briefing is
-    // up; READY lets it go (the owner: "the intro cam shouldn't be able to
-    // move before you click enter").
-    if (page.briefingUp?.()) return;
+    if (page.introLocked?.()) return;
     // A body owns the camera while it is on foot; pan and dolly would fight it
     // for one frame and then lose to the next tick anyway.
     if (page.optOnFoot.checked) return;
@@ -61,7 +58,7 @@ export function createFreeCamera(page) {
   }
 
   function dollyCamera(delta) {
-    if (page.briefingUp?.()) return;
+    if (page.introLocked?.()) return;
     if (page.optOnFoot.checked) return;
     const d = lookVector();
     const gh = page.groundHeight(page.camera.position.x, page.camera.position.z);
@@ -157,7 +154,7 @@ export function createFreeCamera(page) {
   }
 
   function fly(dt) {
-    if (!page.captured || page.briefingUp?.()) return;
+    if (!page.captured || page.introLocked?.()) return;
     const step = flySpeed() * dt;
     const fwd = (page.keys.has('KeyW') || page.touchFlying ? 1 : 0) - (page.keys.has('KeyS') ? 1 : 0);
     const strafe = (page.keys.has('KeyD') ? 1 : 0) - (page.keys.has('KeyA') ? 1 : 0);

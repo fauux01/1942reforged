@@ -552,6 +552,8 @@ export class Soldier {
   get yaw() { return this.body.yaw; }
   set yaw(value) { this.body.yaw = value; }
   get grounded() { return this.body.grounded; }
+  // Contact resolution and moving floors can leave speed even at idle.
+  get takingSteps() { return this.gait !== 'stand' && this.tickMoved && this.grounded; }
   /** The ticks he has jumped on since the last call (DEV-15's misc gate). */
   takeJumpTicks() {
     const n = (this.body.jumpTicks ?? 0) - (this._jumpTicksTaken ?? 0);
@@ -1433,7 +1435,7 @@ export class Soldier {
     // the gait test a stop now restarts the bob faintly as a *walk* shake for
     // a third of a second. The last tick's travel (`tickMoved`) stays as the
     // second half of the test so that running into a wall still kills the bob.
-    const moving = this.gait !== 'stand' && this.tickMoved && this.body.grounded;
+    const moving = this.takingSteps;
     const shake = BOB[this.gait] || BOB.walk;
     if (!moving) {
       this.bobPhase = 0;

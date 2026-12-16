@@ -184,7 +184,7 @@ const eyeNow = new THREE.Vector3(), eyeLast = new THREE.Vector3(), eyeDrawn = ne
 let lastAt = 0, drawnAt = -Infinity, flaggedAt = 0;
 /** Per frame, before the world draws: `toSun` the unit vector toward the sun, `radius` the level row's shadow radius.
  *  True when the map was drawn this frame (its pass walked the scene's matrices). */
-export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX.radius, ticked = false) {
+export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX.radius, ticked = false, followHull = false) {
   if (!SUN_SHADOW.on) return false;
   U.s.value.copy(toSun);
   frame++;
@@ -199,7 +199,10 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   // change phase is enough, even if every frame carries a tick.
   const age = frame - drawnAt;
   const due = age >= GFX.shadowEvery && !(ticked && GFX.shadowEvery === 2 && age === 2);
-  if (!(jumped || speed > GFX.ownMotionSpeed || due || radius !== SUN_SHADOW.radius)) return false;
+  if (!(followHull || jumped || speed > GFX.ownMotionSpeed || due || radius !== SUN_SHADOW.radius)) return false;
+  // Render the current world directly in chase view. This also removes the
+  // coarse camera snaps used to keep the static depth map reusable.
+  const useCache = SUN_SHADOW.cache.on && !followHull;
   drawnAt = frame; eyeDrawn.copy(eyeNow);
   const r = SUN_SHADOW.radius = radius;
   SPAN.value.set(2 * r, (2 * r) / SUN_SHADOW.size);
@@ -210,7 +213,7 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   if (look.lengthSq() > 1e-6) {
     // Cached: the push ahead in eight directions, so turning the view does not move the square (and redraw the statics)
     // every frame.
-    if (SUN_SHADOW.cache.on) { const a = Math.round(Math.atan2(look.z, look.x) / (Math.PI / 4)) * (Math.PI / 4); look.set(Math.cos(a), 0, Math.sin(a)); }
+    if (useCache) { const a = Math.round(Math.atan2(look.z, look.x) / (Math.PI / 4)) * (Math.PI / 4); look.set(Math.cos(a), 0, Math.sin(a)); }
     eye.addScaledVector(look.normalize(), r * 0.45);
   }
   cam.position.copy(eye).addScaledVector(toSun, SUN_SHADOW.far * 0.5);
@@ -223,7 +226,7 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   cam.updateMatrixWorld(true);
   // Snap to the map's texels along the light's right and up, so the shadow edges do not crawl as the player moves.
   // Cached: a coarse step of `snapTexels` texels (a whole number of them, so the edges still do not crawl).
-  const m = cam.matrixWorld.elements, texel = (2 * r) / SUN_SHADOW.size * (SUN_SHADOW.cache.on ? SUN_SHADOW.cache.snapTexels : 1);
+  const m = cam.matrixWorld.elements, texel = (2 * r) / SUN_SHADOW.size * (useCache ? SUN_SHADOW.cache.snapTexels : 1);
   const sx = cam.position.x * m[0] + cam.position.y * m[1] + cam.position.z * m[2];
   const sy = cam.position.x * m[4] + cam.position.y * m[5] + cam.position.z * m[6];
   const dx = Math.round(sx / texel) * texel - sx, dy = Math.round(sy / texel) * texel - sy;
@@ -231,7 +234,7 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   // X/Y are snapped, but movement along the light and rounding noise
   // still changed the depth origin every frame. Reuse the whole previous
   // light camera within this texel cell so both depth passes agree.
-  if (SUN_SHADOW.cache.on && cached.r === r && cached.sun.equals(toSun)) {
+  if (useCache && cached.r === r && cached.sun.equals(toSun)) {
     const delta = lightDelta.subVectors(cam.position, cached.at);
     if (Math.abs(delta.dot(U.r.value)) < texel * 0.5 &&
         Math.abs(delta.dot(U.u.value)) < texel * 0.5 &&
@@ -251,7 +254,7 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   scene.overrideMaterial = depthMat;
   scene.background = null; // the sky is no caster: drawn here it cost a draw a redraw
   try {
-    if (!SUN_SHADOW.cache.on) { cached.sig = -1; renderer.setRenderTarget(rt); renderer.render(scene, cam); return true; }
+    if (!useCache) { cached.sig = -1; renderer.setRenderTarget(rt); renderer.render(scene, cam); return true; }
     rtStatic ??= makeMap();
     // This pass is the frame's walk of the scene's matrices (the caller's world pass skips its own when it returns true),
     // and the draws below take only parts of the scene: walked here once, whole.
@@ -299,7 +302,14 @@ function splitCasters(scene) {
       // `freeze` gives a frozen subtree its own updateMatrixWorld; a thawed one (driven, animated) has none. A parked
       // vehicle is frozen one by one under the spawners (setPilot thaws the one climbed into): on Omaha they were 60 % of
       // the pass.
-      const sort = k => { if (Object.hasOwn(k, 'updateMatrixWorld')) { n++; sig = (sig * 31 + k.id) | 0; } else dyn.push(k); };
+      // Interpolated hulls install their own matrix-walk shortcut too.
+      // Their pose changes each frame even when the renderer skips that walk.
+      const sort = k => {
+        if (Object.hasOwn(k, 'updateMatrixWorld') && !k.updateMatrixWorld.__walkSkip) {
+          n++;
+          sig = (sig * 31 + k.id) | 0;
+        } else dyn.push(k);
+      };
       for (const k of c.children) {
         if (k.userData?.kind !== 'spawners') { sort(k); continue; }
         for (const v of k.children) {

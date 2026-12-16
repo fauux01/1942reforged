@@ -460,6 +460,12 @@ export function flagSide(flag) {
   return side === 1 || side === 2 ? side : 0;
 }
 
+// Some maps open with side-assigned groups at neutral points. Keep those
+// starts, but don't send reinforcements to a white flag being captured.
+export function botSpawnSide(flag) {
+  return !flag?.team && flag?._cp?.getting ? 0 : flagSide(flag);
+}
+
 /**
  * What `GameServer::gameStatusPlaying` counts of the spawn groups for the end
  * of a round (ledger TKT-5, TKT-8): per side, the groups it holds that still

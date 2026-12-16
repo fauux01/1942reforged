@@ -613,7 +613,12 @@ const cockpitMotion = createCockpitMotion({
 });
 if (new URLSearchParams(location.search).has('shots')) window.__cockpitMotion = cockpitMotion;
 // Local mod: a stationary machine gun's lag, kick and sights (mg-feel.js).
+// Mounted and handheld views never overlap. Reuse the warmed blur
+// materials and full-resolution buffers when switching between them.
+import { createAdsFocus } from './ads-focus.js';
+const adsFocus = createAdsFocus();
 const mgFeel = createMgFeel({
+  adsFocus,
   get aircraft() { return localPlayer?.aircraft; }, get car() { return localPlayer?.car; },
   get occupancy() { return localPlayer?.occupancy; }, get seatView() { return seatCamera?.view; },
   get soldierDead() { return localPlayer?.soldierDead; },
@@ -793,6 +798,7 @@ import { MODE_SHOUT, createBotShouts } from './bot-shouts.js';
 import { createBomberFlyover } from './bomber-flyover.js';
 import { createAirlift } from './airlift.js';
 import { createSmokePlumes } from './smoke-plumes.js';
+import { createGroundTracks } from './ground-tracks.js';
 import { createWheelSnap } from './wheel-snap.js';
 import { createBeltFlex } from './belt-flex.js';
 import { createWarmTrickle } from './warm-trickle.js';
@@ -993,6 +999,9 @@ const renderer = await createRenderer({
   antialias: GPU && renderQuery.get('post') !== '0' ? postMsaa : msaa.antialias && !postFxOpts.enabled,
   preserveDrawingBuffer: renderQuery.has('shots') && !renderQuery.has('nopreserve'),
 });
+// WebGPU includes local clipping in the whole scene's pipeline key. Keep
+// it stable from warmup onward. Only mounted sights supply local planes.
+if (GPU) renderer.localClippingEnabled = true;
 // What the page draws at with OPTIONS > VIDEO's RENDER SCALE at 100 %; the
 // row scales it (`video-apply.js`, once `resize` exists below).
 const basePixelRatio = dprOverride > 0 && dprOverride <= 4 ? dprOverride : Math.min(devicePixelRatio, 2);
@@ -1439,8 +1448,9 @@ const freeCamera = createFreeCamera(bag(
     get optPilot() { return optPilot; }, get params() { return params; },
     // Read when the camera is placed, after the page is built.
     get beforeSpawnTeam() { return spawning.deployTeamId; },
-    // Local mod: the intro camera holds still until READY (the owner).
-    briefingUp: () => overlay.briefingCaptures(),
+    // Discard input from loading through the first class selection, including
+    // pointer deltas delivered when focus returns to the tab.
+    introLocked: () => !overlay.joinOpen() || (!spawning.matchJoined && deployScreen.deployActive()),
   },
 ));
 const touchControls = createTouchControls(bag(
@@ -3826,6 +3836,7 @@ function spawnBotsForLevel() {
   aiWorker?.start();
 }
 const soldierKit = createHandWeapon(bag(
+  { adsFocus },
   from(() => deployScreen, `KITS spawnLayout`),
   from(() => footBodies, `ensureFootBody soldierBody stabFootBody`),
   from(() => level, `bindDynamicShading currentDir extras isCollision vehicleDamage warmSubtree warmups world`),
@@ -4373,7 +4384,7 @@ function placeHandMuzzle() {
   return true;
 }
 if (params.has('shots')) window.__handMuzzle = () => handMuzzle();
-muzzleFx.attach(scene, camera, (x, z) => level?.groundHeight?.(x, z));
+muzzleFx.attach(scene, camera, (x, z, y) => level?.groundHeight?.(x, z, y));
 if (params.has('shots')) window.__muzzleFx = muzzleFx;
 if (params.has('shots')) window.__muzzleRig = () => soldierKit.handWeapon?.muzzleFx ?? null;
 // The hand tuner over the first-person arms (`?handtune=1`, features/panzerfaust,
@@ -6572,6 +6583,8 @@ if (params.has('shots')) {
 let WARM_TRICKLE = params.get('warmtrickle') !== '0';
 const warmTrickle = createWarmTrickle({ get renderer() { return renderer; }, get scene() { return scene; }, get camera() { return camera; } });
 if (params.has('shots')) window.__warmTrickle = () => warmTrickle.stats();
+const groundTracks = createGroundTracks(scene);
+if (params.has('shots')) window.__groundTracks = groundTracks.stats;
 const wheelSnap = createWheelSnap({
   camera: () => camera, groundHeight: (x, z) => level.groundHeight(x, z),
 });
@@ -6609,6 +6622,7 @@ function presentWorld(step, dt) {
   wheelSnap.tick();
   // ...and the belts over them (belt-flex.js), after every wheel has moved.
   beltFlex.tick();
+  groundTracks.tick(step.ticks / 30, level.collider, wrecks.damageVisuals, camera);
   // After `advance`, so a round that landed this frame is already accounted for
   // when the tier is picked. Unconditional for the same reason `advance` is: a
   // tank set alight before the player climbed out keeps burning down to nothing
@@ -6725,7 +6739,10 @@ function draw3d(dt) {
   tickMatchBonus(dt);
   supportTarget.tick(dt);
   restBatch.tick();
-  gfxLab?.tick(camera);
+  // In an exterior vehicle view the nearest moving silhouette fills the
+  // screen, even when the chase camera is easing or stationary.
+  const followHull = !!localPlayer.car && seatCamera.view?.firstPerson === false;
+  gfxLab?.tick(camera, followHull);
   gpuWeather?.tick(camera);
   // Local mod (grass.js): the grass's grids follow the eye, before any pass
   // draws the world.
@@ -6790,7 +6807,7 @@ function draw3d(dt) {
             ? new THREE.Vector3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el))
             : sun.position.clone().sub(sun.target.position).normalize();
           // Drawn this frame, its pass walked the scene's matrices a moment ago: the world's pass need not again.
-          if (updateSunShadow(renderer, scene, camera, toSun, row?.shadowRadius ?? gfxSettings.radius, frameBalance.ticked || WATER_REFLECT.stats.drawn)) scene.matrixWorldAutoUpdate = false;
+          if (updateSunShadow(renderer, scene, camera, toSun, row?.shadowRadius ?? gfxSettings.radius, frameBalance.ticked || WATER_REFLECT.stats.drawn, followHull)) scene.matrixWorldAutoUpdate = false;
           // The hills' long shadow (terrain-shadow-tsl.js): traced again only when the level or the sun changes.
           updateTerrainShadow(renderer, level.collider?.heightfield, toSun);
         }

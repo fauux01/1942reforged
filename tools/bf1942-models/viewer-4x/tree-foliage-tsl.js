@@ -3,8 +3,7 @@
 // card re-built from its centre and half-size, 2x modulate in display space,
 // mip-boosted and sharpened alpha) and the far impostor card (turns about the
 // trunk, two strip frames blended), alone or many in one instanced draw (TREE_BATCH). The geometry's own parts (trunk,
-// branch cards) need none and keep their plain materials. Left out: the depth-only copy (TREE_DEPTH, only the post chain
-// reads it).
+// branch cards) need none and keep their plain materials. The post chain reads the same depth-only copy as WebGL (TREE_DEPTH).
 import * as THREE from './vendor/three.module.js';
 
 /** A view-space axis as an own uniform, not three's shared-render-group camera nodes. */

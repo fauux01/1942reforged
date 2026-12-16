@@ -42,7 +42,7 @@
 import * as THREE from './vendor/three.module.js';
 import { barrelLaunch } from './round-launch.js';
 import { CG_PROJECTILES } from './static-index.js';
-import { FOCUS, createAdsFocus, splitPlanes } from './ads-focus.js';
+import { FOCUS, splitPlanes } from './ads-focus.js';
 
 /** The layer the gun's near parts are drawn on, alone (with the lights). */
 const MG_FOCUS_LAYER = 22;
@@ -116,7 +116,7 @@ export function createMgFeel(page) {
   const rayQuat = new THREE.Quaternion();
 
   // --- the eye's focus, aimed (ads-focus.js) ---------------------------------
-  const adsFocus = createAdsFocus();
+  const { adsFocus } = page;
   const keepFar = new THREE.Plane();
   const keepNear = new THREE.Plane();
   let focusNow = null;          // { split, share, edge } this frame, aimed

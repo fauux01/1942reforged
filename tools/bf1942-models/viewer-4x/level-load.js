@@ -577,6 +577,14 @@ export function createLevel(page) {
     // without them from the start.
     markStaticObjectsCon(level.currentRoot, level.extras);
     if (staticObjectsConOff()) pruneStaticObjectsCon(level.currentRoot);
+    // Iwo's baked scene includes a crate above even the terrain height limit.
+    // Remove its whole placement, including LODs and collision, before indexing.
+    if (level.extras.level === 'Iwo_Jima') {
+      const stray = level.currentRoot.children.find(o => o.userData.geometry === 'stecrate2_M1'
+        && Math.abs(o.position.x - 351.48) < 0.01 && Math.abs(o.position.y - 253.492) < 0.01
+        && Math.abs(o.position.z + 1443.32) < 0.01);
+      stray?.removeFromParent();
+    }
     // The glb holds every mode's vehicles and flags; drop the ones this mode
     // does not park. Before anything indexes the scene, so the vehicle list, the
     // occupancy roots and the cull set never see them.

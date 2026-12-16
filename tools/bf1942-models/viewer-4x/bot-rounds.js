@@ -36,11 +36,8 @@
 // disposed with his corpse): at each shot it is laid where his weapon node
 // is, so the rear blast leaves the tube.
 //
-// PARITY DEPARTURE, labelled: the engine's `Aimer` drops a round onto its
-// target (`BAPAAimAtObject::getAimVec` 0x0853b820); the page's infantry aim
-// is the straight line to the target (bot-plans.js `execMouseTurretAimAt`),
-// so a rocket fired at range falls short by its gravity (`gravityModifier
-// 0.2`: about 0.5 m at 30 m, 1.5 m at 50 m). Open in features/bot-weapons.
+// Rockets use the game's existing low arc for the sensed point. A miss
+// from the bot's own tracking and its normal deviation still apply.
 //
 // Every other hand weapon's round stays the referee's ray, but its muzzle is
 // drawn from the same clone (`botRounds.flash`): the weapon glb's baked
@@ -58,7 +55,9 @@ import { firingPoint } from './bot-plans.js';
 import { GRAVITY } from './physics.js';
 import { loadFirst, modelUrls } from './pose-bases.js';
 import { wearPagePaint } from './level-skin.js';
-import { ballisticLaw } from './ballistics.js';
+import { ballisticLaw, tankGunRow } from './ballistics.js';
+import { shellLaunch } from './round-launch.js';
+import { layFor } from './artillery-lay.js';
 
 const _minusZ = new THREE.Vector3(0, 0, -1);
 
@@ -250,6 +249,18 @@ export function createBotRounds(page) {
         origin, target: firingPoint(bot), speed: entry.fireArms.velocity ?? stats?.velocity ?? 0,
         gravity: entry.fireArms.projectile?.gravity ?? 1, indirect: !!bot.weaponAi?.indirect,
       });
+    } else if (entry.launches && bot.firingTarget != null && bot.targetPosition && tankGunRow(h.group)) {
+      const target = firingPoint(bot);
+      const arc = layFor(shellLaunch(page.guns, h.group), origin, target);
+      // The baked launchers are tagged as shells. Apply only the game's
+      // vertical offset, preserving the bot's own tracking error and spread.
+      const flat = Math.hypot(eyeDir[0], eyeDir[2]);
+      if (arc && flat > 0) {
+        const correction = arc.elev - Math.atan2(target[1] - origin[1], arc.range);
+        const pitch = Math.atan2(eyeDir[1], flat) + correction;
+        const scale = Math.cos(pitch) / flat;
+        dir = [eyeDir[0] * scale, Math.sin(pitch), eyeDir[2] * scale];
+      }
     }
     const len = Math.hypot(dir[0], dir[1], dir[2]) || 1;
     // Its one round at the bot's input index, as a barrel-less gun's: -1

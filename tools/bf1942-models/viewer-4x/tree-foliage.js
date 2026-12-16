@@ -308,10 +308,11 @@ function patchSpriteMaterial(material) {
 /** Branch cards and trunks, per `TreeMesh::draw` 0x0067daa0: cards are lit,
  *  alpha-tested at ref 0 and blended with Z write off; a trunk is opaque with
  *  the alpha test off. The glb carries both as MASK 0.4. */
+// Shaded materials can share the source metadata. Keep each patch marker
+// local to the material so subsequent instances also get the correct alpha.
 function softenCard(material) {
   if (material.userData?.treeCardSoft) return;
-  material.userData = material.userData || {};
-  material.userData.treeCardSoft = true;
+  material.userData = { ...material.userData, treeCardSoft: true };
   material.transparent = true;
   material.depthWrite = false;
   material.alphaTest = 0.004;
@@ -320,8 +321,7 @@ function softenCard(material) {
 
 function opaqueTrunk(material) {
   if (material.userData?.treeTrunkOpaque) return;
-  material.userData = material.userData || {};
-  material.userData.treeTrunkOpaque = true;
+  material.userData = { ...material.userData, treeTrunkOpaque: true };
   material.transparent = false;
   material.alphaTest = 0;
   material.needsUpdate = true;
@@ -712,7 +712,7 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
       }
     }
     // Local mod (TREE_DEPTH): after the patches above, so the copy carries them.
-    if (TREE_DEPTH.on && !GPU) {
+    if (TREE_DEPTH.on) {
       const depth = addDepthChild(obj, depthCache);
       if (depth) rec.depth.push(depth);
     }

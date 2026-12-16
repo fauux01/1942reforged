@@ -42,7 +42,6 @@ import { fireCycle } from './fire-timer.js';
 import { createViewmodelSway } from './viewmodel-sway.js';
 import { weaponWords } from './kit-swaps.js';
 import { ADS, spreadOf, tunerViewCamera } from './ads.js';
-import { createAdsFocus } from './ads-focus.js';
 import { VM_EYE_SHIFT } from './gfx-lab.js';
 import { installShells } from './shotgun-shells.js';
 
@@ -76,7 +75,7 @@ function shiftViewmodel(scene, camera, sign) {
 }
 
 export function createHandWeapon(page) {
-  const adsFocus = createAdsFocus();
+  const { adsFocus } = page;
   let warmedFor = null;
   const sway = createViewmodelSway();
   const soldierKit = {};

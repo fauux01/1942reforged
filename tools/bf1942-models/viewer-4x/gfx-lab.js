@@ -1210,7 +1210,7 @@ export function createGfxLab(page) {
       return { name: GFX.quality, size: GFX.mapSize, taps: QUAL.x, smooth: QUAL.y > 0, maxSize,
         cmPerTexel: +((2 * GFX.radius) / GFX.mapSize * 100).toFixed(1) };
     },
-    tick(camera) {
+    tick(camera, followHull = false) {
       const seen = extrasSeen;
       readLevel();
       // Once a second of wall time (a slow frame rate must not leave the
@@ -1253,7 +1253,7 @@ export function createGfxLab(page) {
       // Switched back on (GFX.enabled): the map is stale, so draw it now.
       const reenabled = GFX.enabled && !wasEnabled;
       wasEnabled = GFX.enabled;
-      const redraw = GFX.enabled && (reenabled || jumped || GFX.shadowEvery <= 1 || ownFast
+      const redraw = GFX.enabled && (followHull || reenabled || jumped || GFX.shadowEvery <= 1 || ownFast
         || (lighter == null ? frame % GFX.shadowEvery === 0 : (due || (lighter && frame - shadowDrawnAt >= GFX.shadowEvery - 1))));
       if (redraw) shadowDrawnAt = frame;
       light.shadow.autoUpdate = false;
