@@ -209,10 +209,6 @@ export function resetInput(bot) {
   bot.isFiring = false;
 }
 
-/** The single input writer: the named action word plus the mouse pair. */
-/** Local mod: look counts past this, reversed from the last tick, are damped. */
-const LOOK_FLIP = 2;
-
 /** Local mod (the commander, INVENTION): a man warned of a grenade landing
  *  by him (bot-referee.js `warnOfGrenade`) gets up and runs from it for the
  *  ticks he was given, whatever his plan wrote: he turns his back on it and
@@ -335,15 +331,16 @@ export function writeInput(bot, dt = 0) {
   bot.input[PI.Lie] = input.prone ? 1 : 0;
   bot.input[PI.Fire] = input.fire ? 1 : 0;
   bot.input[PI.AltFire] = input.altFire ? 1 : 0;
-  // Local mod: a tactical man on foot whose look flips from hard one way to
-  // hard the other between two ticks is overshooting (two aims fighting, or
-  // the cap's 12 degrees past a small error): a quarter of it, so the gun
-  // settles instead of swinging ten degrees each way every tick.
+  // Filter the final mouse command once, after steering and tracking
+  // have both run. Carry velocity across ticks, never across lives/seats.
   if (bot.waypoints?.tactical && !bot.vehicle) {
-    const prev = bot._prevLookX ?? 0;
-    if (Math.abs(bot.lookX) > LOOK_FLIP && Math.abs(prev) > LOOK_FLIP && Math.sign(bot.lookX) !== Math.sign(prev)) bot.lookX *= 0.25;
-    bot._prevLookX = bot.lookX;
-  }
+    const hand = bot._mouseMotion ??= { x: 0, y: 0 };
+    const blend = -Math.expm1(-(dt || 1/30) / 0.065);
+    hand.x += (clamp(bot.lookX, -2.8, 2.8) - hand.x) * blend;
+    hand.y += (clamp(bot.lookY, -2, 2) - hand.y) * blend;
+    bot.lookX = hand.x;
+    bot.lookY = hand.y;
+  } else bot._mouseMotion = null;
   bot.input[PI.MouseLookX] = bot.lookX;
   bot.input[PI.MouseLookY] = bot.lookY;
   bot.world.setInput(bot.playerId, input, { x: bot.lookX, y: bot.lookY });

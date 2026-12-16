@@ -677,7 +677,7 @@ function treeOf(mesh) {
  * world matrix once, as a frozen child would never get one.
  */
 export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoader, maxAnisotropy = 1 }) {
-  const state = { trees: [], root, generation: (scene.userData.treeFoliage?.state?.generation || 0) + 1 };
+  const state = { trees: [], shrubs: new Map(), root, generation: (scene.userData.treeFoliage?.state?.generation || 0) + 1 };
   installHook(scene, state);
   const groups = new Map();
   let sprites = 0;
@@ -688,6 +688,15 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     const part = mats.find(m => m && TREE_PART.test(m.name || ''));
     if (!part) return;
+    // A single-primitive glTF node is itself the mesh. A multipart
+    // plant stores its template and transform on the parent instead.
+    const source = obj.userData.geometry ? obj : obj.parent;
+    const species = source?.userData.geometry;
+    if (species && /bush|shrub|jungle_plant|monstrea|fern/i.test(species)) {
+      let plant = state.shrubs.get(species);
+      if (!plant) state.shrubs.set(species, plant = { source, parts: [] });
+      if (plant.source === source) plant.parts.push(obj);
+    }
     const tree = treeOf(obj);
     if (!tree) return;
     let rec = groups.get(tree.group);
@@ -768,29 +777,35 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
   });
 }
 
-// Use only low, named shrub species already loaded for this level.
-// These cards are scenery only and never enter the collision or AI lists.
+
+// Reuse the level's actual near meshes. Exclude sprite-only canopies and
+// tall or narrow saplings. Each species shares placements across its parts.
 export function shrubBatches(scene, limit) {
-  const batches = [];
-  const seen = new Set();
-  for (const tree of scene.userData.treeFoliage?.state?.trees ?? []) {
-    const { entry, impostor } = tree;
-    if (!tree.shrub || !/bush|shrub|jungle_plant|monstrea/i.test(entry.file) || seen.has(entry)) continue;
-    seen.add(entry);
-    const mesh = new THREE.InstancedMesh(impostor.geometry, impostor.material, limit);
-    if (GPU) {
-      const { texture, frames } = impostor.material.userData.impostor;
-      mesh.material = createImpostorNode(texture, frames, EIGHTH_TURN, 0.38, mesh);
-    } else mesh.material = impostorMaterial(impostor.material.map, entry.frames || 8);
-    mesh.material.transparent = false;
-    mesh.material.depthWrite = true;
-    mesh.material.alphaTest = 0.38;
-    mesh.name = 'Grass shrubs ' + entry.file;
-    mesh.userData.effect = true;
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    batches.push(mesh);
-    if (batches.length === 3) break;
+  const plants = [];
+  for (const [name, {parts}] of scene.userData.treeFoliage.state.shrubs) {
+    const box = new THREE.Box3();
+    if (parts.some(part => {
+      const g = part.geometry;
+      if (!g.boundingBox) g.computeBoundingBox();
+      box.union(g.boundingBox);
+      return Array.isArray(part.material) || !/^(branch|trunk)_/.test(part.material.name);
+    })) continue;
+    const {x, y, z} = box.getSize(new THREE.Vector3());
+    if (y < 0.25 || y > 2.5 || Math.min(x,z) < 0.65 * y) continue;
+    plants.push({name, parts, width: Math.min(x,z)});
   }
-  return batches;
+  return plants.sort((a,b) => b.width - a.width).slice(0,3).map(({name,parts}) =>
+    parts.map(part => {
+      const material = bandClone(part.material);
+      material.opacity = 1;
+      material.transparent = false;
+      material.depthWrite = true;
+      if (BRANCH_MATERIAL.test(material.name)) material.alphaTest = 0.42;
+      const mesh = new THREE.InstancedMesh(part.geometry, material, limit);
+      mesh.name = 'Grass shrubs ' + name;
+      mesh.userData.effect = true;
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      return mesh;
+    }));
 }

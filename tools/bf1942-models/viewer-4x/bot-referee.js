@@ -48,6 +48,7 @@ import { disembarkPath, DISEMBARK, LANDING_CRAFT_RE } from './doctrine-landing.j
 import { deckOrder } from './craft-davits.js';
 import { fallDamageFor, thrownLanding } from './fall-damage.js';
 import { playerPosition } from './bot-sense.js';
+import { clearInfantryShot } from './bot-plans.js';
 import { SAI, StrategicLayer, StrategicAI, StrategicCommand } from './strategic.js';
 import { openNavByGeometry } from './nav-open.js';
 import { roundHit } from './soldier-death.js';
@@ -230,7 +231,7 @@ export function lineOfSight(collider, from, to) {
     const distance = Math.hypot(dx, dy, dz);
     if (!(distance > LOS_SKIN)) return true;
     const reach = distance - LOS_SKIN;
-    const hit = collider.cast(from[0], from[1], from[2], dx / distance, dy / distance, dz / distance, reach, -1);
+    const hit = collider.cast(from[0], from[1], from[2], dx / distance, dy / distance, dz / distance, reach, -1, 0, 0, true);
     return !(hit && hit.t < reach);
   }
   if (!collider?.surfaceHeight) return true;
@@ -1331,6 +1332,7 @@ export function createBotReferee(env) {
       // Local mod: what is in his hands, and whether it is up (`BOT_HANDS`).
       // A stab or a throw already under way runs out below either way.
       const hands = handsReady(bot, heldName);
+      bot._readyBag = hands && bot._bagRequest?.name === heldName ? heldName : null;
       if (alt) {
         if (stepAltRound(bot, alt, stats, dt)) continue;
         // The stab is held off while the rifle above it reloads or sits out
@@ -1355,6 +1357,8 @@ export function createBotReferee(env) {
         pressThrow(bot, windUp, mag, stats, dt);
         continue;
       }
+      if ((referee.tactical || bot.waypoints?.tactical) && bot.firingTarget && !bot.weaponAi?.indirect &&
+          !bot.weaponAi?.healing && !clearInfantryShot(bot)) continue;
       fireRound(bot, mag, heat, stats);
     }
   };

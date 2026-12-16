@@ -171,7 +171,11 @@ export function buildFloorGraph(collider, isFree, flags, opts = {}) {
   const queue = new Int32Array(N);
   let qh = 0, qt = 0;
   for (let k = 0; k < N; k++) {
-    if (Math.abs(ys[k] - ths[k]) < o.street && isFree?.(xs[k], zs[k])) { street[k] = 1; dist[k] = 0; queue[qt++] = k; }
+    // Geometry opens walkable interiors too. Only seed the exit flood
+    // outside, so ground-floor rooms get a route through a full-height gap.
+    if (Math.abs(ys[k] - ths[k]) >= o.street || !isFree?.(xs[k], zs[k])) continue;
+    if (collider.cast(xs[k], ys[k] + 0.2, zs[k], 0, 1, 0, o.ceiling, -1)) continue;
+    street[k] = 1; dist[k] = 0; queue[qt++] = k;
   }
   while (qh < qt) {
     const k = queue[qh++];

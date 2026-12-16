@@ -1367,7 +1367,7 @@ function plainMap() {
 export function unbindGrass() {
   if (!current) return;
   for (const r of [...ringsOf(current), ...scatterOf(current)]) disposeRing(r);
-  for (const mesh of current.shrubs ?? []) {
+  for (const mesh of current.shrubs?.flat() ?? []) {
     mesh.material.dispose();
     mesh.dispose();
   }
@@ -1506,9 +1506,8 @@ function updateShrubs(g) {
   const share = g.look.shrubs;
   if (NO_SCATTER || !g.look.density) return;
   if (!g.shrubs) {
-    if (!share || !g.scene.userData.treeFoliage?.state?.trees.length) return;
-    g.shrubs = shrubBatches(g.scene, 512);
-    if (!g.shrubs.length) return;
+    if (!share || !g.scene.userData.treeFoliage?.state?.shrubs?.size) return;
+
     // HD terrain skips the CPU detail masks. Keep a compact copy there.
     if (!g.mask) {
       const img = g.density.image;
@@ -1525,7 +1524,9 @@ function updateShrubs(g) {
         return;
       }
     }
-    for (const mesh of g.shrubs) g.group.add(mesh);
+    g.shrubs = shrubBatches(g.scene, 512);
+    g.shrubParts = g.shrubs.flat();
+    for (const mesh of g.shrubParts) g.group.add(mesh);
   }
   if (!g.shrubs.length) return;
   const range = effectiveQuality() === 2 ? 100 : 40;
@@ -1533,7 +1534,7 @@ function updateShrubs(g) {
   if (g.shrubShare === share && g.shrubRange === range &&
       Math.hypot(g.shrubX - ex, g.shrubZ - ez) < 2) return;
   g.shrubX = ex; g.shrubZ = ez; g.shrubShare = share; g.shrubRange = range;
-  for (const mesh of g.shrubs) mesh.count = 0;
+  for (const mesh of g.shrubParts) mesh.count = 0;
   const { w: width, h: height, data } = g.mask;
   const pose = new THREE.Matrix4(), sample = {};
   const radius = Math.ceil(range / 12) + 1;
@@ -1549,10 +1550,10 @@ function updateShrubs(g) {
     for (let k = 0; k < count; k++) {
       const a = rand() * 6.283, r = k ? 1.2 + rand() * 2.7 : 0;
       const x = cx + Math.sin(a) * r, z = cz + Math.cos(a) * r;
-      const mesh = g.shrubs[Math.floor(rand() * g.shrubs.length)];
+      const plant = g.shrubs[Math.floor(rand() * g.shrubs.length)];
       const angle = rand() * 6.283, scale = 0.38 + rand() * 0.42;
       const distance = Math.hypot(x - ex, z - ez);
-      if (distance >= range || mesh.count >= mesh.instanceMatrix.count) continue;
+      if (distance >= range || plant[0].count >= plant[0].instanceMatrix.count) continue;
       const u = Math.floor(x / g.world * width), v = Math.floor((1 + z / g.world) * height);
       if (u < 0 || u >= width || v < 0 || v >= height) continue;
       const density = data[(v * width + u) * 4] / 255;
@@ -1561,13 +1562,12 @@ function updateShrubs(g) {
       if (!Number.isFinite(y) || y < g.water + 0.25 || ny < 0.86) continue;
       const size = scale * Math.min(1, (range - distance) / 16);
       pose.makeRotationY(angle).scale(_shrubScale.setScalar(size)).setPosition(x, y - 0.04, z);
-      mesh.setMatrixAt(mesh.count++, pose);
+      for (const mesh of plant) mesh.setMatrixAt(mesh.count++, pose);
     }
   }
-  for (const mesh of g.shrubs) {
+  for (const mesh of g.shrubParts) {
     mesh.visible = mesh.count > 0;
     mesh.instanceMatrix.needsUpdate = true;
-    if (mesh.userData.treeInstances) mesh.userData.treeInstances.needsUpdate = true;
   }
 }
 const _shrubScale = new THREE.Vector3();

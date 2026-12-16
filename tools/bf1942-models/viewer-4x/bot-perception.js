@@ -169,6 +169,8 @@ export function onShot(bot, now) {
 /** The page: one of this bot's rounds landed on `targetId`. */
 export function recordHit(bot, targetId) {
   bot._tally('hits', targetId);
+  const m = bot.senses.memory.get(targetId);
+  if (m) m.lastHitAt = bot._now;
 }
 
 /** The memory record's per-weapon-slot tally for a target (+0x34 / +0x54). */
@@ -264,7 +266,8 @@ export function chooseFiringTarget(bot, now) {
     weapons: bot.weapons,
     now,
     // Local mod: a dry rifle lends no range to the knife (bot-fire.js).
-    usableRange: !!bot.waypoints?.tactical,
+    usableRange: !!bot.waypoints?.tactical || !!bot._tacticalDoctrine,
+    attackers: bot.senses.attackers,
     attackedBy: id => bot.senses.attackedBy(id),
     velocityOf: id => {
       const p = bot.world.players.get(id);

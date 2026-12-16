@@ -144,6 +144,12 @@ export const FIRETEAM = {
   strayDistance: 90,
 };
 
+// Several bunkers on Battleaxe share their display name. The same
+// physical point must keep its identity across refreshed world snapshots.
+export function flagKey(f) {
+  return `${f.name}@${f.position[0]},${f.position[2]}`;
+}
+
 export const dist2d = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
 
 /** Every point every 2 m along the segment is on the infantry map. */
@@ -481,9 +487,9 @@ export class FireteamDoctrine {
     for (const f of view.flags ?? []) {
       if (f.team !== this.side || f.uncapturable || !f.position) continue;
       const n = enemies.filter(e => dist2d(e, f.position) <= FIRETEAM.defendRange && Math.abs(e[1] - f.position[1]) < FIRETEAM.airAbove).length;
-      if (n >= FIRETEAM.defendMinEnemies) threats.set(f.name, { flag: f, n });
+      if (n >= FIRETEAM.defendMinEnemies) threats.set(flagKey(f), { flag: f, n });
     }
-    const held = new Set((view.flags ?? []).filter(f => f.team === this.side).map(f => f.name));
+    const held = new Set((view.flags ?? []).filter(f => f.team === this.side && f.position).map(flagKey));
     const defenders = new Map();
     for (const team of this.teams) {
       const d = team.defend;

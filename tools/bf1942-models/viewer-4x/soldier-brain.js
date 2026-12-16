@@ -11,7 +11,7 @@
 // (move, strafe, look, fire, stance) every tick, from the same parts the
 // engine's bots use: the senses and target choice (bot-perception.js), the
 // aim (`execMouseTurretAimAt`) and trigger (`execTrigger`: the friend in the
-// line, the blind give-up, suppression), and the legs (`execInfantryMoveTo`:
+// line and the blind give-up), and the legs (`execInfantryMoveTo`:
 // the route, the body checks, the way out of a shut cell, the jumps).
 //
 // What a man does, every tick, from his order and what he sees:
@@ -35,8 +35,7 @@
 // nearest medic; a sniper goes off on his own to vantage points on the
 // enemy's flank with a line to them, shoots flat out to 250 m, moves on when
 // he cannot see from there, and backs off from a man close; an AT soldier keeps the rocket for vehicles and men
-// close; a machine gunner is longer on the trigger and keeps a hidden man
-// under fire. A man just spawned runs for the front, shooting on the move.
+// close. A machine gunner has longer firing phases. A man just spawned runs for the front, shooting on the move.
 // A man boarding or leaving a vehicle or posted on a gun, and every man not
 // on a tactical order keep the engine's behaviours. The grenade flight (bot-aim.js
 // `fleeGrenade`) overrides any of it.
@@ -60,8 +59,6 @@ export const BRAIN = {
   coverBack: 3,
   /** Metres behind the cover from the threat. */
   coverOffset: 0.8,
-  /** A target seen this recently is still fought (shot at where it went). */
-  memory: 4,
   /** Hurt below this and under fire, he goes prone in the shooting phase. */
   hurtProne: 0.35,
   /** Seconds between two strafe turns at close range. */
@@ -114,9 +111,8 @@ export const ROLES = {
             vantageMin: 80, vantageMax: 170, flankMin: 0.5, flankMax: 1.9, idleFor: 15, blindFor: 3, vantageFor: 60 },
   /** Infantry past this is shot with the side arm, not the rocket. */
   at: { rocketInfantryMax: 15 },
-  /** The machine gun: longer on the trigger than on the move, the last
-   *  place of a man gone behind cover kept under fire for `suppressFor` s. */
-  gunner: { shootScale: 1.6, moveScale: 0.7, suppressFor: 9, memory: 8, proneFrom: 30 },
+  /** Longer firing phases and shorter moves. */
+  gunner: { shootScale: 1.6, moveScale: 0.7, proneFrom: 30 },
 };
 /** A medic heals the most hurt friend under `below` within `search` m,
  *  when no enemy is in sight within `safe` m, from `reach` m; one he gets
@@ -169,6 +165,22 @@ export const BRAIN_STATS = { resupply: 0, exits: 0, exitFailed: 0, post: 0, post
  *  engine's behaviours (bot.js). */
 export function tickSoldier(bot, now, dt) {
   const o = bot.waypoints;
+  // Finish a spawn-room walk once, before a ride or distant objective
+  // can pull the soldier back toward a window. Leave later indoor orders alone.
+  if (BRAIN.enabled && !bot.vehicle && (o?.tactical || bot._tacticalDoctrine) && bot.floors?.exitPath) {
+    if (!bot._spawnWalk || bot._spawnWalk.life !== bot.lives) {
+      bot._spawnWalk = { life: bot.lives, pending: bot.floors.inside(bot.position) && !bot.floors.upstairs(bot.position) };
+    }
+    const walk = bot._spawnWalk;
+    if (walk.pending) {
+      if (climbDown(bot, walk, now)) {
+        bot.currentBehaviour = 'MoveTo';
+        bot.stanceInput = 'stand';
+        return true;
+      }
+      walk.pending = false;
+    }
+  }
   // A patrolling guard still uses his normal post order between contacts.
   // Leave seat entry and the patrol's arrival/pause bookkeeping alone.
   const patrolFight = o?.kind === 'WPPost' && o.phase === 'patrol' && (bot.targetVisible || bot.isUnderFire);
@@ -208,13 +220,13 @@ export function tickSoldier(bot, now, dt) {
   // side died five to one in the street out of their base.)
   const fresh = now - (B.spawnAt ?? -Infinity) < SPAWN_RUSH.seconds;
   if (role === 'medic') medicsOf(bot.team).set(bot.playerId, bot.position);
-  bot._suppressFor = R.suppressFor ?? null;
   const hp = hurt(bot);
   const goal = orderPoint(bot);
   const dGoal = goal ? Math.hypot(goal[0] - bx, goal[2] - bz) : 0;
+  const capturing = o.src === 'capture' && !!goal;
   const holding = o.kind === 'WPHold' && !o.assault;
   const inArea = dGoal <= Math.max(3, o.radius ?? 6);
-  const seen = !!t && (t.visible || now - (t.seenAt ?? -Infinity) < (R.memory ?? BRAIN.memory));
+  const seen = !!t?.visible;
   const engage = R.engageRange ?? BRAIN.engageRange;
   if (t?.visible) { B.threat = [...t.targetPos]; B.threatAt = now; }
   if (B.threat && (now - B.threatAt > BRAIN.huntFor || Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < 5)) B.threat = null;
@@ -247,7 +259,10 @@ export function tickSoldier(bot, now, dt) {
   // work and a man fighting at arm's length on his way there goes through it.
   const postOrder = o.post && o.postPath && !o.failed ? o : null;
   if (B.post && B.post.order !== postOrder) B.post = null;
-  if (patient) mode = 'heal';
+  // Finish the capture before pursuing a contact outside the circle.
+  if (capturing && inArea) mode = 'hold';
+  else if (capturing && (o.push || dGoal < BRAIN.assaultRange)) mode = 'rush';
+  else if (patient) mode = 'heal';
   else if (postOrder && !(seen && dT < BRAIN.closeRange && !B.post?.there)) mode = 'post';
   else if (seen && dT < BRAIN.closeRange && !(o.assault && dGoal < BRAIN.assaultRange)) mode = 'close';
   else if (depot) mode = 'resupply';
@@ -268,7 +283,7 @@ export function tickSoldier(bot, now, dt) {
   // A side losing tickets pushes (`o.push`, doctrine-commander.js): only an
   // enemy within `PUSH.engage` m stops him to fight it out; the rest he
   // shoots on the move.
-  else if (o.push && seen && dT >= PUSH.engage && dT < engage) mode = 'advance';
+  else if ((o.push || o.lane) && seen && dT >= PUSH.engage && dT < engage) mode = 'advance';
   else if (seen && dT < engage) mode = 'bound';
   else if (o.assault && inArea && hunt && !R.standoff) mode = 'hunt';
   else mode = 'advance';
@@ -280,6 +295,7 @@ export function tickSoldier(bot, now, dt) {
     B.lastMode = mode; bot.onBrainMode?.(mode);
   }
 
+  bot._dbgSteer = null;
   const fight = seen && dT < engage ? t : null;
   let stance = 'stand';
   let behaviour = 'MoveTo';
@@ -572,7 +588,12 @@ export function tickSoldier(bot, now, dt) {
         } else { shoot(bot, B, fight, now); stance = 'crouch'; }
         behaviour = 'Fire';
       } else if (goal && o.radius >= 5) {
-        if (!B.scout || now >= B.scout.until) B.scout = scoutSpot(bot, goal, o.radius, now);
+        if (!B.scout || now >= B.scout.until || B.scout.order !== o) {
+          const danger = B.threat ?? bot._nearestEnemyFlag?.()?.position;
+          const cover = capturing && danger && coverToward(bot, goal, danger, o.radius);
+          B.scout = cover ? { p: cover, until: now + 6 } : scoutSpot(bot, goal, o.radius, now);
+          B.scout.order = o;
+        }
         if (B.scout.watching || legsTo(bot, B, B.scout.p, dt)) {
           if (!B.scout.watching) {
             B.scout.watching = true;
@@ -590,6 +611,16 @@ export function tickSoldier(bot, now, dt) {
       break;
     }
   }
+  if (!fight && !bot._dbgSteer && !bot.isFiring && !bot.moveForward && !bot.moveStrafe &&
+      !B.glass && !['heal', 'post'].includes(mode) && now - (B.threatAt ?? -Infinity) > 2) {
+    if (!B.scan || now >= B.scan.until) {
+      const at = B.threat ?? bot._nearestEnemyFlag?.()?.position;
+      const centre = at ? Math.atan2(at[0]-bx, at[2]-bz) : bot.yaw;
+      B.scan = { yaw: centre + (bot.random()-0.5)*2.3, pitch: (bot.random()-0.55)*0.32,
+                 until: now + 0.8 + bot.random()*1.8 };
+    }
+    bot._aimLook(B.scan.yaw, B.scan.pitch, 1.25);
+  } else B.scan = null;
   setStance(bot, B, stance, now);
   bot.currentBehaviour = behaviour;
   return true;
@@ -602,11 +633,24 @@ export function tickSoldier(bot, now, dt) {
 function chooseTarget(bot, now) {
   const t = bot._chooseFiringTarget(now);
   const changed = t.targetId !== bot.firingTarget;
+  const previous = bot.senses.memory.get(bot.firingTarget);
+  // Let a brief occlusion pass without bouncing to the next face. Keep
+  // the identity only. The search uses B.threat and the trigger stays up.
+  if (changed && !t.interrupt && previous?.lost && now - previous.lastSeen < 0.42) {
+    bot.targetVisible = false;
+    bot._handTrack = null;
+    return null;
+  }
+  if (changed) {
+    bot._handTrack = null;
+    bot._brain.trigger = null;
+  }
   if (!t.targetId) {
     bot.firingTarget = null; bot.targetPosition = null; bot.targetVisible = false; bot.targetScore = 0;
     return null;
   }
   if (changed) {
+    bot._noticeAt = now + 0.09 + bot.random() * 0.13;
     bot.firingTargetTime = now;
     bot._reactUntil = now + TACTICAL.reactMin + bot.random() * (TACTICAL.reactMax - TACTICAL.reactMin);
   }
@@ -614,13 +658,15 @@ function chooseTarget(bot, now) {
   bot.targetPosition = t.targetPos;
   bot.targetVisible = !!t.visible;
   bot.targetScore = t.score;
-  const m = bot.senses?.memory?.get?.(t.targetId);
-  return { ...t, seenAt: m?.lastSeen ?? (t.visible ? now : -Infinity) };
+  return t;
 }
 
 /** His legs toward `point` (x, y, z) on his route: the move's own executor,
  *  one action kept per point. True once there. */
 function legsTo(bot, B, point, dt) {
+  // A steering command can request a turn with zero throttle. Remember
+  // this tick's route point so a simultaneous look cannot stall the turn.
+  bot._dbgSteer = null;
   if (!point) return true;
   const now = bot._now ?? 0;
   // Upstairs in a building: down its stairs first. The route (one floor a
@@ -629,6 +675,7 @@ function legsTo(bot, B, point, dt) {
   const [bx, , bz] = bot.position;
   // On a detour round what stopped him: there, or out of time, and the
   // move to the point is tried afresh.
+  if (bot.waypoints?.src === 'capture' && Math.hypot(point[0]-bx, point[2]-bz) < 12) B.detour = null;
   if (B.detour) {
     if (now > B.detour.until || Math.hypot(B.detour.p[0] - bx, B.detour.p[2] - bz) < 2.5) { B.detour = null; B.moveKey = null; }
     else { runMove(bot, B, B.detour.p, dt); return false; }
@@ -646,7 +693,7 @@ function legsTo(bot, B, point, dt) {
   return true;
 }
 
-/** A man on an upper floor walks the floors down to the street
+/** Follow the floor graph out of a spawn room or down from an upper floor
  *  (nav-floors.js `exitPath`) before any route of the map's; true while he
  *  is on his way. A way down he cannot follow (no nearer in `POST.stall`
  *  s) is dropped, and not asked for again for `POST.exitRetry` s. */
@@ -655,7 +702,7 @@ function climbDown(bot, B, now) {
   if (!F?.exitPath || bot.vehicle) return false;
   let X = B.exit;
   if (!X) {
-    if (now - (B.exitFailAt ?? -Infinity) < POST.exitRetry || !F.upstairs(bot.position)) return false;
+    if (now - (B.exitFailAt ?? -Infinity) < POST.exitRetry || (!B.pending && !F.upstairs(bot.position))) return false;
     const pts = F.exitPath(bot.position);
     if (!pts?.length) { B.exitFailAt = now; return false; }
     X = B.exit = { pts, step: 0, at: now, best: Infinity };
@@ -666,13 +713,14 @@ function climbDown(bot, B, now) {
   const d = Math.hypot(p[0] - bx, p[2] - bz);
   const q = X.pts[X.step + 1];
   const passed = q && Math.hypot(q[0] - bx, q[2] - bz) < Math.hypot(q[0] - p[0], q[2] - p[2]) && d < POST.passNear;
-  if ((d < POST.pointReach || passed) && Math.abs(p[1] - by) < POST.levelSlack) {
+  if ((B.pending ? d < 0.45 : d < POST.pointReach || passed) && Math.abs(p[1] - by) < POST.levelSlack) {
     X.step++; X.at = now; X.best = Infinity;
     if (X.step >= X.pts.length) { B.exit = null; return false; }
     return true;
   }
   if (d < X.best - 0.25) { X.best = d; X.at = now; }
   if (now - X.at > POST.stall) { B.exit = null; B.exitFailAt = now; BRAIN_STATS.exitFailed++; return false; }
+  bot._dbgSteer = [p[0], p[2]];
   bot._steerToward(p[0], p[2], POST.pace);
   if (p[1] - by > POST.jumpRise && d < POST.jumpNear && !(now < (bot._jumpAt ?? -Infinity))) {
     bot.jumpRequest = true;
@@ -718,9 +766,8 @@ function detourPoint(bot, point) {
 function fireOnTheMove(bot, B, t, now) {
   const steer = bot._dbgSteer;
   const recovering = bot.moveForward < 0 || now < (bot._unstickUntil ?? -Infinity);
-  const moving = bot.moveForward > 0 || bot.moveStrafe !== 0;
   shoot(bot, B, t, now);
-  if (recovering || !moving || !steer) return;
+  if (recovering || !steer) return;
   let dx = steer[0] - bot.position[0], dz = steer[1] - bot.position[2];
   const d = Math.hypot(dx, dz);
   if (d < 0.3) { bot.moveForward = 0; bot.moveStrafe = 0; return; }
@@ -736,7 +783,7 @@ function fireOnTheMove(bot, B, t, now) {
 
 /** The gun on the target and the trigger (a grenade for a man behind cover). */
 function shoot(bot, B, t, now) {
-  if (!t) return;
+  if (!t || now < bot._noticeAt) return;
   let want = t.weaponIndex >= 0 ? t.weaponIndex : bot.weaponIndex;
   const R = ROLES[B.role] ?? {};
   const d = Math.hypot(t.targetPos[0] - bot.position[0], t.targetPos[2] - bot.position[2]);

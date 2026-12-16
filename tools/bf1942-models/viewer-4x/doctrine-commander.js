@@ -32,7 +32,7 @@
 //    garrison's guards, calls for help, light vehicles, the tactical bots.
 
 import { registerDoctrine, closeToOrder, boardOrder } from './doctrine.js';
-import { FireteamDoctrine, FIRETEAM, RADIO, dist2d } from './doctrine-fireteam.js';
+import { FireteamDoctrine, FIRETEAM, RADIO, dist2d, flagKey } from './doctrine-fireteam.js';
 import { zoneOf } from './nav-floors.js';
 import { AIR_TASKING, groundedWithPilot } from './air-tasking.js';
 
@@ -278,7 +278,56 @@ class CommanderDoctrine extends FireteamDoctrine {
     this._crewAircraft(view, out);
     this._tankSpacing(view, out);
     this._tankHunters(view, out);
+    this._reinforce(view, out);
     return out;
+  }
+
+  // Once infantry gathers near an objective, keep a group on it even
+  // when its leader mounts a vehicle or receives a different escort order.
+  _reinforce(view, out) {
+    const available = view.bots.filter(b => {
+      const o = out.get(b.id) ?? b.order;
+      return !b.seat && b.position && b.role !== 'sniper' && !o?.post &&
+        !['WPPost', 'WPBoard', 'WPLeave'].includes(o?.kind) && o?.src !== 'defend';
+    });
+    const flags = (view.flags ?? []).filter(f => f.position && !f.uncapturable && f.team !== this.side);
+    let group = this.reinforcement;
+    const current = group && flags.find(f => flagKey(f) === group.key);
+    // A white flag is still in progress. Keep the attackers there until
+    // ownership actually changes, even when a wave would normally turn.
+    if (current && !current.team && available.some(b => dist2d(b.position, current.position) < current.radius))
+      group.until = view.time + 20;
+    if (group && (view.time >= group.until || !current)) {
+      this.reinforcement = group = null;
+    }
+    if (!group) {
+      let best = 0;
+      for (const f of flags) {
+        const r = f.radius ?? 10;
+        const nearby = available.filter(b => dist2d(b.position, f.position) < r + 105);
+        if (nearby.length < (f.team ? 3 : 1)) continue;
+        const score = nearby.reduce((sum,b) => sum + 1 / Math.max(r, dist2d(b.position, f.position)), f.team ? 0 : 1);
+        if (score <= best) continue;
+        best = score;
+        group = { key: flagKey(f), flag: f, until: view.time + 42, orders: new Map() };
+      }
+      this.reinforcement = group;
+    }
+    if (!group) return;
+    const { flag, orders } = group;
+    const radius = flag.radius ?? 10;
+    const distance = b => dist2d(b.position, flag.position);
+    const near = available.filter(b => distance(b) <= radius + 115)
+      .sort((a,b) => (distance(a) - (orders.has(a.id) ? 25 : 0)) - (distance(b) - (orders.has(b.id) ? 25 : 0)));
+    for (const b of near.slice(0, 9)) {
+      let order = orders.get(b.id);
+      if (!order) {
+        order = closeToOrder({ kind: 'WPHold', goalOf: () => flag.position, radius: radius * COMMAND.captureShare });
+        Object.assign(order, { tactical: true, noMount: true, assault: true, push: true, src: 'capture' });
+        orders.set(b.id, order);
+      }
+      out.set(b.id, order);
+    }
   }
 
   /** A tank with a friendly tank within `tankGap` m that is nearer its own
@@ -489,12 +538,12 @@ class CommanderDoctrine extends FireteamDoctrine {
     this.deaths = this.deaths.filter(e => t - e.t < COMMAND.dangerHalfLife * 4);
     const flags = (view.flags ?? []).filter(f => f.position);
     const held = flags.filter(f => f.team === this.side);
-    const obj = this.objective ? flags.find(f => f.name === this.objective.name) : null;
+    const obj = this.objective ? flags.find(f => flagKey(f) === this.objective.name) : null;
     // Another objective taken (or set aside): all are picked again.
     for (const tg of [this.second, ...(this.targets ?? []).slice(1)]) {
       if (!tg) continue;
-      const f = flags.find(x => x.name === tg.name);
-      if (!f || f.team === this.side || (this.banned.get(f.name) ?? -Infinity) > t) {
+      const f = flags.find(x => flagKey(x) === tg.name);
+      if (!f || f.team === this.side || (this.banned.get(flagKey(f)) ?? -Infinity) > t) {
         this.second = null;
         this.targets = null;
         if (obj && obj.team !== this.side) this._newObjective(view, flags, held);
@@ -504,9 +553,9 @@ class CommanderDoctrine extends FireteamDoctrine {
     // Taken: the wave won; pick the next.
     if (obj && obj.team === this.side) {
       if (this.wave.status === 'assault') { this.counts.wavesWon++; this._radioAny(view, RADIO.roger); }
-      this.objectiveFails.delete(obj.name);
+      this.objectiveFails.delete(flagKey(obj));
       this._newObjective(view, flags, held);
-    } else if (!obj || (this.banned.get(obj.name) ?? -Infinity) > t) {
+    } else if (!obj || (this.banned.get(flagKey(obj)) ?? -Infinity) > t) {
       this._newObjective(view, flags, held);
     }
     if (!this.objective) return;
@@ -535,15 +584,15 @@ class CommanderDoctrine extends FireteamDoctrine {
     const flags = (view.flags ?? []).filter(f => f.position);
     const held = flags.filter(f => f.team === this.side);
     const near = f => Math.min(...held.map(h => dist2d(h.position, f.position)));
-    const cur = flags.find(f => f.name === name);
+    const cur = flags.find(f => flagKey(f) === name);
     if (!cur || !held.length) return false;
     const d = near(cur);
-    return flags.some(f => f.name !== name && f.team !== this.side && !f.uncapturable && near(f) <= COMMAND.alternativeShare * d);
+    return flags.some(f => flagKey(f) !== name && f.team !== this.side && !f.uncapturable && near(f) <= COMMAND.alternativeShare * d);
   }
 
   _newObjective(view, flags, held) {
     const t = view.time;
-    const cands = flags.filter(f => f.team !== this.side && !f.uncapturable && !((this.banned.get(f.name) ?? -Infinity) > t));
+    const cands = flags.filter(f => f.team !== this.side && !f.uncapturable && !((this.banned.get(flagKey(f)) ?? -Infinity) > t));
     const scored = [];
     for (const f of cands) {
       let near = null, nd = Infinity;
@@ -554,20 +603,20 @@ class CommanderDoctrine extends FireteamDoctrine {
     }
     scored.sort((a, b) => a.score - b.score);
     const best = scored[0]?.f ?? null, from = scored[0]?.from ?? null;
-    this.objective = best ? { name: best.name, flag: best, from } : null;
+    this.objective = best ? { name: flagKey(best), flag: best, from } : null;
     // The next flag, if not much farther: `secondShare` of the teams go for
     // it, so the attack spreads over two parts of the map (on Berlin every
     // team went up the same two streets to Brunnenstrasse).
     const next = scored[1];
     this.second = next && next.score <= COMMAND.secondFarther * scored[0].score
-      ? { name: next.f.name, flag: next.f, from: next.from } : null;
+      ? { name: flagKey(next.f), flag: next.f, from: next.from } : null;
     // Continuous: the attack spread over several flags, more of them the
     // bigger the side (`teamsPerObjective`), each team drawn by 1 / score.
     const nTeams = this.teams?.length ?? 1;
     const want = Math.max(1, Math.min(COMMAND.objectivesMax, Math.ceil(nTeams / COMMAND.teamsPerObjective)));
     this.targets = best
       ? scored.filter(s => s.score <= COMMAND.objectiveSpread * scored[0].score).slice(0, want)
-        .map(s => ({ name: s.f.name, flag: s.f, from: s.from, weight: 1 / Math.max(1, s.score) }))
+        .map(s => ({ name: flagKey(s.f), flag: s.f, from: s.from, weight: 1 / Math.max(1, s.score) }))
       : null;
     this.wave = { status: 'gathering', since: t, launchMen: 0, objective: best?.name ?? null, firstStagedAt: null, teams: new Set() };
     for (const team of this.teams ?? []) { team.cmd = null; }
@@ -577,7 +626,7 @@ class CommanderDoctrine extends FireteamDoctrine {
   /** The lanes from the objective's front flag to it (cached). */
   _lanesFor(view) {
     const o = this.objective;
-    const key = `${o.from.name}>${o.name}`;
+    const key = `${flagKey(o.from)}>${o.name}`;
     let lanes = this.lanes.get(key);
     if (!lanes) {
       lanes = findLanes(view.isWalkable, o.from.position, o.flag.position, view.heightAt);
@@ -955,7 +1004,7 @@ class CommanderDoctrine extends FireteamDoctrine {
   /** The ground an attack's overwatch covers: round the objective (rings at
    *  `attackRings` m) and its lanes' last `attackLaneReach` m in (cached). */
   _attackZone(lanes, flag) {
-    const key = `atk:${flag.name}`;
+    const key = `atk:${flagKey(flag)}`;
     let z = (this.zones ??= new Map()).get(key);
     if (!z) {
       const fp = flag.position, pts = [];
@@ -971,7 +1020,7 @@ class CommanderDoctrine extends FireteamDoctrine {
    *  from the enemy's flag, their last `defendLaneReach` m) and round the
    *  flag (cached). */
   _defendZone(view, flag, enemy) {
-    const key = `def:${enemy.name}>${flag.name}`;
+    const key = `def:${flagKey(enemy)}>${flagKey(flag)}`;
     let z = (this.zones ??= new Map()).get(key);
     if (!z) {
       const fp = flag.position, pts = [];
@@ -1105,7 +1154,7 @@ class CommanderDoctrine extends FireteamDoctrine {
     const pushing = team.index % COMMAND.frontPushEvery === 0;
     // The front flag's windows, or (every third team) the next flag's.
     const pick = front[(team.index % COMMAND.frontPushEvery === 2 && front.length > 1) ? 1 : 0].f;
-    const key = `${pick.name}:${pushing}`;
+    const key = `${flagKey(pick)}:${pushing}`;
     if (team.frontHold?.name !== key) {
       let at = [pick.position[0], pick.position[1], pick.position[2]];
       let o = null;
@@ -1274,7 +1323,7 @@ class CommanderDoctrine extends FireteamDoctrine {
         const cx = front.position[0] + ux * dd * share, cz = front.position[2] + uz * dd * share;
         const pts = [];
         for (let k = -2; k <= 2; k++) pts.push([cx - uz * k * COMMAND.tankPatrolSpread, front.position[1], cz + ux * k * COMMAND.tankPatrolSpread]);
-        const o = this._tankMove(team, `front:${front.name}`, pts, view);
+        const o = this._tankMove(team, `front:${flagKey(front)}`, pts, view);
         if (o) return super._escort(team, leader, hull, followers, onFoot, o, view, bots, out);
       }
       return super._escort(team, leader, hull, followers, onFoot, leaderOrder, view, bots, out);
@@ -1337,7 +1386,7 @@ class CommanderDoctrine extends FireteamDoctrine {
   }
 
   stats() {
-    return { ...super.stats(), objective: this.objective?.name ?? null, lanes: this.counts.lanesFound };
+    return { ...super.stats(), objective: this.objective?.flag.name ?? null, lanes: this.counts.lanesFound };
   }
 }
 

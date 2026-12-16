@@ -210,7 +210,7 @@ export function createSupplyBags(page) {
     // shortcut: only bots' pouches are read (the human's kit ammo is not
     // offered to the bots), upgrade if bots should resupply the player.
     const bot = page.bots?.().find(b => b.playerId === id);
-    for (const m of bot?._mags?.values?.() ?? []) if (m.size > 0 && m.spare <= m.maxSpare / 2) return true;
+    for (const m of bot?._mags?.values?.() ?? []) if (m.size > 0 && m.maxSpare > 0 && m.spare <= m.maxSpare / 2) return true;
     return false;
   }
 
@@ -218,7 +218,15 @@ export function createSupplyBags(page) {
     const w = page.world;
     for (const bot of page.bots?.() ?? []) {
       const id = bot.playerId;
-      if (!alive.get(id) || bot.vehicle || (botNext.get(id) ?? 0) > clock) continue;
+      const request = bot._bagRequest;
+      if (!alive.get(id) || bot.vehicle || request && (request.life !== bot.lives || clock >= request.until)) {
+        bot._bagRequest = null;
+        bot._readyBag = null;
+        continue;
+      }
+      if (request) {
+        if (request.thrown || clock < request.drawn || bot._readyBag !== request.name) continue;
+      } else if ((botNext.get(id) ?? 0) > clock || bot.isFiring || bot._throwRound) continue;
       botNext.set(id, clock + BOT_BAGS.think);
       const kind = carry.kindOf(id);
       if (!kind || !(carry.count(id) > 0)) continue;
@@ -234,7 +242,20 @@ export function createSupplyBags(page) {
         if (!s || (s.x - p[0]) ** 2 + (s.z - p[2]) ** 2 > r2) continue;
         if (needs(kind, pid, player)) { friend = s; break; }
       }
-      if (!friend) continue;
+      if (!friend) { bot._bagRequest = null; continue; }
+      if (!request) {
+        const item = bot.weapons.find(w => bagKindForWeapons([w?.name]) === kind);
+        if (!item) continue;
+        bot._readyBag = null;
+        bot._bagRequest = { name: item.name, x: friend.x, z: friend.z, life: bot.lives,
+                            drawn: clock + 0.65, until: clock + 2.5 };
+        continue;
+      }
+      // Recheck the recipient after drawing. Never throw behind our back.
+      request.x = friend.x;
+      request.z = friend.z;
+      const facing = Math.atan2(friend.x - p[0], friend.z - p[2]);
+      if (Math.hypot(friend.x - p[0], friend.z - p[2]) > 1 && Math.cos(facing - bot.yaw) < 0.94) continue;
       // A lob that comes down at his feet, a metre short of him, in `LOB` s.
       const dx = friend.x - p[0], dz = friend.z - p[2];
       const flat = Math.hypot(dx, dz) || 1;
@@ -242,6 +263,8 @@ export function createSupplyBags(page) {
       const drop = friend.y - (p[1] + 1.4);
       const v = [dx / flat * go / T, (drop - 0.5 * GRAVITY * T * T) / T, dz / flat * go / T];
       if (launch(id, kind, [p[0], p[1] + 1.4, p[2]], [dx / flat, 0, dz / flat], v)) {
+        request.thrown = true;
+        request.until = clock + 0.35;
         stats.botThrows++;
         botNext.set(id, clock + BOT_BAGS.every);
       }
@@ -295,6 +318,8 @@ export function createSupplyBags(page) {
     for (const bag of lying) { bag.depot.ended = true; if (bag.mesh) page.scene.remove(bag.mesh); }
     lying.length = 0;
     alive.clear();
+    botNext.clear();
+    for (const bot of page.bots?.() ?? []) bot._bagRequest = null;
   }
 
   return {

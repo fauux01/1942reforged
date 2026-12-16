@@ -754,7 +754,7 @@ export class WorldCollider {
    * group, barbed wire among them (ledger FF-1, FF-2). The terrain and the
    * sea are in no group a round is.
    */
-  cast(ox, oy, oz, dx, dy, dz, maxDist, skipOwner = -1, groups = 0, ownHits = 0) {
+  cast(ox, oy, oz, dx, dy, dz, maxDist, skipOwner = -1, groups = 0, ownHits = 0, sight = false) {
     const started = performance.now();
     const out = this.hit;
     out.dx = dx; out.dy = dy; out.dz = dz;
@@ -769,7 +769,7 @@ export class WorldCollider {
     }
     // Terrain: march the lattice, then bisect the crossing.
     if (this.heightfield) {
-      const t = this.#terrain(ox, oy, oz, dx, dy, dz, best);
+      const t = this.#terrain(ox, oy, oz, dx, dy, dz, best, sight);
       if (t >= 0 && t < best) { best = t; kind = 'terrain'; }
     }
     // Hulls: whatever is left of the segment.
@@ -830,17 +830,19 @@ export class WorldCollider {
    * 16 m step. A round that starts underground (spawned inside a hill, or the
    * lattice has a hole) is left alone rather than deleted at the muzzle.
    */
-  #terrain(ox, oy, oz, dx, dy, dz, maxDist) {
+  #terrain(ox, oy, oz, dx, dy, dz, maxDist, sight) {
     const field = this.heightfield;
     const horizontal = Math.max(Math.abs(dx), Math.abs(dz));
-    const step = horizontal > 1e-6
-      ? Math.min(maxDist, field.spacing / horizontal)
-      : maxDist;
+    // A long sight line must reach the far end, including shallow crests
+    // near prone observers. Keep the original budget for physics casts.
+    const spacing = sight ? field.spacing * 0.5 : field.spacing;
+    const step = horizontal > 1e-6 ? Math.min(maxDist, spacing / horizontal) : maxDist;
     let tPrev = 0;
-    // Height above ground. NaN where the lattice has a hole, and NaN fails the
-    // test, which is what leaves a round over a missing tile alone.
-    if (!(oy - field.height(ox, oz) > 0)) return -1;
-    for (let i = 1; i <= 64; i++) {
+    const clearance = oy - field.height(ox, oz);
+    if (sight && clearance <= 0) return 0;
+    if (!(clearance > 0) && !sight) return -1;
+    const limit = sight ? Math.ceil(maxDist / step) : 64;
+    for (let i = 1; i <= limit; i++) {
       const t = Math.min(step * i, maxDist);
       const f = (oy + dy * t) - field.height(ox + dx * t, oz + dz * t);
       if (f <= 0) {

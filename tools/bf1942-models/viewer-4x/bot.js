@@ -356,7 +356,20 @@ export class BotController {
     // flicked between the two directions every tick)
     // Local mod: a man on foot on a tactical order is run by the soldier
     // brain (soldier-brain.js) instead, which writes his inputs itself.
-    if (!tickSoldier(this, now, dt)) {
+    // The page requests a bag. The referee confirms when the model is up.
+    const bag = !this.vehicle && this._bagRequest;
+    const slot = bag ? this.weapons.findIndex(w => w?.name === bag.name) : -1;
+    if (slot < 0 && this._beforeBag) {
+      if (!this.vehicle && this._beforeBag.life === this.lives)
+        this.weaponIndex = Math.max(0, this.weapons.findIndex(w => w?.name === this._beforeBag.name));
+      this._beforeBag = null;
+    }
+    if (slot >= 0) {
+      this._beforeBag ??= { name: this.weapons[this.weaponIndex]?.name, life: this.lives };
+      this.weaponIndex = slot;
+      this.currentBehaviour = 'Special';
+      this._aimLook(Math.atan2(bag.x - this.position[0], bag.z - this.position[2]), -0.18);
+    } else if (!tickSoldier(this, now, dt)) {
       if (!this._skipDecide || !this._hasPlan() || this.currentBehaviour !== 'MoveTo') this._decisionMaking(now, dt);
 
       // --- Plan execution ---
@@ -388,7 +401,11 @@ export class BotController {
       botSkill: this.botSkill,
       timeSinceTarget: this.firingTarget ? Math.max(0, now - this.firingTargetTime) : 0,
       aaPenalty: this._aaPenalty(w),
-      deviation: w?.deviation ?? 5.0,
+      // Keep the weapon's movement, turn and sustained-fire channels.
+      // Close encounters need less extra skill noise on top of hand lag.
+      deviation: (w?.deviation ?? 5.0) * (this._brain?.owns && !this.vehicle && this.targetPosition
+        ? Math.min(1, 0.25 + Math.hypot(this.targetPosition[0]-this.position[0],
+          this.targetPosition[2]-this.position[2]) / 60) : 1),
       correctionTime: w?.deviationCorrectionTime ?? 10.0,
     });
     this.aimDeviation = this.deviation.current();
@@ -443,6 +460,7 @@ export class BotController {
   /** The page's respawn hook: forget everything the old body knew. */
   onRespawn() {
     this._brain = null;
+    this._mouseMotion = this._beforeBag = this._bagRequest = this._readyBag = null;
     this._handTrack = null;
     this.aimDownSights = false;
     this._stamina?.reset();
@@ -475,6 +493,7 @@ export class BotController {
    *  plan asked for, unless he is seated or in water. */
   _proneToFire(now) {
     if (this.vehicle || !botLoad(this)?.proneToFire) return;
+    if (this.waypoints?.tactical && !this.targetVisible) { this._proneSince = null; return; }
     if (this.firingTarget) this._proneSince = now;
     if (this._proneSince == null || now - this._proneSince > 2.5) return;
     if (waterDepthAt(this.world?.collider, this.position[0], this.position[2]) > 0) return;

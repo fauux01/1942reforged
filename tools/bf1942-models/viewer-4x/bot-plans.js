@@ -6,7 +6,7 @@ import { objectiveFlag } from './air-tasking.js';
 // delegates its methods here.
 
 import { isWalkable, traceClear } from './nav-grid.js';
-import { playerPosition, sensedPoint } from './bot-sense.js';
+import { playerPosition, sensedPoint, seeClear } from './bot-sense.js';
 import { scoutPose, takeCoverPose, fixedPose, directionPose, POSE_EYE } from './bot-pose.js';
 import { firingPose, firePlanFor, fireApproachStep, choseWeapon, FIRE, FIRE_APPROACH, weaponHeatHolds } from './bot-fire.js';
 import { SCOUT, TAKE_COVER, MEDIC } from './bot-behaviours.js';
@@ -1111,14 +1111,30 @@ function airAim(bot, targetId, at, vel) {
  *  prone player emptying their guns and never hit him (the owner). */
 export const AIM_UP = { stand: 1.0, crouch: 0.7, prone: 0.25 };
 function aimUp(bot, p) {
-  if (!bot._tacticalDoctrine || !p?.soldier || p.vehicle) return 1.0;
+  if (!(bot._tacticalDoctrine || bot.waypoints?.tactical) || !p?.soldier || p.vehicle) return 1.0;
   const st = p.soldier.stance;
   return st === 'prone' ? AIM_UP.prone : st === 'crouch' ? AIM_UP.crouch : AIM_UP.stand;
 }
 
+// Between decisions the body can move, lower its eyes or turn into a
+// wall. Check the live sight line and the actual input direction only
+// when a round is due. Never use this later position to steer the bot.
+export function clearInfantryShot(bot) {
+  const player = bot.world.players.get(bot.firingTarget);
+  const pos = playerPosition(player);
+  if (!pos || bot.world.armorOf?.(bot.firingTarget)?.destroyed) return false;
+  const { origin, dir } = bot.aimRay();
+  pos[1] += aimUp(bot, player);
+  const owner = bot.senses?.unitOwnerOf?.(player) ?? -1;
+  if (!seeClear(bot.world.collider, origin, pos, owner)) return false;
+  const distance = Math.hypot(pos[0]-origin[0], pos[1]-origin[1], pos[2]-origin[2]);
+  const end = origin.map((x, i) => x + dir[i]*Math.max(0, distance-0.35));
+  return bot._lineClear(origin, end) && !friendInLine(bot, origin, end);
+}
+
 function targetPoint(bot, action, player) {
-  if (!bot.vehicle && bot.waypoints?.tactical && action.targetId === bot.firingTarget) {
-    return bot.senses?.memory?.get(action.targetId)?.pos ?? action.targetPos;
+  if (!bot.vehicle && (bot.waypoints?.tactical || bot._tacticalDoctrine) && action.targetId && bot.senses.memory.has(action.targetId)) {
+    return bot.senses.memory.get(action.targetId).pos;
   }
   return playerPosition(player) ?? action.targetPos;
 }
@@ -1136,21 +1152,50 @@ export function execMouseTurretAimAt(bot, action) {
     const aim = turretAimAt(bot, at, vel);
     if (aim) { aim.targetId = action.targetId ?? null; return true; }
   }
-  let point = pos;
-  if (!bot.vehicle && bot.waypoints?.tactical && action.targetId && action.targetId === bot.firingTarget) {
+  let point = pos, correction = 0;
+  const sample = action.targetId && bot.senses?.memory?.get(action.targetId);
+  if (!bot.vehicle && (bot.waypoints?.tactical || bot._tacticalDoctrine) && action.targetId &&
+      !sample?.seen && !bot.weapons?.[bot.weaponIndex]?.healing) return true;
+  if (!bot.vehicle && bot.waypoints?.tactical && sample?.seen && action.targetId === bot.firingTarget) {
     const now = bot._now ?? 0;
     let track = bot._handTrack;
-    if (!track || track.id !== action.targetId || now - track.at > 0.6) {
-      track = bot._handTrack = { id: action.targetId, at: now, pos: [...pos] };
-    } else {
-      const ease = -Math.expm1(-Math.max(0, now-track.at) / (bot.aimDownSights ? 0.12 : 0.2));
-      for (let i=0; i<3; i++) track.pos[i] += (pos[i]-track.pos[i]) * ease;
-      track.at = now;
+    if (!track || track.id !== action.targetId || now - track.at > 0.35) {
+      // The first swipe can stop short or overshoot. Settle that one
+      // error over the next few inputs instead of jittering every frame.
+      const turn = wrapAngle(Math.atan2(pos[0]-bot.position[0], pos[2]-bot.position[2]) - bot.yaw);
+      const error = Math.max(-0.04, Math.min(0.04, turn * (bot.random()-0.6) * 0.22));
+      track = bot._handTrack = { id: action.targetId, at: now, sampleAt: sample.lastSeen, error,
+        last: [...pos], pos: [...pos], vx: 0, vz: 0, lag: 0.045 + bot.random()*0.045 };
     }
+    // Measure motion only between distinct observations. A change of
+    // direction takes another sample to correct, like a mouse sweep.
+    const dt = sample.lastSeen - track.sampleAt;
+    if (dt > 0) {
+      const vx = (pos[0]-track.last[0])/dt, vz = (pos[2]-track.last[2])/dt;
+      if (dt > 0.3 || Math.hypot(vx, vz) > 10) {
+        track.vx = track.vz = 0;
+        track.pos = [...pos];
+      } else {
+        const blend = -Math.expm1(-dt/0.09);
+        track.vx += (vx-track.vx)*blend;
+        track.vz += (vz-track.vz)*blend;
+      }
+      track.sampleAt = sample.lastSeen;
+      track.last[0] = pos[0]; track.last[2] = pos[2];
+    }
+    const ease = -Math.expm1(-Math.max(0, now-track.at)/track.lag);
+    // Compensate for hand smoothing, mouse acceleration and observation age.
+    const lead = Math.min(0.22, track.lag + 0.085 + Math.max(0, now-track.sampleAt));
+    track.pos[0] += (pos[0]+track.vx*lead-track.pos[0])*ease;
+    track.pos[1] += (pos[1]-track.pos[1])*ease;
+    track.pos[2] += (pos[2]+track.vz*lead-track.pos[2])*ease;
+    track.error *= Math.exp(-(now-track.at)/0.16);
+    correction = track.error;
+    track.at = now;
     point = track.pos;
   }
   const aim = faceTarget(bot._aimOrigin(), [point[0], point[1] + aimUp(bot, p), point[2]]);
-  bot._aimLook(aim.yaw, aim.pitch, action.maxCounts ?? AIM_COUNTS_MAX);
+  bot._aimLook(aim.yaw + correction, aim.pitch, action.maxCounts ?? AIM_COUNTS_MAX);
   return true;
 }
 
@@ -1266,7 +1311,13 @@ export function execTrigger(bot, action, now) {
   const want = faceTarget(bot._aimOrigin(), [pos[0], pos[1] + aimUp(bot, p), pos[2]]);
   const dy = wrapAngle(want.yaw - (s?.yaw ?? bot.yaw));
   const dp = s && s.pitch === null ? 0 : want.pitch - (s?.pitch ?? bot.pitch);
-  const tol = Math.max(action.tolerance ?? LOOK_TOLERANCE, LOOK_TOLERANCE);
+  const gun = bot.weapons?.[bot.weaponIndex];
+  const tracking = bot._brain?.owns && !bot.vehicle && !gun?.indirect && !p?.vehicle;
+  const range = tracking ? Math.hypot(pos[0]-bot.position[0], pos[2]-bot.position[2]) : 0;
+  const track = bot._handTrack;
+  const moving = tracking && gun?.burst && track?.id === action.targetId && Math.hypot(track.vx, track.vz) > 1;
+  const tol = tracking ? Math.min(LOOK_TOLERANCE, 0.009 + (moving ? 0.85 : 0.32) / Math.max(1, range))
+    : Math.max(action.tolerance ?? LOOK_TOLERANCE, LOOK_TOLERANCE);
   const aligned = Math.hypot(dy, dp) < tol;
   const aimAt = [pos[0], pos[1] + aimUp(bot, p), pos[2]];
   const lineClear = bot._lineClear(bot._eye(), aimAt);
@@ -1274,7 +1325,7 @@ export function execTrigger(bot, action, now) {
     if (!aligned) TRIGGER_STATS.unaligned++;
     else if (!lineClear) TRIGGER_STATS.noLine++;
     // Local mod (the commander): a man who cannot see his target for
-    // `BLIND_GIVE_UP` s (his suppressive bursts done) gives it up for the
+    // `BLIND_GIVE_UP` s gives it up for the
     // engine's feedback veto, and the plan ends: bots stood aiming at the
     // wall a known enemy was behind, three times as often as they fired.
     if (!lineClear && !bot.vehicle && action.targetId) {
@@ -1305,16 +1356,27 @@ export function execTrigger(bot, action, now) {
     if (!friendInLine(bot, bot._eye(), aimAt)) { bot.isFiring = true; TRIGGER_STATS.lobbed++; }
     return false;
   }
-  const memory = bot.waypoints?.tactical && !bot.vehicle && bot.senses?.memory?.get(action.targetId);
-  if (aligned && lineClear && (!memory || memory.seen)) {
+  const direct = !bot.vehicle && (bot.waypoints?.tactical || bot._tacticalDoctrine) &&
+    action.targetId && !gun?.indirect && !gun?.healing;
+  if (direct && !bot.senses.memory.get(action.targetId)?.seen) return false;
+  if (tracking && gun?.burst && range > 12) {
+    // Use elapsed trigger time, independent of the AI update frequency.
+    if (now < action.recoverUntil) return false;
+    if (now >= action.releaseAt) {
+      action.releaseAt = undefined;
+      action.recoverUntil = now + 0.18 + Math.min(range / 200, 0.32) + bot.random()*0.16;
+      return false;
+    }
+    if (aligned && lineClear && action.releaseAt == null)
+      action.releaseAt = now + Math.max(0.18, 0.65 - range*0.008) + bot.random()*0.14;
+  }
+  if (aligned && lineClear) {
     if (lob) TRIGGER_STATS.lobbed++;
     if (!friendInLine(bot, bot._eye(), aimAt)) {
       bot.isFiring = true;
       if (bot.waypoints?.tactical) { TRIGGER_STATS.fired++; if (!advancing && !bot._brain?.owns) combatStrafe(bot, pos, now); }
     }
     else if (bot.waypoints?.tactical) TRIGGER_STATS.friend++;
-  } else if (aligned && suppressing(bot, action, now) && !friendInLine(bot, bot._eye(), aimAt)) {
-    bot.isFiring = true;
   }
   return false;
 }
@@ -1512,23 +1574,6 @@ export function tacticalGrenade(bot, now) {
   if (!forced && Math.random() >= chance) return -1;
   TRIGGER_STATS.grenades++;
   return i;
-}
-
-/** Local mod (the fireteam play, INVENTION): suppressive fire. A soldier on a
- *  tactical order whose target has just gone behind something keeps putting
- *  short bursts where it was, for `SUPPRESS.seconds` after he last saw it,
- *  with a gun that has the rounds for it (not a rocket, a mortar or a medic
- *  pack). The rounds fly as any other and stop in the cover. */
-export const SUPPRESS = { seconds: 4.0, minAmmo: 20, burstOn: 0.6, burstCycle: 1.5 };
-function suppressing(bot, action, now) {
-  if (!bot.waypoints?.tactical || bot.vehicle || !action.targetId) return false;
-  const w = bot.weapons?.[bot.weaponIndex];
-  // A magazine's worth (`rounds`; `ammo` is -1, unlimited, on a bot).
-  if (!w || w.indirect || w.healing || !((w.rounds ?? 0) >= SUPPRESS.minAmmo)) return false;
-  const m = bot.senses?.memory?.get?.(action.targetId);
-  if (!m || m.seen || !(now - m.lastSeen <= (bot._suppressFor ?? SUPPRESS.seconds))) return false;
-  if (w.maxRange && Math.hypot(m.pos[0] - bot.position[0], m.pos[2] - bot.position[2]) > w.maxRange) return false;
-  return (now % SUPPRESS.burstCycle) < SUPPRESS.burstOn;
 }
 
 /**

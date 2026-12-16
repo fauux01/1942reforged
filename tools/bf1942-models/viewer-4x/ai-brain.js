@@ -69,7 +69,7 @@ export const BODY_FIELDS = [
   // Both halves: what his hands hold (`handsReady`), a grenade to run from
   // (`warnOfGrenade`), a landing craft's way off (`leaveVehicle`), the seat
   // requests the body clears as it acts on them (`vehicleTick`).
-  'heldWeapon', '_grenadeFlee', '_disembark', 'enterRequest', 'exitRequest', 'switchRequest',
+  'heldWeapon', '_bagRequest', '_grenadeFlee', '_disembark', 'enterRequest', 'exitRequest', 'switchRequest',
 ];
 
 /** Brain -> body, per pass. `name:a,b` sends only those keys of an object. A

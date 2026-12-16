@@ -350,7 +350,7 @@ const LINE_RECASTS = 32;
 
 /** Local mod (smoke-screens.js): a bot's SIGHT line, the world's ray and
  *  no smoke screen across it. Rounds and firing positions keep `lineClear`. */
-function seeClear(collider, from, to, skip = -1) {
+export function seeClear(collider, from, to, skip = -1) {
   return lineClear(collider, from, to, skip) && !smokeBlocks(from, to);
 }
 
@@ -381,7 +381,7 @@ export function lineClear(collider, from, to, skip = -1) {
     let start = 0;
     for (let i = 0; i < LINE_RECASTS; i++) {
       const hit = collider.cast(from[0] + ux * start, from[1] + uy * start, from[2] + uz * start,
-                                ux, uy, uz, dist - 0.05 - start, first);
+                                ux, uy, uz, dist - 0.05 - start, first, 0, 0, true);
       if (!hit) return true;
       if (!skipsOwner(skip, hit.owner)) return false;
       start += (hit.t ?? 0) + 0.05;

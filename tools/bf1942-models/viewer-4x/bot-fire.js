@@ -262,15 +262,17 @@ export function scoreTargets({
   spotted, position, weapons, now, attackedBy, velocityOf, typeOf, threatOf,
   currentTarget = null, currentScore = 0, insideOrderedArea = true, insideArea = null,
   vetoed = null, waterDepth = 0, mySpeed = 0, mobileSize = MOBILE_SIZE_INFANTRY,
-  usableRange = false,
+  usableRange = false, attackers = null,
 }) {
   const none = { targetId: null, targetPos: null, score: 0, weaponIndex: -1, urgency: 0 };
   if (waterDepth > FIRE.waterGate) return none;
   if (!spotted.length || !weapons.length) return none;
   const areaFactor = insideOrderedArea ? 1.0 : FIRE.outsideAreaFactor;
-  let best = null, bestScore = 0, bestWeapon = -1;
+  let best = null, bestScore = 0, bestPriority = 0, bestWeapon = -1, immediate = false;
   let current = null;
   for (const m of spotted) {
+    // The soldier brain separately remembers the last observed position for search.
+    if (usableRange && !m.seen) continue;
     const id = m.id;
     // Feedback veto: a target the plan gave up on within 20 s, unless
     // someone is moving.
@@ -326,7 +328,7 @@ export function scoreTargets({
     if (insideArea && !insideArea(m.pos)) F *= FIRE.outsideAreaFactor;
     if (dist <= maxRange) {
       F = 0.5;
-      speedFactor = 1 / (1 + FIRE.inRangeSpeedFactor * tSpeed);
+      speedFactor = 1 / (1 + (usableRange ? 0.08 : FIRE.inRangeSpeedFactor) * tSpeed);
     } else {
       // Beyond the weapon's range the target is kept while the overshoot is
       // under five times the bot's mobile size (`IPIMobile` +0x14 -> +8,
@@ -344,12 +346,22 @@ export function scoreTargets({
     let score = curve * range * wVal * sightFactor * speedFactor * attackedBonus * (threatOf?.(id) ?? 1)
       * F * strengthSum * rangeFactor;
     if (strengthSum <= 0) score *= FIRE.harmlessFactor;
-    if (id === currentTarget) current = { score, weapon: wBest, m };
-    if (score > bestScore) { bestScore = score; best = m; bestWeapon = wBest; }
+    // Keep focus local to selection. Do not inflate the urgency of combat
+    // relative to movement, healing and the rest of the decision tree.
+    let priority = score;
+    const attack = attackers?.get(id);
+    const danger = dist < 7 || (attack?.aimed && now - attack.time < 1.2);
+    if (usableRange && dist <= maxRange) {
+      if (danger) priority *= 4;
+      if (id === currentTarget) priority *= now - m.lastHitAt < 1.4 ? 4 : 2.5;
+    }
+    if (id === currentTarget) current = { score, priority, weapon: wBest, m };
+    if (priority > bestPriority) {
+      bestPriority = priority; bestScore = score; best = m; bestWeapon = wBest; immediate = !!danger;
+    }
   }
   if (!best) return none;
-  // Hysteresis: the current target keeps its place unless beaten by 1.2x.
-  if (current && current.score > 0 && bestScore < FIRE.switchHysteresis * current.score) {
+  if (current && current.score > 0 && bestPriority < FIRE.switchHysteresis * current.priority) {
     best = current.m; bestScore = current.score; bestWeapon = current.weapon;
   }
   return {
@@ -359,6 +371,7 @@ export function scoreTargets({
     weaponIndex: bestWeapon,
     urgency: decliningSlope(2 * bestScore),
     visible: !!best.seen,
+    interrupt: immediate && best.id !== currentTarget,
   };
 }
 
