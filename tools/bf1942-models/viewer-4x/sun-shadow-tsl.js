@@ -228,6 +228,15 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   const sy = cam.position.x * m[4] + cam.position.y * m[5] + cam.position.z * m[6];
   const dx = Math.round(sx / texel) * texel - sx, dy = Math.round(sy / texel) * texel - sy;
   cam.position.set(cam.position.x + m[0] * dx + m[4] * dy, cam.position.y + m[1] * dx + m[5] * dy, cam.position.z + m[2] * dx + m[6] * dy);
+  // X/Y are snapped, but movement along the light and rounding noise
+  // still changed the depth origin every frame. Reuse the whole previous
+  // light camera within this texel cell so both depth passes agree.
+  if (SUN_SHADOW.cache.on && cached.r === r && cached.sun.equals(toSun)) {
+    const delta = lightDelta.subVectors(cam.position, cached.at);
+    if (Math.abs(delta.dot(U.r.value)) < texel * 0.5 &&
+        Math.abs(delta.dot(U.u.value)) < texel * 0.5 &&
+        Math.abs(delta.dot(U.f.value)) < texel) cam.position.copy(cached.at);
+  }
   cam.updateMatrixWorld(true);
   const e = cam.matrixWorld.elements;
   U.o.value.copy(cam.position); U.r.value.set(e[0], e[1], e[2]); U.u.value.set(e[4], e[5], e[6]); U.f.value.set(-e[8], -e[9], -e[10]);
@@ -249,14 +258,14 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
     const { dyn, sig } = splitCasters(scene);
     const c = SUN_SHADOW.cache;
-    if (sig !== cached.sig || r !== cached.r || !cam.position.equals(cached.at) || now - cached.time > c.staticMaxAge) {
+    if (sig !== cached.sig || r !== cached.r || !cached.sun.equals(toSun) || !cam.position.equals(cached.at) || now - cached.time > c.staticMaxAge) {
       // The statics alone, into their own map: everything that moves hidden for the draw.
       const shown = dyn.filter(o => o.visible);
       for (const o of shown) o.visible = false;
       const walk = scene.matrixWorldAutoUpdate;
       scene.matrixWorldAutoUpdate = false;
       try { renderer.setRenderTarget(rtStatic); renderer.render(scene, cam); } finally { for (const o of shown) o.visible = true; scene.matrixWorldAutoUpdate = walk; }
-      cached.sig = sig; cached.r = r; cached.at.copy(cam.position); cached.time = now;
+      cached.sig = sig; cached.r = r; cached.at.copy(cam.position); cached.sun.copy(toSun); cached.time = now;
       c.staticDraws++;
     }
     // The statics' depth, then what moves on top of it, walked alone (a scene listing those roots, their parents and
@@ -272,7 +281,8 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
   return true;
 }
 
-const cached = { sig: -1, r: 0, at: new THREE.Vector3(NaN, NaN, NaN), time: 0 };
+const lightDelta = new THREE.Vector3();
+const cached = { sun: new THREE.Vector3(), sig: -1, r: 0, at: new THREE.Vector3(NaN, NaN, NaN), time: 0 };
 const dynScene = new THREE.Scene();
 dynScene.matrixWorldAutoUpdate = false;
 const STATIC_TOP = new Set(['terrainEdge', 'static-merges']);

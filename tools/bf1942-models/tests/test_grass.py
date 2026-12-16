@@ -340,9 +340,14 @@ class GrassTests(unittest.TestCase):
         self.assertIn("has('grasstune') && !/(^|\\.)1942reforged\\.com$/i.test(location.hostname)", (VIEWER / "map.html").read_text())
         self.assertTrue((VIEWER / "grass-tuner.js").exists())
 
+    def test_el_alamein_has_no_flower_cells(self) -> None:
+        # The viewer skips this grid. Restore it if a newer mask adds flowers.
+        with Image.open(level_dir("el_alamein") / "terrain" / "scatter.png") as image:
+            self.assertEqual(image.getchannel("B").getextrema(), (0, 0))
+
     def test_the_setting_is_kept(self) -> None:
         settings = (VIEWER / "video-settings.js").read_text()
-        self.assertRegex(settings, r"\n  grass: 2,")
+        self.assertRegex(settings, r"\n  grass: 1,")
         self.assertIn("grass: clampInt(v.grass, 0, 2, DEFAULT_VIDEO.grass)", settings)
         self.assertIn("setGrassQuality", (VIEWER / "video-apply.js").read_text())
         self.assertIn("label: 'Grass'", (VIEWER / "ui" / "options-modern.js").read_text())

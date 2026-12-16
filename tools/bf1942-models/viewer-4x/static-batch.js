@@ -355,13 +355,13 @@ export function createStaticBatch(page) {
   return {
     /** Before the frame's render: merge once the level has settled, then
      *  follow each member's visibility (after the LOD rungs' own pick). */
-    sync() {
+    sync(levelReady = false) {
       if (!STATIC_BATCH.on) return;
       const root = page.root();
       if (root !== seenRoot) { seenRoot = root; seenFrames = 0; if (builtFor && builtFor !== root) dispose(); }
       if (!root) return;
       if (builtFor !== root) {
-        if (++seenFrames < STATIC_BATCH.settle) return;
+        if (!levelReady && ++seenFrames < STATIC_BATCH.settle) return;
         build(root);
       }
       const cam = page.camera();

@@ -2642,6 +2642,7 @@ export function createBotVisuals(page) {
     disposeBotVisuals,
     disposeCorpses,
     ensureBotVisual,
+    warmBotMeshes: () => botMerge.warm(botVisuals),
     updateBotVisuals,
     repinSeatBodies,
   });

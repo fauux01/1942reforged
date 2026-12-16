@@ -19,7 +19,7 @@ export function createLevelWarmup(page) {
   // WebGL context with it.
   //
   // A subtree is compiled against the scene and camera of the pass that draws
-  // it — the canvas (no render target), that scene's fog and lights: all a
+  // it — its render target, that scene's fog and lights: all a
   // program key reads that the material and the object do not — then every
   // texture its materials can bind goes to the GPU, and every program the
   // compile linked has its first use taken (`WebGLProgram.getUniforms`: the log
@@ -73,8 +73,19 @@ export function createLevelWarmup(page) {
     // projection and node builds run before it returns, so the restore is right after.
     const shown = [];
     if (page.renderer.isWebGPURenderer) root.traverse(o => { shown.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
-    const compiled = page.renderer.compileAsync(root, cam, target);
-    for (const [o, v, f] of shown) { o.visible = v; o.frustumCulled = f; }
+    // WebGPU pipeline keys include the attachment format and sample count.
+    // Only switch for world draws, leaving explicit passes on their target.
+    const renderer = page.renderer;
+    const worldTarget = target === page.scene && page.worldTarget;
+    const switchTarget = worldTarget && !renderer.getRenderTarget();
+    let compiled;
+    try {
+      if (switchTarget) renderer.setRenderTarget(worldTarget);
+      compiled = renderer.compileAsync(root, cam, target);
+    } finally {
+      if (switchTarget) renderer.setRenderTarget(null);
+      for (const [o, v, f] of shown) { o.visible = v; o.frustumCulled = f; }
+    }
     const programs = new Set();
     root.traverse(obj => {
       for (const m of [obj.material].flat()) {

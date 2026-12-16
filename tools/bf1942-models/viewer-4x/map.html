@@ -1337,6 +1337,8 @@ const level = createLevel(bag(
     get scene() { return scene; }, get seatWorldPos() { return seatWorldPos; },
     get resetBots() { return resetBots; }, get spawnBotsForLevel() { return spawnBotsForLevel; },
     get botsLoaded() { return botsLoaded; },
+    prepareStaticBatches: () => staticBatch.sync(true),
+    get worldTarget() { return gpuPost?.target; },
     preloadKitWeapons: team => { try { return soldierKit.preloadKitWeapons(team); } catch { return null; } },
     get deployTeamId() { try { return spawning.deployTeamId; } catch { return null; } },
     get sun() { return sun; },
@@ -4058,7 +4060,12 @@ function botWeaponData(name) {
  *  on 1942reforged.com: "The scene should be fully loaded in the loading
  *  screen no?"). */
 const botLoads = new Set();
-function botsLoaded() { return Promise.allSettled([...botLoads]); }
+async function botsLoaded() {
+  if (!referee.bots.length) return;
+  const world = level.world;
+  await Promise.allSettled([...botLoads, botUnits.warmDriverMaps()]);
+  if (world === level.world) await botBodies.warmBotMeshes();
+}
 
 function loadBotWeapons(bot) {
   const names = new Set((bot.weapons ?? []).map(w => w.name).filter(Boolean));
@@ -7108,17 +7115,7 @@ if (params.has('shots')) window.__worldCounts = worldCounts;
 // A new kit's merged material compiled and its atlas uploaded before a far man is drawn with it (bot-merge.js `prepare`).
 BOT_MERGE.prepare = async mesh => {
   await mesh.userData.bfAtlasReady;
-  if (!gpuPost) return level.warmSubtree(mesh);
-  // WebGPU caches pipelines by target format and sample count. Compile
-  // against the actual world target. Three reads it synchronously before
-  // waiting for compilation, so restore it before yielding to another frame.
-  const previous = renderer.getRenderTarget();
-  try {
-    renderer.setRenderTarget(gpuPost.target);
-    return level.warmSubtree(mesh);
-  } finally {
-    renderer.setRenderTarget(previous);
-  }
+  return level.warmSubtree(mesh);
 };
 const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,

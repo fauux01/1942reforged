@@ -156,6 +156,7 @@ export function createLevel(page) {
   });
   // level-warmup.js: programs linked and textures uploaded before the frame that draws them.
   const warm = createLevelWarmup({
+    get worldTarget() { return page.worldTarget; },
     get camera() { return page.camera; },
     get effects() { return page.effects; },
     get guns() { return page.guns; },
@@ -385,7 +386,7 @@ export function createLevel(page) {
     page.syncDeployReady();
     const timing = warmups.timing = { showStart: performance.now() };
     let settleLevelWarmup;
-    warmups.level = new Promise(resolve => { settleLevelWarmup = resolve; });
+    const thisWarmup = warmups.level = new Promise(resolve => { settleLevelWarmup = resolve; });
     const loading = entry.loading || {};
     const load = page.overlay.begin(entry.name, {
       title: loading.title,
@@ -906,8 +907,14 @@ export function createLevel(page) {
         return textureQueueDrained();
       })
       .finally(() => {
-        timing.warmResolved = performance.now();
-        settleLevelWarmup(timing);
+        // Frozen scenery and textures are settled. Build before the first
+        // playable frame instead of waiting 90 frames into the match.
+        try {
+          if (warmups.level === thisWarmup) page.prepareStaticBatches?.();
+        } finally {
+          timing.warmResolved = performance.now();
+          settleLevelWarmup(timing);
+        }
       });
 
     const t = level.extras.terrain || {};

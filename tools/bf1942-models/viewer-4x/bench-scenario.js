@@ -18,6 +18,9 @@
 // put in its Copy report (`scenario`), on `window.__benchResult`, and logged
 // once as a `[bench] {...}` console line (tools/bf1942-models/bench_63.mjs
 // reads that). `?seed=N` seeds the dice (map.html head).
+// Cockpit pass on El Alamein: ?shots&bench&benchflight=Spitfire&benchcam=1850,106,-780,1.29,49&benchwarm=0&benchsecs=22
+// The fifth value is speed in m/s. Check end.position and end.grounded
+// before comparing runs, as aircraft can be lost during a live match.
 
 import { scenarioText } from './bench.js';
 
@@ -56,9 +59,10 @@ export function installBenchScenario(page) {
   let pose = parsePose(params.get('benchcam'));
 
   const sweep = params.get('benchsweep') === '1';
+  const flight = params.has('shots') && params.get('benchflight');
   let started;
   const hold = () => {
-    if (!pose) return;
+    if (!pose || flight) return;
     const [x, y, z, yaw, pitch] = pose;
     page.camera.position.set(x, y, z);
     const turn = sweep ? (performance.now() - started) * Math.PI / 6000 : 0;
@@ -68,8 +72,26 @@ export function installBenchScenario(page) {
   const watch = setInterval(() => {
     if (state.phase === 'loading') {
       if (page.overlay.briefingCaptures?.()) page.overlay.acceptBriefing();
-      else if (page.deployActive?.() && !page.spawning.matchJoined) page.spawning.cancelDeploy();
+      else if (page.deployActive?.() && !page.spawning.matchJoined) {
+        if (flight) {
+          if (!window.__deploy.offered.some(index => window.__deploy.select(index))) return;
+          window.__deploy.spawn();
+        } else page.spawning.cancelDeploy();
+      }
       if (!page.spawning.matchJoined) return;
+      // Start a real cockpit pass using the existing test hooks. Leave the
+      // camera entirely to the player and record where the flight ended.
+      if (flight) {
+        if (!window.__soldier()) return;
+        const plane = window.__vehicles().find(v => !v.absent && !v.destroyed &&
+          (v.template || v.name)?.toLowerCase() === flight.toLowerCase());
+        if (!pose || !plane || !window.__enterOwner(plane.owner) || !window.__placeAircraft(...pose)) {
+          clearInterval(watch);
+          throw new Error('benchflight needs an available aircraft and benchcam=x,y,z,yaw,speed');
+        }
+        window.__setFly(true);
+        window.__keys.add('KeyW');
+      }
       pose ??= POSES[page.mapName()] ?? null;
       if (!pose) {
         // No pose for this level: where the free camera was put (the
@@ -79,7 +101,7 @@ export function installBenchScenario(page) {
       }
       state.pose = pose;
       started = performance.now();
-      if (sweep) {
+      if (sweep && !flight) {
         const rotate = () => {
           if (state.phase === 'done') return;
           hold();
@@ -92,8 +114,12 @@ export function installBenchScenario(page) {
       bench.startScenario({
         warmMs, measureMs,
         onMeasure: () => { state.phase = 'measure'; state.measureAt = performance.now(); },
-        extra: () => ({ map: page.mapName(), pose, warmS: warmMs / 1000, measureS: measureMs / 1000, ...page.extra() }),
+        extra: () => ({
+          map: page.mapName(), pose, warmS: warmMs / 1000, measureS: measureMs / 1000, ...page.extra(),
+          ...(flight ? { flight, end: window.__plane()?.state() ?? null } : {}),
+        }),
         onDone: (result) => {
+          if (flight) window.__keys.delete('KeyW');
           state.phase = 'done';
           state.result = result;
           window.__benchResult = result;

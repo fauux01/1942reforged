@@ -49,6 +49,7 @@
  */
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
+import { fovModifier } from './mesh-cull.js';
 import { createSpriteNode, createImpostorNode } from './tree-foliage-tsl.js';
 
 const SPRITE_MATERIAL = /^sprite_\d+$/;
@@ -546,11 +547,20 @@ function installHook(scene, state) {
     if (camera.isOrthographicCamera || camera.userData.treeSwap === false || !shownTree(hook.state.root)) return;
     camPos.setFromMatrixPosition(camera.matrixWorld);
     const inv = 1 / distanceScale;
+    // Small shrubs cost several draws apiece in the blend band. At the
+    // normal lens, let their instanced cards take over at half the range.
+    // Keep full detail for magnified views and steep angles from above.
+    const shrubScale = Math.max(1, 2 / Math.max(1, fovModifier(camera.fov, camera.zoom)));
     for (const tree of trees) {
       const e = tree.group.matrixWorld.elements;
       const dx = e[12] - camPos.x, dy = e[13] - camPos.y, dz = e[14] - camPos.z;
       // The distance against the band at the page's scale, as the band over it.
-      const d = Math.sqrt(dx * dx + dy * dy + dz * dz) * inv;
+      const flat2 = dx * dx + dz * dz;
+      let d = Math.sqrt(flat2 + dy * dy) * inv;
+      if (tree.shrub && shrubScale > 1) {
+        const angle = Math.min(1, Math.abs(dy) / Math.sqrt(flat2 + 1));
+        d *= 1 + (shrubScale - 1) * (1 - angle);
+      }
       // 1 this side of the band, 0 past it, the fade between.
       const fade = d <= tree.fadeStart ? 1
         : d >= tree.fadeEnd ? 0
@@ -744,6 +754,7 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
       state.trees.push({
         group: rec.group, near: rec.near, depth: rec.depth, impostor, fade: 1, nearOn: true, entry, batched: false,
         // TreeRenderer 0x0064dd10: the blend band is [D - F, D) with F = D / 2.
+        shrub: entry.bounds[4] - entry.bounds[1] <= 2.5,
         fadeStart: entry.distance * (1 - FADE_SPAN),
         fadeEnd: entry.distance,
       });

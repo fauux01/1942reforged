@@ -121,7 +121,8 @@ export const LEVELS = {
     density: 'terrain/grass.png', colour: [0.413, 0.361, 0.144], ground: 0.8, gain: 1.15, blur: 1.0, height: 1.5, dry: -0.2, amount: 1.2, variation: 0.35, width: 1.25, live: true,
     scatter: 'terrain/scatter.png', scatterLive: true,
   },
-  el_alamein: { // desert
+  el_alamein: { // The scatter texture has an empty blue channel.
+    flowers: 0,
     density: 'terrain/grass.png', colour: [0.900, 0.665, 0.361], ground: 0.8, gain: 1.15, blur: 1.0, height: 0.7, dry: 0.6, live: true,
     scatter: 'terrain/scatter.png', scatterLive: true,
   },
@@ -1402,7 +1403,7 @@ export async function bindGrass(args) {
     look.density ? loadTexture(texLoader, `${mapsBase}/${dir}/${look.density}${bust}`, false) : plainMap(),
     loadTexture(texLoader, `${grassShared(mapsBase)}/cards.png${bust}`, true),
     withScatter ? loadTexture(texLoader, `${mapsBase}/${dir}/${look.scatter}${bust}`, false) : null,
-    withScatter ? loadShared(mapsBase, bust, 'flower.json') : null,
+    withScatter && look.flowers !== 0 ? loadShared(mapsBase, bust, 'flower.json') : null,
     withScatter ? loadShared(mapsBase, bust, 'rocks.json') : null,
     withScatter ? loadTexture(texLoader, `${grassShared(mapsBase)}/stone.jpg${bust}`, true) : null,
     withRubble ? loadTexture(texLoader, `${mapsBase}/${dir}/${look.rubbleMap}${bust}`, false) : null,

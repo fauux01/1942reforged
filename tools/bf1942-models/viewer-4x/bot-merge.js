@@ -217,7 +217,7 @@ export function createBotMerge() {
 
   /** The man's merged mesh, built from his rig as it stands, or null when
    *  his parts cannot be merged (mixed blending, a part with no picture). */
-  function build(vis) {
+  function build(vis, warmOnly = false) {
     const scene = vis.rig.scene;
     const parts = [];
     let loading = false;
@@ -243,6 +243,7 @@ export function createBotMerge() {
     // build, a hitch at every respawn (features/bot-fight-performance).
     const key = parts.map(p => `${p.mesh.geometry.uuid}:${texOf(p.material).uuid}:${p.mesh.isSkinnedMesh ? 's' : 'r'}`).join('|');
     const cached = shapes.get(key);
+    if (cached && warmOnly) return null;
     if (cached) {
       const bones = [];
       for (const [k, j] of cached.recipe) {
@@ -397,7 +398,35 @@ export function createBotMerge() {
     return true;
   }
 
+  function prepare(mesh) {
+    const mat = mesh.material;
+    if (mat.__bfPrep === undefined) {
+      mat.__bfPrep = BOT_MERGE.prepare
+        ? Promise.resolve().then(() => BOT_MERGE.prepare(mesh)).catch(() => {})
+            .finally(() => { mat.__bfPrep = 'ready'; })
+        : 'ready';
+    }
+    return mat.__bfPrep;
+  }
+
   return {
+    // Only populate shared caches. Live meshes, layers and visibility
+    // remain owned by sync(), even if loading finishes mid-frame.
+    async warm(visuals) {
+      if (!BOT_MERGE.on) return;
+      for (const [id, vis] of [...visuals]) {
+        if (visuals.get(id) !== vis || !vis.rig?.scene || merges.has(vis)) continue;
+        let mesh;
+        try {
+          mesh = build(vis, true)?.mesh;
+          if (!mesh) continue;
+          await prepare(mesh);
+          stats.warmed = (stats.warmed ?? 0) + 1;
+        } catch (error) { console.warn('bot merge warmup', error); }
+        finally { mesh?.skeleton.dispose(); }
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+    },
     /** Per bot, after his visibility is decided: merged past the range,
      *  his parts within it. `holder` is the group the merged mesh hangs in. */
     sync(vis, holder, heavy = false) {
@@ -433,12 +462,7 @@ export function createBotMerge() {
         holder.add(rec.mesh);
         merges.set(vis, rec);
       }
-      const mat = rec.mesh.material;
-      if (mat.__bfPrep === undefined) {
-        mat.__bfPrep = BOT_MERGE.prepare ? 'pending' : 'ready';
-        if (BOT_MERGE.prepare) Promise.resolve().then(() => BOT_MERGE.prepare(rec.mesh)).catch(() => {}).finally(() => { mat.__bfPrep = 'ready'; });
-      }
-      if (mat.__bfPrep !== 'ready') { showParts(rec, true); rec.mesh.visible = false; return false; }
+      if (prepare(rec.mesh) !== 'ready') { showParts(rec, true); rec.mesh.visible = false; return false; }
       rec.mesh.visible = true;
       showParts(rec, false);
       stats.drawn++;

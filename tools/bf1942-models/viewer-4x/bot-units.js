@@ -464,6 +464,27 @@ export function createBotUnits(env) {
     return spawn.enterOnSpawn ? null : SPAWN_STANDS;
   };
 
+  // The worker builds its own navigation grids. The main thread also
+  // needs one when a driver mounts, even with worker AI enabled.
+  units.warmDriverMaps = async () => {
+    const world = env.world();
+    // Level loading drops the door index after spawning the roster.
+    const doors = env.entryPoints(false) ?? [];
+    await units.loadAi();
+    if (world !== env.world()) return;
+    const types = new Set();
+    for (const { vehicle } of doors) {
+      if (!['ground', 'tank', 'ship'].includes(units.kindOf(vehicle))) continue;
+      const type = units.aiOf(vehicle)?.vehicleNumber;
+      if (Number.isInteger(type)) types.add(type);
+    }
+    for (const type of types) {
+      if (world !== env.world()) return;
+      units.typeNav(type);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  };
+
   /** The controller's record of a seat taken (`BotController.mount`). */
   function mountRecord(cand, seat) {
     const inst = seat.instance;
