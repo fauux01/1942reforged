@@ -15,6 +15,7 @@
 // the level's: it builds them, and every other reader gets them from here.
 
 import * as THREE from './vendor/three.module.js';
+import { fillShoreDistance } from './water-look.js';
 import { createLevelSky } from './level-sky.js';
 import { applyLevelSwaps } from './level-swaps.js';
 import { createLevelEdge } from './level-edge.js';
@@ -856,6 +857,7 @@ export function createLevel(page) {
       .catch(err => console.warn('[grass]', err?.message || err));
     // Open sea past an island level's edge in the water too (level-sky.js).
     level.levelSky?.setIslandSea?.(!!terrain.island);
+    fillShoreDistance(sky.waterUniforms, collision?.heightfield, level.extras.waterLevel);
     lap('edge');
     // After the collider: a body is keyed by the owner id the index handed out.
     page.setupVehicleBodies();

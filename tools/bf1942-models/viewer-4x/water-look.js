@@ -82,12 +82,26 @@ export function rippleTexture() {
     }
     let max = 0, hMax = 0;
     for (let o = 0; o < dx.length; o++) { max = Math.max(max, Math.abs(dx[o]), Math.abs(dy[o])); hMax = Math.max(hMax, Math.abs(h[o])); }
+    // Tileable foam cells in the spare alpha channel. The gap between
+    // the two closest seeds is smallest along the strands between bubbles.
+    const cells = 18;
+    const seeds = Float32Array.from({ length: cells * cells * 2 }, rnd);
     rippleData = new Uint8Array(size * size * 4);
     for (let o = 0; o < dx.length; o++) {
       rippleData[o * 4] = 127.5 + dx[o] / max * 127.5;
       rippleData[o * 4 + 1] = 127.5 + dy[o] / max * 127.5;
       rippleData[o * 4 + 2] = 127.5 + h[o] / hMax * 127.5;
-      rippleData[o * 4 + 3] = 255;
+      const x = (o % size) * cells / size, y = Math.floor(o / size) * cells / size;
+      let first = Infinity, second = Infinity;
+      for (let j = Math.floor(y) - 1; j <= Math.floor(y) + 1; j++) {
+        for (let i = Math.floor(x) - 1; i <= Math.floor(x) + 1; i++) {
+          const k = 2 * (((j + cells) % cells) * cells + (i + cells) % cells);
+          const d = (x - i - seeds[k]) ** 2 + (y - j - seeds[k + 1]) ** 2;
+          if (d < first) { second = first; first = d; }
+          else if (d < second) second = d;
+        }
+      }
+      rippleData[o * 4 + 3] = 255 * Math.max(0, 1 - 3 * (Math.sqrt(second) - Math.sqrt(first)));
     }
   }
   const tex = new THREE.DataTexture(rippleData, size, size, THREE.RGBAFormat);
@@ -98,6 +112,33 @@ export function rippleTexture() {
   tex.anisotropy = 8;
   tex.needsUpdate = true;
   return tex;
+}
+
+// Distance to dry ground in metres, capped beyond the surf zone. Two
+// chamfer sweeps at load time let waves travel across even a flat reef.
+export const SURF_RANGE = 32;
+export function fillShoreDistance(u, field, sea) {
+  if (!u?.tShore || !field || !Number.isFinite(sea)) return;
+  const tex = u.tShore.value;
+  const { data, width: n } = tex.image;
+  const step = u.uWorldSize.value / n;
+  const side = Math.round(step * 255 / SURF_RANGE), diagonal = Math.round(side * Math.SQRT2);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    data[y*n+x] = field.height((x+0.5)*step, -(y+0.5)*step) >= sea ? 0 : 255;
+  }
+  for (const dir of [1, -1]) {
+    for (let i = dir > 0 ? 0 : data.length - 1; i >= 0 && i < data.length; i += dir) {
+      if (!data[i]) continue;
+      const x = i % n, row = i - dir*n;
+      const prev = dir > 0 ? x > 0 : x < n-1;
+      if (prev) data[i] = Math.min(data[i], data[i-dir] + side);
+      if (row >= 0 && row < data.length) {
+        data[i] = Math.min(data[i], data[row] + side,
+          x ? data[row-1] + diagonal : 255, x < n-1 ? data[row+1] + diagonal : 255);
+      }
+    }
+  }
+  tex.needsUpdate = true;
 }
 
 /** The disc of rings the water is drawn on, centred on the origin (the vertex
@@ -155,8 +196,24 @@ export function waveLiftAt(u, x, z, depth) {
   const fade = WATER_STABLE ? smooth(1.5, 9.0, d) : smooth(0.4, 7.0, d);
   if (d < 0) return 0;
   const wx = u.uWind.value.x, wz = u.uWind.value.y, time = u.uTime.value, swell = u.uSwell.value;
-  const crest = 0.5 + 0.5 * Math.sin(d*3.4 + time*1.5 + Math.sin(x*0.067 + z*0.043));
-  let y = (0.26*crest*crest - 0.055) * (1-smooth(1.5, 3.5, d)) * swell;
+  let y;
+  if (u.tShore) {
+    // Bilinear at texel centres, matching the water vertex shader.
+    const { data, width: n } = u.tShore.value.image;
+    const scale = n / u.uWorldSize.value;
+    const a = x * scale - 0.5, b = -z * scale - 0.5;
+    const i = Math.floor(a), j = Math.floor(b);
+    const row = k => {
+      const r = ((k % n + n) % n) * n, c = (i % n + n) % n;
+      return data[r+c] * (1-a+i) + data[r+(c+1)%n] * (a-i);
+    };
+    const shore = (row(j)*(1-b+j) + row(j+1)*(b-j)) * SURF_RANGE / 255;
+    const crest = 0.5 + 0.5 * Math.sin(shore*0.55 + time*1.45 + Math.sin(x*0.13 + z*0.097)*0.8);
+    y = (0.36*crest**3 - 0.055) * (1-smooth(12, 25, shore)) * (1-smooth(3, 8, d)) * swell;
+  } else {
+    const crest = 0.5 + 0.5 * Math.sin(d*3.4 + time*1.5 + Math.sin(x*0.067 + z*0.043));
+    y = (0.26*crest*crest - 0.055) * (1-smooth(1.5, 3.5, d)) * swell;
+  }
   for (let i = 0; i < 3; i++) {
     const [a, l, h] = WAVES[i];
     const k = Math.PI * 2 / l;
