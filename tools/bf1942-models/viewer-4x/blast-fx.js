@@ -153,9 +153,10 @@ void main() {
   } else if ( mode == ${MODE_FLAME}.0 ) {
     // A tongue stands on its base, upright, and flickers.
     // Half the old rate (17, 29), the owner, 2026-12-14: far too fast.
-    float fl = sin( uTime * 8.5 + aF.y * 40.0 ) * 0.5 + sin( uTime * 14.5 + aF.y * 13.0 ) * 0.5;
-    size *= 0.85 + 0.15 * fl;
-    alpha *= sin( 3.14159 * t );
+    // The rendered flame (blast-flame03.webp) moves itself: no size pulse
+    // (the owner, 2026-12-17: it bobbed). In quickly, out at the end.
+    size = aC.x;
+    alpha *= smoothstep( 0.0, 0.2, t ) * ( 1.0 - smoothstep( 0.7, 1.0, t ) );
     right = normalize( vec3( right.x, 0.0, right.z ) + 1e-4 );
     up = vec3( 0.0, 1.0, 0.0 );
     corner.y += 0.5;
@@ -296,19 +297,20 @@ void main() {
     // phase and mirrored at random, so a bed of them never flickers in step.
     float qx = vSeed > 0.5 ? 1.0 - vQuad.x : vQuad.x;
     float qy = clamp( vQuad.y, 0.0, 1.0 );
-    float fr = fract( uTime * 1.3 + vSeed * 7.3 ) * 16.0;   // 1.3 loops a second (was 2.6)
+    // 80 frames (8 x 10, make_flame03_flipbook.py) at 40 a second.
+    float fr = fract( uTime * 0.5 + vSeed * 7.3 ) * 80.0;
     float f0 = floor( fr );
-    float f1 = mod( f0 + 1.0, 16.0 );
-    vec2 c0 = vec2( mod( f0, 4.0 ), floor( f0 / 4.0 ) );
-    vec2 c1 = vec2( mod( f1, 4.0 ), floor( f1 / 4.0 ) );
+    float f1 = mod( f0 + 1.0, 80.0 );
+    vec2 c0 = vec2( mod( f0, 8.0 ), floor( f0 / 8.0 ) );
+    vec2 c1 = vec2( mod( f1, 8.0 ), floor( f1 / 8.0 ) );
     vec2 q = vec2( qx, qy );
-    vec4 fa = texture2D( flameTex, vec2( c0.x + q.x, 4.0 - c0.y - 1.0 + q.y ) * 0.25 );
-    vec4 fb = texture2D( flameTex, vec2( c1.x + q.x, 4.0 - c1.y - 1.0 + q.y ) * 0.25 );
+    vec4 fa = texture2D( flameTex, vec2( ( c0.x + q.x ) / 8.0, ( 9.0 - c0.y + q.y ) / 10.0 ) );
+    vec4 fb = texture2D( flameTex, vec2( ( c1.x + q.x ) / 8.0, ( 9.0 - c1.y + q.y ) / 10.0 ) );
     vec4 ft = mix( fa, fb, fr - f0 );
     float dens = ft.r * vAlpha;
     float heat = clamp( 0.05 + 0.68 * ft.g, 0.0, 1.0 );
-    emit = fireRamp( heat ) * dens * vTint.rgb * uGlow * 1.3;
-    occ = dens * 0.1;
+    emit = fireRamp( heat ) * dens * vTint.rgb * uGlow * 1.8;
+    occ = dens * 0.6;
   } else {
     float dens = tx.r * vAlpha;
     emit = vTint.rgb * dens * vEmit * uGlow;
@@ -358,6 +360,7 @@ export function createBlastFx(page) {
   let dirtyLo = Infinity, dirtyHi = -1, wrapped = false;
   let time = 0;
   let spawned = 0;
+  let shrapnel = 0, shrapnelHits = 0;
   const sources = [];    // fires burning: { x, y, z, node, age, life, flames, smoke, carryF, carryS, carryE, carryL }
   const _v = new THREE.Vector3();
   const _c = new THREE.Color();
@@ -516,6 +519,10 @@ export function createBlastFx(page) {
       const fuel = sheet === FLIP_SHEET[1];
       let volumed = false;
       for (let i = 0; i <= extra; i++) {
+        // Local mod (2026-12-17): on WebGPU a volume is the whole ball. The
+        // smaller cards it used to start late sat in front of it as flat dark
+        // discs (blast-volume-tsl.js lights its own smoke; a card cannot).
+        if (volumed && GPU) break;
         const a = Math.random() * 6.283, d = (i === 0 ? 0 : rand(0.3, 0.6)) * f.size * scale;
         const sz = f.size * scale * (i === 0 ? 2.6 : rand(1.5, 2)) ;
         const lift = env === 'air' ? 0 : sz * 0.3;
@@ -584,6 +591,40 @@ export function createBlastFx(page) {
           0.46 * sh, 0.37 * sh, 0.28 * sh, 0.95, 0.5, 0, 0.15, rand(0, 0.05));
       }
     }
+    // Local mod (2026-12-17): fragments. Each flies out low and fast, and
+    // where its ray meets the ground, a prop or the sea a small puff kicks
+    // up as it lands (a tracer-like streak on the way). Looks only: no damage.
+    if (BLAST_FX.shrapnel && tier.fire && page.cast) {
+      const sh = BLAST_FX.shrapnel, size = tier.fire.size;
+      const n = count(Math.min(sh.max, Math.round(size * sh.perSize)));
+      const reach = Math.min(sh.reach[1], Math.max(sh.reach[0], size * sh.reachPerSize)) * Math.min(1.5, scale);
+      for (let i = 0; i < n; i++) {
+        const a = Math.random() * 6.283;
+        const el = env === 'air' ? rand(-1.2, 0.6) : rand(-0.3, 0.35);
+        const dx = Math.cos(a) * Math.cos(el), dy = Math.sin(el), dz = Math.sin(a) * Math.cos(el);
+        const oy = y + 0.6;
+        const hit = page.cast(x, oy, z, dx, dy, dz, reach * rand(0.4, 1));
+        const t = hit ? hit.t : reach * 0.6;
+        shrapnel++; if (hit) shrapnelHits++;
+        const fly = t / sh.speed;
+        if (Math.random() < sh.streaks) {
+          emit(MODE_GLOW, CELL_GLOW, x, oy, z, dx * sh.speed, dy * sh.speed, dz * sh.speed,
+            fly, 0.09, 0.07, 0, 0, 1.0, 0.7, 0.35, 0.9, 2.4, 8);
+        }
+        if (!hit || hit.t < 1.5) continue;
+        const wet = hit.kind === 'water';
+        const hx = hit.x, hy = hit.y + 0.05, hz = hit.z, k = rand(0.8, 1.2);
+        // A fragment in metal or stone: a spark where it strikes.
+        if (hit.kind === 'object') {
+          emit(MODE_GLOW, CELL_GLOW, hx, hy, hz, hit.nx * 2, hit.ny * 2, hit.nz * 2, 0.12, 0.25, 0.05, 0, 0, 1.0, 0.75, 0.4, 1, 2.6, 0, 0, fly);
+        }
+        const [r, g, b] = wet ? [1.15, 1.18, 1.2] : hit.kind === 'object' ? [0.5, 0.48, 0.45] : [0.5 * k, 0.41 * k, 0.31 * k];
+        emit(MODE_DIRT, CELL_SMOKE + (i & 3), hx, hy, hz,
+          hit.nx * 1.8, hit.ny * 1.8 + (wet ? 2.5 : 0.6), hit.nz * 1.8,
+          rand(0.8, 1.5), rand(0.2, 0.35), rand(1.0, 2.0) * (wet ? 0.8 : 1), 2.2, wet ? 6 : 0.6,
+          r, g, b, wet ? 0.7 : 0.8, 0, 0, 0.3, fly);
+      }
+    }
     // Clods (or metal off a hull) that fly and fall back.
     if (tier.clods) {
       const f = tier.clods;
@@ -611,8 +652,12 @@ export function createBlastFx(page) {
         const a = (i / n) * 6.283 + rand(-0.2, 0.2);
         const v = f.reach * k * rand(0.75, 1.1) * scale;
         const sh = rand(0.85, 1.1);
+        // Local mod (2026-12-17): it rolls up or down the slope it meets, not
+        // flat out of a hillside (the owner: a halo round a blast on a hill).
+        const r = f.reach * scale;
+        const slope = (groundAt(x + Math.cos(a) * r, z + Math.sin(a) * r, ground) - ground) / Math.max(1, r);
         emit(MODE_DIRT, CELL_SMOKE + (i & 3), x + Math.cos(a) * 0.5, ground + f.size[0] * 0.3, z + Math.sin(a) * 0.5,
-          Math.cos(a) * v, rand(0.3, 1.2), Math.sin(a) * v,
+          Math.cos(a) * v, rand(0.3, 1.2) + slope * v, Math.sin(a) * v,
           rand(f.life[0], f.life[1]), f.size[0] * scale, f.size[1] * scale, k, -0.3,
           0.64 * sh, 0.58 * sh, 0.49 * sh, 0.7, 0.1, 0, 0.6, rand(0.02, 0.08));
       }
@@ -979,9 +1024,11 @@ export function createBlastFx(page) {
           const R = (s.ground ? 0.8 : 1.3) * fl;
           const a = Math.random() * 6.283, d = Math.pow(Math.random(), 0.8) * R;
           const mid = 1 - d / Math.max(R, 1e-3);
-          const h = rand(0.8, 1.5) * Math.sqrt(fl) * (s.ground ? 2.1 : 3.4) * (0.5 + 0.5 * k) * (0.6 + 0.5 * mid);
+          // Bigger than the noise tongues were: the rendered flame fills about
+          // 60 % of its card's width (the owner, 2026-12-17: too thin).
+          const h = rand(0.9, 1.5) * Math.sqrt(fl) * (s.ground ? 2.9 : 4.4) * (0.5 + 0.5 * k) * (0.6 + 0.5 * mid);
           emit(MODE_FLAME, CELL_FLAME, s.x + Math.cos(a) * d, s.y - 0.05, s.z + Math.sin(a) * d,
-            0, 0, 0, rand(1.6, 3.2), h, h * 0.85, 1.5, 0,
+            0, 0, 0, rand(1.6, 3.2), h, h, 1.5, 0,
             1, 1, 1, 0.95, 0, 0, 0.3);
         }
         // A white-hot heart at the foot.
@@ -997,16 +1044,17 @@ export function createBlastFx(page) {
         }
       }
       // Black smoke, thick and rising, leaning on the wind.
-      s.carryS += dt * (s.ground ? 1.4 : 3.2) * sm * (0.4 + 0.6 * k);
+      // Fuel burns black and thick (the owner, 2026-12-17): more puffs, darker, denser.
+      s.carryS += dt * (s.ground ? 2.8 : 4.5) * sm * (0.4 + 0.6 * k);
       while (s.carryS >= 1) {
         s.carryS -= 1;
-        const sh = (s.ground ? 0.32 : 0.2) * rand(0.8, 1.25);
+        const sh = (s.ground ? 0.12 : 0.09) * rand(0.8, 1.25);
         const r = (s.ground ? 0.4 : 1) * fl;
         const a = Math.random() * 6.283;
         emit(MODE_SMOKE, CELL_SMOKE + ((Math.random() * 4) | 0), s.x + Math.cos(a) * r * Math.random(), s.y + fl * (s.ground ? 0.6 : 1.4), s.z + Math.sin(a) * r * Math.random(),
           rand(-0.3, 0.3), rand(2, 3.4) * (0.6 + 0.4 * sm), rand(-0.3, 0.3),
           rand(7, 12) * (s.ground ? 0.6 : 1), 1.2 * sm, rand(6, 10) * sm * (s.ground ? 0.5 : 1), 0.35, -0.6,
-          sh, sh * 0.96, sh * 0.92, s.ground ? 0.6 : 0.85, 0.25, 0, 1);
+          sh, sh * 0.96, sh * 0.92, s.ground ? 0.92 : 0.95, 0.25, 0, 1);
       }
       // Embers, now and then.
       s.carryE += dt * (s.ground ? 1.5 : 5) * fl * k;
@@ -1125,7 +1173,13 @@ export function createBlastFx(page) {
       arrays.aB.fill(0);
       dirtyLo = 0; dirtyHi = N - 1;
     },
-    stats() { return { spawned, sources: sources.length, aloft: sources.filter(s => s.ground && s.y - (page.groundHeight?.(s.x, s.z) ?? s.y) > 0.3).length, slots: high, head, wrapped, time: +time.toFixed(2), ...(volume?.stats() ?? {}), ...(flames?.stats() ?? {}) }; },
+    stats() { return { spawned, shrapnel, shrapnelHits, sources: sources.length, aloft: sources.filter(s => s.ground && s.y - (page.groundHeight?.(s.x, s.z) ?? s.y) > 0.3).length, slots: high, head, wrapped, time: +time.toFixed(2), ...(volume?.stats() ?? {}), ...(flames?.stats() ?? {}) }; },
     get sourceCount() { return sources.length; },
+    /** The fires burning, for the heat shimmer (heat-warp-tsl.js): `out` refilled with { x, y, z, size, k }. */
+    heat(out = []) {
+      out.length = 0;
+      for (const s of sources) if (!s.stopped) out.push({ x: s.x, y: s.y + (s.ground ? 0 : 0.5), z: s.z, size: s.flames * (s.ground ? 0.8 : 1.2), k: strength(s) });
+      return out;
+    },
   };
 }

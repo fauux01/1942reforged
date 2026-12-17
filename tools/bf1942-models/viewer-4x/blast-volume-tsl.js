@@ -33,17 +33,44 @@ const fireRamp = h0 => {
 };
 const ign = () => fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189));
 
-/** The fireball (blast-volume.js FRAG). `U`: one slot's uniforms. */
+/**
+ * The fireball (blast-volume.js FRAG, reworked for WebGPU 2026-12-17). The
+ * owner: "super blurry/low res". It marched filtered white noise at about 15
+ * cells across the ball; now billows from a Perlin-Worley noise (about four
+ * across, with two finer octaves), their edges eroded by a Worley detail
+ * channel (blast-noise.js), 48 steps, a rim a third as soft, smoke shadowed by
+ * what is above it, lit warm from the fire inside it and by the combat light's
+ * flashes at its centre (`uFlash`, blast-volume.js). `U`: one slot's uniforms.
+ */
+export const VOLUME_LOOK = {
+  /** Extinction across the ball's radius: high, so the puffs read as surfaces, not haze. */
+  density: 20,
+  /** Noise scale of the billows and of the edge detail (per ball radius). */
+  billow: 0.5, detail: 1.8,
+  /** How far the billows push the surface, and how much the detail eats at it. */
+  push: 2.2, erode: 0.6,
+  /** The rim's width in shape units (the old one was 0.4). */
+  rim: 0.08,
+  /** How dark the ball above makes the smoke under it. */
+  shadow: 2.6,
+  /** The smoke's light: what reaches it everywhere, what the sun adds on top,
+   *  and how much each puff's own slope toward the sun shades it. */
+  ambient: 0.06, sun: 0.45, form: 0.5,
+};
+
 export function createVolumeNode(U, inside) {
-  const noise = U.uNoise.value;
-  const fbm = p => texture3D(noise, p).r.mul(0.5).add(texture3D(noise, p.mul(2.03).add(vec3(0.31, 0.17, 0.43))).r.mul(0.25)).div(0.75);
+  const hd = U.uNoiseHD.value;
+  const look = key => uniform(VOLUME_LOOK[key]).onRenderUpdate(() => VOLUME_LOOK[key]);
+  const L = Object.fromEntries(Object.keys(VOLUME_LOOK).map(key => [key, look(key)]));
   const n = k => liveNum(U, k), v = k => liveVal(U, k);
-  const uCenter = v('uCenter'), uBound = v('uBound'), uLight = v('uLight');
+  const uCenter = v('uCenter'), uBound = v('uBound'), uLight = v('uLight'), uFlash = v('uFlash');
   const uRadius = n('uRadius'), uT = n('uT'), uAge = n('uAge'), uSeed = n('uSeed'), uGround = n('uGround'), uHeat = n('uHeat'), uGlow = n('uGlow');
   const { camPos } = cameraNodes();
   const vWorld = varying(positionWorld, 'bvWorld');
   const m = premultShell(inside);
   m.name = 'blast volume (tsl)';
+  // The billows' mean (blast-noise.js R) is about 0.67: centred on it.
+  const MEAN = 0.67;
   m.colorNode = Fn(() => {
     const ro = camPos;
     const rd = normalize(vWorld.sub(ro));
@@ -54,7 +81,7 @@ export function createVolumeNode(U, inside) {
     const h = sqrt(max(hh, 0));
     const t0 = max(b.negate().sub(h), 0), t1 = b.negate().add(h);
     If(t1.lessThanEqual(t0), () => { Discard(); });
-    const N = 32;
+    const N = 48;
     const dt = t1.sub(t0).div(N);
     const jit = ign();
     const grow = float(1).sub(pow(float(1).sub(uT), 3));
@@ -62,26 +89,44 @@ export function createVolumeNode(U, inside) {
     const c = uCenter.add(vec3(0, uRadius.mul(0.28).mul(uT), 0));
     const fade = float(1).sub(smoothstep(0.72, 1.0, uT));
     const cool = pow(float(1).sub(uT), float(1).add(float(1.2).div(uHeat)));
-    const k = float(7).div(uRadius);
+    const k = L.density.div(uRadius);
+    // The billows roll up through the ball and the detail faster, so the edges seethe.
+    const drift = vec3(uSeed, uSeed.mul(1.7).sub(uAge.mul(0.05)), uSeed.mul(0.6));
+    const drift2 = vec3(uSeed.mul(0.3), uSeed.sub(uAge.mul(0.16)), uSeed.mul(1.3));
     const col = vec3(0).toVar();
     const T = float(1).toVar();
     Loop(N, ({ i }) => {
       const p = ro.add(rd.mul(t0.add(float(i).add(jit).mul(dt))));
       If(p.y.lessThan(uGround), () => { Continue(); });
       const q = p.sub(c).div(r);
+      // Flatter underneath, a cauliflower crown on top.
       const qs = vec3(q.x, select(q.y.lessThan(0), q.y.mul(1.35), q.y.mul(0.92)), q.z);
       const l = length(qs);
-      If(l.greaterThan(1.6), () => { Continue(); });
-      const np = q.mul(0.075).add(vec3(uSeed, uSeed.mul(1.7).sub(uAge.mul(0.02)), uSeed.mul(0.6)));
-      const nz = clamp(fbm(np).sub(0.5).mul(2.8), -1, 1);
-      const shape = float(1).sub(l).add(nz.mul(0.8));
+      If(l.greaterThan(1.5), () => { Continue(); });
+      const nb = texture3D(hd, q.mul(L.billow).add(drift)).r.sub(MEAN);
+      const base = float(1).sub(l).add(nb.mul(L.push));
+      // The detail eats the billows' edges only: the core stays whole, so it does not sparkle.
+      const nd = texture3D(hd, q.mul(L.detail).add(drift2)).g;
+      const shape = base.sub(float(1).sub(nd).mul(L.erode).mul(float(1).sub(smoothstep(0, 0.5, base))));
+      // Thinned to nothing before the drawn sphere, or its edge shows as a circle.
       const edge = float(1).sub(smoothstep(0.7, 0.97, length(p.sub(uBound.xyz)).div(uBound.w)));
-      const d = smoothstep(-0.05, 0.35, shape).mul(fade).mul(edge);
+      const d = smoothstep(0, L.rim, shape).mul(fade).mul(edge);
       If(d.lessThan(0.002), () => { Continue(); });
-      const heat = clamp(shape.mul(1.3).add(nz.mul(0.45)), 0, 1).mul(cool).mul(0.95);
+      const heat = clamp(base.mul(1.3).add(nb.mul(0.6)), 0, 1).mul(cool).mul(0.95);
       const e = fireRamp(heat).mul(heat.mul(heat).mul(heat).mul(2.5).add(1)).mul(uGlow).mul(1.15).mul(smoothstep(0.12, 0.45, heat));
-      const lit = clamp(q.y.mul(0.5).add(0.25).add(nz.mul(0.6)), 0, 1);
-      const sm = uLight.mul(lit.mul(0.4).add(0.05)).mul(float(1).sub(smoothstep(0.2, 0.5, heat)));
+      // The smoke: shadowed by the ball above it (one tap a third of its radius up), so its tops are lit
+      // and its undersides dark; warm from the fire inside it while that burns; and the flashes round it.
+      const up = q.add(vec3(0, 0.33, 0));
+      const lu = length(vec3(up.x, select(up.y.lessThan(0), up.y.mul(1.35), up.y.mul(0.92)), up.z));
+      const above = clamp(float(1).sub(lu).add(texture3D(hd, up.mul(L.billow).add(drift)).r.sub(MEAN).mul(L.push)), 0, 1);
+      const sun = exp(above.mul(L.shadow).negate());
+      // Each puff's own form: lit where the billows fall away toward the sun (a tap a tenth of the radius up).
+      const nbUp = texture3D(hd, q.add(vec3(0, 0.1, 0)).mul(L.billow).add(drift)).r.sub(MEAN);
+      const slope = clamp(nb.sub(nbUp).mul(L.push).mul(6), -1, 1);
+      const direct = sun.mul(L.sun).mul(float(1).add(slope.mul(L.form)));
+      // Warm from the fire inside it, only while that burns (it left a red smudge in the cold smoke).
+      const inner = fireRamp(clamp(cool.mul(1.05).sub(l.mul(0.55)), 0, 1)).mul(uGlow).mul(0.4).mul(cool).mul(smoothstep(0.35, 0.6, cool));
+      const sm = uLight.mul(direct.add(L.ambient)).add(inner).add(uFlash.mul(0.45)).mul(float(1).sub(smoothstep(0.2, 0.5, heat)));
       const a = float(1).sub(exp(k.negate().mul(d).mul(dt)));
       col.addAssign(sm.add(e).mul(a).mul(T));
       T.mulAssign(float(1).sub(a));

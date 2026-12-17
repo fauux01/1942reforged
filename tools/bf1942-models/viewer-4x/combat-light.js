@@ -65,6 +65,20 @@ export const OWN_FLASH = { power: 0, r: 1, g: 0.7, b: 0.36, near: 3 };
  *  shadows (post-fx.js `afterWorld`). */
 export function flashSlots() { return { pos: POS, col: COL, info: INFO }; }
 
+/** Local mod (blast-volume.js, 2026-12-17): the flashes' light at a point, no
+ *  facing (a cloud takes it from every side), into `out` (a Vector3). */
+export function flashAt(x, y, z, out) {
+  out.set(0, 0, 0);
+  for (let i = 0; i < INFO.x; i++) {
+    const dx = POS[i * 4] - x, dy = POS[i * 4 + 1] - y, dz = POS[i * 4 + 2] - z;
+    const r = Math.max(POS[i * 4 + 3], 1e-3), d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d >= r) continue;
+    const f = (1 - d / r) ** 2 * COL[i * 4 + 3];
+    out.x += COL[i * 4] * f; out.y += COL[i * 4 + 1] * f; out.z += COL[i * 4 + 2] * f;
+  }
+  return out;
+}
+
 let installed = false;
 /** Into the fog chunks, after post-fx.js `installHeightFog` (which replaces
  *  them whole) and before any program compiles. */

@@ -25,6 +25,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
 import { createVolumeNode } from './blast-volume-tsl.js';
+import { flashAt } from './combat-light.js';
 import { blastFogUniforms, blastDepthUniforms, BLAST_FOG_DEFINES, BLAST_FOG_VERTEX, BLAST_FOG_FRAGMENT, BLAST_DEPTH_FRAGMENT } from './blast-fog.js';
 
 const VERT = /* glsl */`
@@ -136,6 +137,29 @@ let sharedNoise = null;
 /** The 64^3 noise both volumes march through (blast-flame.js too), made once. */
 export function blastNoise() { return (sharedNoise ??= noiseTexture()); }
 
+let sharedNoiseHD = null;
+/** Local mod (blast-noise.js, 2026-12-17): the WebGPU fireball's 96^3 billow
+ *  and detail noise (R, G), made in a worker; mid-grey until it arrives. */
+export function blastNoiseHD() {
+  if (sharedNoiseHD) return sharedNoiseHD;
+  const size = 96;
+  const data = new Uint8Array(size * size * size * 2).fill(128);
+  const tex = new THREE.Data3DTexture(data, size, size, size);
+  tex.format = THREE.RGFormat;
+  tex.type = THREE.UnsignedByteType;
+  tex.minFilter = tex.magFilter = THREE.LinearFilter;
+  tex.wrapS = tex.wrapT = tex.wrapR = THREE.RepeatWrapping;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  try {
+    const worker = new Worker(new URL('./blast-noise-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = e => { tex.image.data = e.data; tex.needsUpdate = true; worker.terminate(); };
+    worker.onerror = err => { console.warn('blast noise worker:', err.message); worker.terminate(); };
+    worker.postMessage({ size });
+  } catch (err) { console.warn('blast noise worker:', err); }
+  return (sharedNoiseHD = tex);
+}
+
 function noiseTexture(size = 64) {
   // White noise, filtered trilinearly and wrapped: value noise that tiles.
   const data = new Uint8Array(size * size * size);
@@ -168,7 +192,7 @@ export function createBlastVolume(page, shared, config) {
   function make() {
     noise ??= blastNoise();
     const uniforms = {
-      uNoise: { value: noise }, uCenter: { value: new THREE.Vector3() }, uRadius: { value: 1 },
+      uNoise: { value: noise }, uNoiseHD: { value: GPU ? blastNoiseHD() : null }, uFlash: { value: new THREE.Vector3() }, uCenter: { value: new THREE.Vector3() }, uRadius: { value: 1 },
       uT: { value: 0 }, uAge: { value: 0 }, uSeed: { value: 0 }, uGround: { value: -1e9 }, uHeat: { value: 1 }, uBound: { value: new THREE.Vector4() },
       uLight: shared.uLight, uGlow: shared.uGlow, ...blastFogUniforms(), ...blastDepthUniforms(),
     };
@@ -256,6 +280,9 @@ export function createBlastVolume(page, shared, config) {
         if (age >= s.life || age < 0) { s.busy = false; s.mesh.visible = false; continue; }
         s.uniforms.uT.value = age / s.life;
         s.uniforms.uAge.value = age;
+        // The flashes round it light its smoke (its own blast's among them).
+        const c = s.uniforms.uCenter.value;
+        flashAt(c.x, c.y, c.z, s.uniforms.uFlash.value);
         const inside = cam && cam.distanceTo(s.mesh.position) < s.mesh.scale.x * 1.05;
         s.mesh.material = inside ? s.back : s.front;
       }

@@ -4267,6 +4267,8 @@ if (params.has('shots')) { window.__shockWave = (at, r, effect = '') => shockWav
 const blastFx = createBlastFx({
   get scene() { return scene; }, get camera() { return camera; }, get renderer() { return renderer; },
   groundHeight: (x, z) => { try { return level?.groundHeight?.(x, z); } catch { return null; } },
+  // The blasts' fragments: what a ray from the blast meets (world-collider.js).
+  cast: (ox, oy, oz, dx, dy, dz, max) => level?.collider?.cast?.(ox, oy, oz, dx, dy, dz, max) ?? null,
   waterLevel: () => level?.collider?.waterLevel ?? level?.extras?.waterLevel ?? null,
   wind: () => ambientAir?.wind ?? null,
   timeScale: () => effects.timeScale ?? 1,
@@ -6143,6 +6145,7 @@ const effectsWarmed = { library: null, level: null };
 
 /** Local mod: what the motion blur's last frame was drawn from (a change is a cut). */
 let motionBlurKey = '';
+const warpFires = [], warpShocks = [];
 
 function drawLateFx(late, camera, lateWorld = null) {
   // The fences first, on their own (`drawLateWorld`), while the scene is
@@ -6931,6 +6934,8 @@ function draw3d(dt) {
     gpuPost?.motionBlur?.(camera, blurOpts);
     motionBlurKey = key;
   }
+  // Local mod (heat-warp-tsl.js): heat shimmer over fires, the bend of light at a shock front.
+  if (gpuPost?.warp) gpuPost.warp(camera, blastFx.heat(warpFires), shockWaves.fronts(warpShocks));
   mgFeel.afterWorld(scene, camera);
   drawCockpitGlass();
   // Undone in reverse: the blast went on after the kick.

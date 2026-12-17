@@ -19,8 +19,16 @@ export const BLAST_FX = {
    *  owner's two CC0 sheets): the fireball and its first smoke, instead of
    *  the procedural atlas's fireball. `?blastflip=0` for the procedural one. */
   flip: 'ui/assets/fx/blast-flip.webp',
-  flameTex: 'ui/assets/fx/blast-flame-flip.webp',
+  /** The aftermath fires' flame loop: the owner's rendered Flame03 (CC0),
+   *  packed by make_flame03_flipbook.py (was make_flame_flipbook.py's noise). */
+  flameTex: 'ui/assets/fx/blast-flame03.webp',
   flipbook: urlParams?.get('blastflip') !== '0',
+  /** Fragments that strike the ground, props and the sea round a blast and
+   *  kick up small puffs there (looks only, no damage): `perSize` per metre of
+   *  the tier's fire, at most `max`, flying `speed` m/s up to `reach` m
+   *  (`reachPerSize` x the fire's size, clamped); `streaks` of them drawn in
+   *  flight. `?shrapnel=0` turns them off. */
+  shrapnel: urlParams?.get('shrapnel') === '0' ? null : { perSize: 4, max: 48, speed: 420, reach: [14, 70], reachPerSize: 6, streaks: 0.35 },
   /** The fireball as a raymarched volume (blast-volume.js) where it pays:
    *  within `range` m, at most `max` at once, and only while it covers
    *  `minCover` to `maxCover` of the screen (`totalCover` for all of them);

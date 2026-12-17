@@ -95,6 +95,7 @@ export function createShockWaves(page) {
   const live = [];
   const freeAir = [];     // materials of finished waves, for the next (see `drop`)
   const freeSkirt = [];
+  const freeSkirtGeo = [];  // each live skirt drapes its own copy over the ground
   let airGeo = null, skirtGeo = null;
   const _c = new THREE.Color();
 
@@ -151,9 +152,14 @@ export function createShockWaves(page) {
       else hazeColor(u.uColor.value, 1.3);
       if (fog?.color) u.uFogColor.value.copy(fog.color); else u.uFogColor.value.setRGB(0.5, 0.5, 0.5);
       u.uFog.value.set(fog?.near ?? 0, fog?.far ?? 0);
-      skirt = new THREE.Mesh(skirtGeo, skirtMat);
+      skirt = new THREE.Mesh(freeSkirtGeo.pop() ?? skirtGeo.clone(), skirtMat);
       skirt.name = 'shock-wave:ground';
-      skirt.position.set(x, Math.max(floor, sea) - 0.15, z);
+      // Local mod (2026-12-17): its vertices sit on the ground under them, in
+      // world height (see `drape`), so it rolls over a hill, not out of it.
+      skirt.position.set(x, 0, z);
+      skirt.frustumCulled = false;
+      skirt.userData.sea = sea;
+      skirt.userData.foot = Math.max(floor, sea) - 0.15;
       skirt.renderOrder = 3;
       scene.add(skirt);
     }
@@ -166,7 +172,22 @@ export function createShockWaves(page) {
   // round 7). At most `SHOCK_WAVES.max` of each are ever made.
   function drop(w) {
     if (w.air) { w.air.parent?.remove(w.air); freeAir.push(w.air.material); }
-    if (w.skirt) { w.skirt.parent?.remove(w.skirt); freeSkirt.push(w.skirt.material); }
+    if (w.skirt) { w.skirt.parent?.remove(w.skirt); freeSkirt.push(w.skirt.material); freeSkirtGeo.push(w.skirt.geometry); }
+  }
+
+  /** The skirt at radius `r`, `hgt` tall, each column's foot on the ground
+   *  (or the sea) under it. Falls back to the blast's own foot off the map. */
+  function drape(skirt, r, hgt) {
+    const pos = skirt.geometry.attributes.position, base = skirtGeo.attributes.position;
+    const col = page.world?.collider;
+    const { x: cx, z: cz } = skirt.position, { sea, foot } = skirt.userData;
+    for (let i = 0; i < pos.count; i++) {
+      const bx = base.getX(i) * r, bz = base.getZ(i) * r;
+      const g = col?.surfaceHeight?.(cx + bx, cz + bz);
+      const h = Number.isFinite(g) ? Math.max(g, sea) - 0.15 : foot;
+      pos.setXYZ(i, bx, h + base.getY(i) * hgt, bz);
+    }
+    pos.needsUpdate = true;
   }
 
   return {
@@ -198,11 +219,21 @@ export function createShockWaves(page) {
           const r = Math.max(0.3, w.radius * SHOCK_WAVES.groundReach * e);
           // It flattens as it spreads.
           const hgt = w.radius * SHOCK_WAVES.groundHeight * (1.2 - 0.6 * tg);
-          w.skirt.scale.set(r, hgt, r);
+          drape(w.skirt, r, hgt);
           w.skirt.material.uniforms.uAlpha.value = SHOCK_WAVES.groundOpacity * (1 - tg) ** 1.5 * Math.min(1, tg * 10);
         } else if (w.skirt) w.skirt.visible = false;
       }
     },
     get count() { return live.length; },
+    /** The air fronts still racing out, for the bend of light (heat-warp-tsl.js): { x, y, z, radius, k }. */
+    fronts(out = []) {
+      out.length = 0;
+      for (const w of live) {
+        const ta = w.age / SHOCK_WAVES.airTime;
+        if (ta >= 1 || !w.air) continue;
+        out.push({ x: w.air.position.x, y: w.air.position.y, z: w.air.position.z, radius: w.air.scale.x, k: (1 - ta) * Math.min(1, ta * 8) });
+      }
+      return out;
+    },
   };
 }

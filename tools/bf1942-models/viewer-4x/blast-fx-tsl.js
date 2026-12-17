@@ -65,16 +65,15 @@ export function createBlastMaterials(u, modes, flipFrames) {
     const isFb = eq(mode, FIREBALL), isFlip = eq(mode, FLIP), isFlame = eq(mode, FLAME), isGlow = eq(mode, GLOW), isDebris = eq(mode, DEBRIS), isDirt = eq(mode, DIRT);
 
     const size0 = mix(aC.x, aC.y, ease);
-    const flameFl = sin(uTime.mul(8.5).add(aF.y.mul(40.0))).mul(0.5).add(sin(uTime.mul(14.5).add(aF.y.mul(13.0))).mul(0.5));
     const size = select(isFb, mix(aC.x, aC.y, float(1).sub(pow(float(1).sub(t), 3.0))),
       select(isFlip, mix(aC.x, aC.y, float(1).sub(pow(float(1).sub(t), 2.0))),
-        select(isFlame, size0.mul(flameFl.mul(0.15).add(0.85)), size0))).toVar();
+        select(isFlame, aC.x, size0))).toVar();  // the rendered flame moves itself: no pulse (the owner, 2026-12-17)
 
     const fbAlpha = smoothstep(0.0, 0.04, t).mul(float(1).sub(smoothstep(0.6, 1.0, t)));
     const flipAlpha = smoothstep(0.0, 0.015, t).mul(float(1).sub(smoothstep(0.7, 1.0, t)));
     const glowAlpha = select(aF.z.greaterThan(0), float(1).sub(t), exp(t.mul(-5.0)).mul(float(1).sub(t)));
     const smokeAlpha = smoothstep(0.0, select(isDirt, float(0.03), float(0.08)), t).mul(float(1).sub(smoothstep(0.45, 1.0, t)));
-    const alphaMul = select(isFb, fbAlpha, select(isFlip, flipAlpha, select(isFlame, sin(t.mul(3.14159)),
+    const alphaMul = select(isFb, fbAlpha, select(isFlip, flipAlpha, select(isFlame, smoothstep(0.0, 0.2, t).mul(float(1).sub(smoothstep(0.7, 1.0, t))),
       select(isGlow, glowAlpha, select(isDebris, float(1).sub(smoothstep(0.8, 1.0, t)), smokeAlpha)))));
     const alpha = aE.w.mul(alphaMul);
 
@@ -169,23 +168,24 @@ export function createBlastMaterials(u, modes, flipFrames) {
         // FLAME: the looping flame flipbook, each sprite at its own phase.
         const qx = select(v.seed.greaterThan(0.5), float(1).sub(v.quad.x), v.quad.x);
         const qy = clamp(v.quad.y, 0, 1);
-        const fr = fract(uTime.mul(1.3).add(v.seed.mul(7.3))).mul(16.0);
+        // 80 frames (8 x 10, make_flame03_flipbook.py) at 40 a second.
+        const fr = fract(uTime.mul(0.5).add(v.seed.mul(7.3))).mul(80.0);
         const f0 = floor(fr);
-        const f1 = mod(f0.add(1), 16.0);
-        const cellOf = f => vec2(mod(f, 4.0), floor(f.div(4.0)));
+        const f1 = mod(f0.add(1), 80.0);
+        const cellOf = f => vec2(mod(f, 8.0), floor(f.div(8.0)));
         const c0 = cellOf(f0), c1 = cellOf(f1);
-        const fa = texture(u.flameTex.value, vec2(c0.x.add(qx), float(3).sub(c0.y).add(qy)).mul(0.25));
-        const fb = texture(u.flameTex.value, vec2(c1.x.add(qx), float(3).sub(c1.y).add(qy)).mul(0.25));
+        const fa = texture(u.flameTex.value, vec2(c0.x.add(qx).div(8), float(9).sub(c0.y).add(qy).div(10)));
+        const fb = texture(u.flameTex.value, vec2(c1.x.add(qx).div(8), float(9).sub(c1.y).add(qy).div(10)));
         const ft = mix(fa, fb, fr.sub(f0));
         const lDens = ft.r.mul(v.alpha);
         const lHeat = clamp(float(0.05).add(ft.g.mul(0.68)), 0, 1);
-        const lEmit = fireRamp(lHeat).mul(lDens).mul(v.tint.rgb).mul(uGlow).mul(1.3);
+        const lEmit = fireRamp(lHeat).mul(lDens).mul(v.tint.rgb).mul(uGlow).mul(1.8);
         // GLOW: flash, spark, ember.
         const gx = atlas(v.uvA);
         const gEmit = v.tint.rgb.mul(gx.r.mul(v.alpha)).mul(v.emit).mul(uGlow);
 
         const emit = select(mode.equal(FLIP), fEmit, select(mode.equal(FIREBALL), bEmit, select(mode.equal(FLAME), lEmit, gEmit)));
-        const occ = select(mode.equal(FLIP), fSmoke, select(mode.equal(FIREBALL), soot, select(mode.equal(FLAME), lDens.mul(0.1), float(0))));
+        const occ = select(mode.equal(FLIP), fSmoke, select(mode.equal(FIREBALL), soot, select(mode.equal(FLAME), lDens.mul(0.6), float(0))));
         If(emit.x.add(emit.y).add(emit.z).add(occ).lessThan(0.002), () => { Discard(); });
         return fogged(emit, occ, v.depth, v.world);
       })();

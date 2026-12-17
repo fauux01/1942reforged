@@ -9,10 +9,11 @@ https://unity3d.com/files/labs/downloads/vfx/assets01/Explosion01/Explosion01-fl
 https://unity3d.com/files/labs/downloads/vfx/assets01/Explosion02/Explosion02-flipbooks.zip This reads the EXRs (HDR: smoke sits under 0.3, the fire
 runs to several hundred) and writes `viewer-4x/ui/assets/fx/blast-flip.webp`:
 
-- 2048 x 2048, 8 x 8 cells of 256 px. Explosion01 is cells 0-24, Explosion02
-  cells 32-56. Each 204.8 px source frame is resampled to 240 px in the middle
-  of its cell, so an 8 px gutter keeps filtering and mipmaps off the
-  neighbouring frame (the source cells are not whole pixels).
+- 3072 x 3072, 8 x 8 cells of 384 px. Explosion01 is cells 0-24, Explosion02HD
+  (the same fuel ball rendered at 2048, sent 2026-12-17, CC0 by the owner's
+  account) cells 32-56. Each source frame (204.8 px and 409.6 px) is resampled
+  to 368 px in the middle of its cell, so an 8 px gutter keeps filtering and
+  mipmaps off the neighbouring frame (the source cells are not whole pixels).
 - R: density (the render's alpha).
 - G: fire temperature, log-encoded: 0 at an emission of 0.3 or less (smoke),
   1 at 600. blast-fx.js runs it through the same black-body ramp as its other
@@ -20,13 +21,18 @@ runs to several hundred) and writes `viewer-4x/ui/assets/fx/blast-flip.webp`:
 - B: smoke shade, the render's lit smoke value over 0.3 (1 is a sunlit top).
   The shader multiplies it by the level's light, so the smoke darkens at night.
 - G and B are filled outward past the cloud's edge (nearest value) so the
-  bilinear filter does not pull black or grey into the rim.
+  bilinear filter does not pull black or grey into the rim, and thin smoke
+  (density under 0.85) takes the values of the denser cloud inside it, so the
+  edges are not drawn as a light outline.
 
 Lossless WebP: lossy would smear one channel into the others.
 
     python3 tools/bf1942-models/make_blast_flipbook.py --src DIR [--preview out.png]
 
-DIR holds Explosion01_5x5.exr and Explosion02_5x5.exr (unzipped).
+DIR holds Explosion01_5x5.exr and Explosion02HD_5x5.exr (unzipped).
+
+Source: Unity Labs' free VFX flipbooks (CC0),
+https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks
 """
 from __future__ import annotations
 
@@ -38,11 +44,13 @@ import numpy as np
 from PIL import Image
 
 OUT = Path(__file__).resolve().parent / "viewer-4x" / "ui" / "assets" / "fx" / "blast-flip.webp"
-SHEETS = ("Explosion01_5x5.exr", "Explosion02_5x5.exr")
+SHEETS = ("Explosion01_5x5.exr", "Explosion02HD_5x5.exr")
 FIRST_CELL = (0, 32)
 GRID = 8
-CELL = 256
-FRAME = 240
+CELL = 384
+FRAME = 368
+# Density below EDGE takes the core's heat and shade; above CORE its own (`channels`).
+EDGE, CORE = 0.1, 0.85
 SMOKE_TOP = 0.3     # the brightest lit smoke; emission above it is fire
 FIRE_TOP = 600.0
 
@@ -116,6 +124,18 @@ def channels(rgba: np.ndarray, top: float) -> np.ndarray:
         idx = ndimage.distance_transform_edt(~solid, return_distances=False, return_indices=True)
         heat = heat[idx[0], idx[1]]
         shade = shade[idx[0], idx[1]]
+    # Thin smoke takes the colour of the cloud just inside it. Un-premultiplied,
+    # the render's thin edges came out three times brighter than the cloud's
+    # middle (shade 0.37-0.47 against 0.14) and warm, which drew a light rim
+    # round every card, cut-out like (the owner, 2026-12-17). The core's values
+    # are carried out to the edge and blended back in as the density rises.
+    core = a > CORE
+    if core.any():
+        idx = ndimage.distance_transform_edt(~core, return_distances=False, return_indices=True)
+        w = np.clip((a - EDGE) / (CORE - EDGE), 0, 1)
+        w = w * w * (3 - 2 * w)
+        heat = heat[idx[0], idx[1]] * (1 - w) + heat * w
+        shade = shade[idx[0], idx[1]] * (1 - w) + shade * w
     return np.stack([a, heat, shade], -1)
 
 

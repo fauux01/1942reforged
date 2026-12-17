@@ -105,7 +105,7 @@ class BlastTierTests(unittest.TestCase):
         sheet = VIEWER / self.r["flip"]
         self.assertTrue(sheet.is_file())
         with Image.open(sheet) as im:
-            self.assertEqual(im.size, (2048, 2048))   # 8 x 8 cells of 256 px
+            self.assertEqual(im.size, (3072, 3072))   # 8 x 8 cells of 384 px (Explosion02HD, 2026-12-17)
         fx = (VIEWER / "blast-fx.js").read_text()
         self.assertIn("MODE_FLIP", fx)
         self.assertIn("createBlastVolume(", fx)

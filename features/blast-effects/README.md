@@ -507,3 +507,75 @@ m/s (was 0.12-0.22 s at 0.6-1.4 m/s). The emission rates are halved with
 them (tongues 5 / 8 a second, glow 6 / 9), so the fire is as dense as
 before. Checked in the pane under WebGPU on a burning Kubelwagen on El
 Alamein: the same full fire.
+
+## WebGPU pass: sharper fireball, new flipbooks, fragments, draped shock (2026-12-17)
+
+Asked for: the explosions were built under WebGL limits; the volume looked
+blurry and low resolution, the flipbook had a light rim, ground fires looked
+thin, the ground shockwave stuck out of hillsides like a halo, and blasts
+should throw fragments that kick up dust.
+
+- **Volume fireball (WebGPU)** — `blast-volume-tsl.js` samples a 96^3
+  tiling noise (`blast-noise.js`: Perlin-Worley billows in R, Worley detail
+  in G, built in `blast-noise-worker.js` in about 0.9 s), eroded at the edge
+  instead of a soft fade, self-shadowed from above and shaded by slope, and
+  lit by the combat flashes near it (`combat-light.js` `flashAt`). Every
+  look value is live in `VOLUME_LOOK`. Where a volume is the ball, the extra
+  flipbook cards are no longer drawn on WebGPU (they read as dark discs in
+  front of it). GPU cost measured by `onSubmittedWorkDone` around a frame:
+  2.2 ms at 60 m, 5 ms at 22 m filling the view (the cover rule still caps it).
+- **Flipbook rim** — the bright rim was baked into the sheet (smoke shade of
+  thin edges about 3x the core's). `make_blast_flipbook.py` now gives density
+  under 0.85 the nearest dense pixel's heat and shade, blended in.
+- **Explosion02HD** — eight more CC0 flipbooks from Unity Labs (https://unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks; credited on the CREDITS screen). Explosion01 and
+  02 were the same as before; Explosion00 is a smaller, lopsided burst, and the
+  `-light` / `-nofire` variants and FireBall04 add nothing the sheet lacks.
+  Explosion02HD (the fuel ball at 2048) replaces Explosion02; the sheet is now
+  3072^2, cells of 384 (2.5 MB).
+- **Ground fires** — Flame03-hollow replaces the noise tongues:
+  `make_flame03_flipbook.py` packs its 80 frames (16 x 5 in the source; the
+  file name says 16x4) as `blast-flame03.webp`, 8 x 10 cells, R density, G
+  heat. Played at 40 frames a second with no size pulse, cards 1.4x bigger,
+  blocking 60 % of what is behind them; the smoke above a fire is twice as
+  thick and near black (shade 0.12, alpha 0.92).
+- **Fragments** — `BLAST_FX.shrapnel`: 4 per metre of the tier's fire (at most
+  48) fly out low at 420 m/s; each ray (`level.collider.cast`) that meets the
+  ground, a prop or the sea puts a small puff there when the fragment arrives,
+  a spark on a prop, and a third are drawn as streaks in flight. No damage.
+  `?shrapnel=0` turns them off.
+- **Shock on slopes** — the ground skirt (`shock-waves.js`) is draped: every
+  column of its cylinder takes the ground height under it each frame, so it
+  rolls over a hill instead of sticking out. The dust ring's puffs take the
+  slope towards their reach as a vertical speed.
+
+Checked in the pane under WebGPU on El Alamein (tank shell at 22 m and 60 m, a
+burning wreck at 14 m, a shock at 40 m whose skirt spans 3.5 m of ground
+height). Not checked on a real hill or under WebGL.
+
+## Heat shimmer and shock fronts bending light (WebGPU, 2026-12-17)
+
+Asked for: could WebGPU bend light over flames and at a blast's shock wave.
+`heat-warp-tsl.js`, run from `gpu-post.js` `warp()` right after the motion
+blur (over the world and the late effects, before the arms and cockpit glass):
+
+- No extra scene. Each frame the page passes the fires burning
+  (`blast-fx.js` `heat()`: position, size, strength) and the air fronts still
+  racing out (`shock-waves.js` `fronts()`); the nearest 6 of each within
+  160 m are projected to the screen, and one quad reads the world through
+  offsets worked out from them into `blurRT`, copied back into the target.
+- Heat: a column over each fire (1.6 x its size wide, 5 x tall), rising
+  ripples, strength `HEAT_WARP.heat` (0.015 uv per uv of column height).
+- Shock: a thin ring at the front (12 % of its radius wide), shaped like a
+  lens, pushing out ahead and pulling in behind, `HEAT_WARP.shock` (0.15).
+- Nothing bends where the world is nearer the eye than the fire or the front.
+  The depth target reads 0 where nothing wrote depth (the sky box draws with
+  depth writes off), so 0 and 1 both count as the far plane; before that fix
+  the gate hid every bend against the sky.
+- Nothing drawn and no cost when no fire or front is in range. `?warp=0` turns
+  it off; `HEAT_WARP` is live from the console (`await import('/heat-warp-tsl.js')`),
+  `debugDepth: true` paints the distance it reads.
+
+Checked in the pane on El Alamein: a wreck fire at 14 m and a bomb's front at
+40 m both bend what is behind them, and the gate holds against the ground in
+front of the front. GPU cost not measured (the pane's frame times varied by
+15 ms either way). WebGL has none of this.

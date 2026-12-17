@@ -46,7 +46,7 @@ export function creditSections({ owner = PROJECT_LINKS.owner } = {}) {
       ['M2-2 flamethrower', 'Lorenzo Dragotto, on Sketchfab', 'sketchfab.com/3d-models/flamethrower-m2-2-daa437671b3e48379b198489fe795fb9  ·  CC Attribution (CC BY 4.0). Changed: reduced and retextured for the game, split into gun, tanks and hose, the hose rigged to hang between them.'],
       ['Panzerfaust', 'Tactical_Beard, on Sketchfab', 'sketchfab.com/3d-models/ww2-german-panzerfaust-b3e273099e8f4ef2ac59536c902adbac  ·  CC Attribution (CC BY 4.0). Changed: scaled to a Panzerfaust 60\'s size, fitted to the game\'s hands and animations.'],
       ['Medic and ammo bags', '1942 Reforged', 'Original models made for this game: the bags the medic and the engineer throw.'],
-      ['Explosion flipbooks', 'Unity Technologies, Unity Labs', 'Explosion01 and Explosion02 from the free Unity Labs VFX assets, packed into the fireball sheet.'],
+      ['Explosion and fire flipbooks', 'Unity Technologies, Unity Labs', 'unity.com/blog/engine-platform/free-vfx-image-sequences-flipbooks  ·  CC0. Explosion01 and Explosion02HD packed into the fireball sheet; Flame03 (hollow) into the flame the ground fires and wrecks burn with.'],
       ['Close-up flame idea', '@wolffo/three-fire', 'MIT License. A flame drawn as a box raymarched through noise; the shader here is written for this game.'],
     ]],
   ];

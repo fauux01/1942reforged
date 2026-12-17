@@ -12,6 +12,7 @@ import { createVolumeFog } from './volume-fog-tsl.js';
 import { GFX, applyLevelRow } from './gfx-lab.js';
 import { flashSlots, FLASH } from './combat-light.js';
 import { UNDERWATER } from './underwater.js';
+import { createHeatWarp } from './heat-warp-tsl.js';
 
 /** `levelName()`: the level's name once it is up ('' before). Returns `{ render() }`. */
 export function createGpuPost(renderer, scene, camera, levelName) {
@@ -444,6 +445,8 @@ fn finiteRGB(c: vec3f) -> vec3f {
   copyMat.fragmentNode = vec4(texture(blurRT.texture).rgb, 1);
   copyMat.depthTest = false; copyMat.depthWrite = false;
   const copyQuad = new QuadMesh(copyMat);
+  // Heat shimmer and shock fronts bending the world (heat-warp-tsl.js), through the same blurRT and copy.
+  const heatWarp = createHeatWarp(renderer, { target, blurRT, copyQuad });
   const motion = { prev: new THREE.Matrix4(), have: false, zoom: 1, pos: new THREE.Vector3(), quat: new THREE.Quaternion(),
     vp: new THREE.Matrix4(), inv: new THREE.Matrix4(), p: new THREE.Vector3(), q: new THREE.Quaternion(), s: new THREE.Vector3() };
   const setCols = (c, m) => { for (let k = 0; k < 4; k++) c[k].value.fromArray(m.elements, k * 4); };
@@ -678,6 +681,8 @@ fn finiteRGB(c: vec3f) -> vec3f {
       motion.have = true;
     },
     quadMaterial, sceneTex, glow, target, fogs, fx, color, depthRT, depthMat, volFog,
+    /** Over the world and the late effects, before the near passes: `fires` and `shocks` as heat-warp-tsl.js takes them. */
+    warp(cam, fires, shocks) { return api.presentTo === undefined ? false : heatWarp.run(cam, fires, shocks); },
     render() {
       holdNearHaze(false); // a frame that never reached `finish`
       const n = levelName();
