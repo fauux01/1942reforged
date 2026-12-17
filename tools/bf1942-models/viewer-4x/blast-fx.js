@@ -1040,7 +1040,18 @@ export function createBlastFx(page) {
     dirtyLo = Infinity; dirtyHi = -1;
   }
 
+  /** The ground moved under (x, z) (craters.js dug it): the fires burning on it
+   *  within `r` m sit down on it again, not in the air where it was. */
+  function settle(x, z, r) {
+    for (const s of sources) {
+      if (!s.ground || s.node || Math.hypot(s.x - x, s.z - z) > r) continue;
+      const g = page.groundHeight?.(s.x, s.z);
+      if (Number.isFinite(g)) s.y = g;
+    }
+  }
+
   return {
+    settle,
     blast,
     burn,
     burningAt,
@@ -1114,7 +1125,7 @@ export function createBlastFx(page) {
       arrays.aB.fill(0);
       dirtyLo = 0; dirtyHi = N - 1;
     },
-    stats() { return { spawned, sources: sources.length, slots: high, head, wrapped, time: +time.toFixed(2), ...(volume?.stats() ?? {}), ...(flames?.stats() ?? {}) }; },
+    stats() { return { spawned, sources: sources.length, aloft: sources.filter(s => s.ground && s.y - (page.groundHeight?.(s.x, s.z) ?? s.y) > 0.3).length, slots: high, head, wrapped, time: +time.toFixed(2), ...(volume?.stats() ?? {}), ...(flames?.stats() ?? {}) }; },
     get sourceCount() { return sources.length; },
   };
 }

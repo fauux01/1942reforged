@@ -822,6 +822,7 @@ import { createSupportTarget } from './ui/support-target.js';
 import { createDestructibles } from './destructible.js';
 import { createFenceBreak } from './fence-break.js';
 import { createSandbagBreak } from './sandbag-break.js';
+import { createCraters } from './craters.js';
 import { weaponKind } from './tracers.js';
 import { materialFamily as sparkFamily } from './collision-materials.js';
 import { createBotNamer, levelNameLists, loadBotNames } from './bot-names.js';
@@ -2220,6 +2221,11 @@ guns.onImpact = record => {
     fenceBreak?.blast(at, record.splashRadius);
     // ...and a sandbag wall's bags (sandbag-break.js), by what made the blast.
     sandbags?.blast(at, record.splashRadius, record.tier ?? classifyBlast(record));
+    // ...and digs a crater in open ground (craters.js).
+    if (drawn?.env !== 'water' && drawn?.env !== 'air' && craters.blast(at, record.tier ?? classifyBlast(record)) === 'dug') {
+      // The fires it just lit stood on the ground before the dig.
+      blastFx.settle?.(at[0] ?? at.x, at[2] ?? at.z, 30);
+    }
     // ...and leaves its smoke hanging there (battle-smoke.js).
     if (!tier) battleSmoke?.blast(at, record.splashRadius, record.kind === 'endOfLife' ? null : record.normal);
     else if (tier.linger > 0 && drawn?.env !== 'water' && drawn?.env !== 'air') battleSmoke?.blast(at, tier.linger, record.kind === 'endOfLife' ? null : record.normal, BLAST_FX.lingerShade);
@@ -4720,6 +4726,13 @@ const sandbags = createSandbagBreak({
   },
 });
 if (params.has('shots')) window.__sandbags = sandbags;
+// Local mod: a blast on open ground leaves a crater (craters.js, features/terrain-craters).
+const craters = createCraters({ scene, texLoader,
+  collider: () => level.world?.collider ?? null,
+  waterLevel: () => level.extras?.waterLevel,
+  levelDir: () => level.currentDir,
+  inRoom: params.has('room') || params.has('sidecar') });
+if (params.has('shots')) { window.__craters = craters; window.__impact = record => guns.onImpact(record); }
 // One hull-contact hook for both (body-statics.js, through the collider).
 const breakThrough = (owner, vRel, at, mass) =>
   fenceBreak.breakThrough(owner, vRel, at, mass) || sandbags.breakThrough(owner, vRel, at, mass);
@@ -6429,6 +6442,7 @@ function simulate(dt, input, look, wire) {
   destructibles.tick(dt);
   fenceBreak.tick(dt);
   sandbags.tick(dt);
+  craters.tick(dt);
   { const c = level.world?.collider; if (c && c.breakThrough !== breakThrough) c.breakThrough = breakThrough; }
   motionSmoke.tick(dt);
   boatWakes.tick(dt);

@@ -55,7 +55,7 @@ const FADE_M = 8;
 const KEEP_M = 2;
 /** A mask counts as painted from this byte value. */
 const PAINTED = 12;
-const DESERT = new Set(['aberdeen', 'battleaxe', 'el_alamein', 'gazala', 'tobruk', 'raid_on_agheila']);
+export const DESERT = new Set(['aberdeen', 'battleaxe', 'el_alamein', 'gazala', 'tobruk', 'raid_on_agheila']);
 const SKIP_KINDS = new Set(['terrain', 'water', 'sky', 'flagCloth', 'flagClothAlt', 'controlPoints']);
 
 export const CLASS_NAMES = ['fields', 'beach', 'dunes', 'rock', 'forest', 'rubble', 'none'];
@@ -645,6 +645,27 @@ function rebuildPatch(mesh, st) {
   mesh.geometry = geometry;
   old.dispose();
   return { before, fine: ranges[0].count / 3 };
+}
+
+/**
+ * craters.js: the normal and light gain of lattice point (gi, gj) as
+ * `rebuildPatch` makes them at full weight, off `st.heights` and its `delta`.
+ * `out`: [nx, ny, nz, gain].
+ */
+export function latticeShade(st, gi, gj, out) {
+  const { heights: L, delta, spacing: s, dim, sun } = st, N = dim + 1;
+  const k = (i, j) => { i %= dim; if (i < 0) i += dim; j %= dim; if (j < 0) j += dim; return j * N + i; };
+  const nx = -(L[k(gi + 1, gj)] - L[k(gi - 1, gj)]) / (2 * s), nz = (L[k(gi, gj + 1)] - L[k(gi, gj - 1)]) / (2 * s);
+  const nl = Math.hypot(nx, 1, nz);
+  const b = (q, r) => L[k(q, r)] - delta[k(q, r)];
+  const bx = -(b(gi + 1, gj) - b(gi - 1, gj)) / (2 * s), bz = (b(gi, gj + 1) - b(gi, gj - 1)) / (2 * s);
+  const bl = Math.hypot(bx, 1, bz);
+  const sky = 1 - sun.share;
+  const lit0 = sky + sun.share * Math.max(0, (bx * sun.x + sun.y + bz * sun.z) / bl);
+  const lit1 = sky + sun.share * Math.max(0, (nx * sun.x + sun.y + nz * sun.z) / nl);
+  out[0] = nx / nl; out[1] = 1 / nl; out[2] = nz / nl;
+  out[3] = Math.min(GAIN_MAX, Math.max(GAIN_MIN, 1 + SHADE * (lit1 / lit0 - 1)));
+  return out;
 }
 
 /** A geometry sharing `src`'s buffers with its own draw range (an edge copy's). */

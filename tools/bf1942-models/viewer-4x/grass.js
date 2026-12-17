@@ -1479,6 +1479,93 @@ export async function bindGrass(args) {
   return current;
 }
 
+/**
+ * Local mod (craters.js, features/terrain-craters): no grass, flowers, rocks,
+ * rubble or shrubs within `r` m of world (x, z). Paints the CPU copies of the
+ * painted maps; `flushGrassEdits` uploads them (throttled by the caller, a
+ * 2048 px map is 16 MB). `ground`: the lattice moved too (the lip's tufts).
+ */
+export function clearGrassAt(x, z, r, ground = false, debris = 0) {
+  const g = current;
+  if (!g?.group) return;
+  const W = g.world;
+  const disc = (ctx, cv, rad, from, to, inner) => {
+    const px = x * cv.width / W, py = cv.height + z * cv.height / W, pr = Math.max(1.5, rad * cv.width / W);
+    const grad = ctx.createRadialGradient(px, py, 0, px, py, pr);
+    grad.addColorStop(0, `rgb(${from})`); grad.addColorStop(inner, `rgb(${from})`); grad.addColorStop(1, `rgb(${to})`);
+    ctx.fillStyle = grad;
+    ctx.beginPath(); ctx.arc(px, py, pr, 0, 6.2832); ctx.fill();
+  };
+  // Multiply: red (how much grass) to 0 on the grass map, every channel on the others.
+  for (const [tex, ink] of [[g.density, '0,255,255'], [g.scatter, '0,0,0'], [g.rubbleMap, '0,0,0']]) {
+    const img = tex?.image;
+    if (!img?.width || img.width < 2) continue;
+    if (!(img instanceof HTMLCanvasElement)) {
+      const cv = document.createElement('canvas');
+      cv.width = img.width; cv.height = img.height;
+      cv.getContext('2d').drawImage(img, 0, 0);
+      tex.image = cv;
+    }
+    const cv = tex.image, ctx = cv.getContext('2d');
+    // Row 0 is the map's top edge (z = -W), as the painted file.
+    ctx.globalCompositeOperation = 'multiply';
+    disc(ctx, cv, r, ink, '255,255,255', 0.75);
+    // Thrown stones: the rock channel (red) raised over `debris` m, in the bowl too.
+    if (debris > 0 && tex === g.scatter) {
+      ctx.globalCompositeOperation = 'lighten';
+      // Densest at the crater, thinning out to nothing at `debris` m.
+      disc(ctx, cv, debris, '210,0,0', '0,0,0', 0.3);
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    g.edited = (g.edited ?? new Set()).add(tex);
+  }
+  // The shrubs' CPU mask: its red, the same way up.
+  const m = g.mask;
+  if (m?.data) {
+    const cx = x * m.w / W, cy = m.h + z * m.h / W, cr = r * m.w / W;
+    for (let j = Math.max(0, Math.floor(cy - cr)); j <= Math.min(m.h - 1, Math.ceil(cy + cr)); j++) {
+      for (let i = Math.max(0, Math.floor(cx - cr)); i <= Math.min(m.w - 1, Math.ceil(cx + cr)); i++) {
+        if ((i - cx) ** 2 + (j - cy) ** 2 <= cr * cr) m.data[(j * m.w + i) * 4] = 0;
+      }
+    }
+    g.shrubX = Infinity;
+  }
+  if (ground) g.groundMoved = true;
+}
+
+/**
+ * Local mod (craters.js): the ground's own colour (the terrain's colour maps,
+ * unlit, `bakeGround`) at world (x, z), linear RGB, or null. One pixel read
+ * back from the GPU, so a promise.
+ */
+export async function groundColourAt(x, z) {
+  const g = current, rt = g?.groundTarget, renderer = lastBind?.renderer;
+  if (!rt || !renderer?.readRenderTargetPixelsAsync && !renderer?.readRenderTargetPixels) return null;
+  const n = rt.width, col = Math.min(n - 1, Math.max(0, Math.floor(x / g.world * n)));
+  // Row 0 is the map's top edge (z = -world) on WebGPU; WebGL counts from the bottom.
+  const top = Math.min(n - 1, Math.max(0, Math.floor((g.world + z) / g.world * n)));
+  try {
+    if (GPU) {
+      const px = await renderer.readRenderTargetPixelsAsync(rt, col, top, 1, 1);
+      const f = v => px instanceof Uint16Array ? THREE.DataUtils.fromHalfFloat(v) : v;
+      return [f(px[0]), f(px[1]), f(px[2])];
+    }
+    const buf = new Uint8Array(4);
+    renderer.readRenderTargetPixels(rt, col, n - 1 - top, 1, 1, buf);
+    const lin = v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return [lin(buf[0]), lin(buf[1]), lin(buf[2])];
+  } catch { return null; }
+}
+
+/** Upload what `clearGrassAt` painted since the last call. */
+export function flushGrassEdits() {
+  const g = current;
+  if (!g?.group) return;
+  for (const tex of g.edited ?? []) tex.needsUpdate = true;
+  g.edited?.clear();
+  if (g.groundMoved) { g.heights.needsUpdate = true; g.groundMoved = false; }
+}
+
 /** Once a frame, before anything draws the world: the grids follow the eye. */
 export function updateGrass(camera, nowMs = performance.now()) {
   const g = current;

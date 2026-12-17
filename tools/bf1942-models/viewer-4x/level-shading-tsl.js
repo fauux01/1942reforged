@@ -7,6 +7,17 @@
 import * as THREE from './vendor/three.module.js';
 import { SUN_SHADOW, sunLit, sunDirNode, gfxLightRatio, groundLit, faceNormalWorld, cutShadow } from './sun-shadow-tsl.js';
 
+/** Local mod (features/terrain-craters): where craters lie, painted by craters.js
+ *  over the level's square (row j at -z = j / SIZE * world). The terrain's grain
+ *  and relief fade out under it, so the crater's own dirt is the only grain there. */
+export const TERRAIN_SCAR = (() => {
+  const SIZE = 1024, data = new Uint8Array(SIZE * SIZE);
+  const tex = new THREE.DataTexture(data, SIZE, SIZE, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return { SIZE, data, tex, world: { value: 2048 } };
+})();
+
 /** `relief` (level-shading.js `bindTerrainDetail`): { normal, on, strength, cavity ({ value } switches), far,
  *  sunShare, shade, shadeInv, sunDir } or null. */
 export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakOn, levels, bias, light = null, relief = null }) {
@@ -46,6 +57,9 @@ export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakO
     } else {
       dev = grain(vec2(0)).sub(0.5);
     }
+    const scarUv = vec2(wpos.x, wpos.z.negate()).div(live(TERRAIN_SCAR.world));
+    const keep = float(1).sub(texture(TERRAIN_SCAR.tex, scarUv).level(0).r).toVar();
+    dev = dev.mul(keep);
     let out = sRGBToLinearSRGB(clamp(linearSRGBTosRGB(base).add(dev), 0, 1));
     const gfxOn = SUN_SHADOW.on && light;
     const lit = gfxOn ? groundLit(wpos, normalize(normalWorld)).toVar() : null;
@@ -84,7 +98,7 @@ export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakO
       const litN = sky.mul(dot(nw, n0).mul(0.5).add(0.5)).add(share.mul(vis).mul(max(dot(nw, L), 0)));
       const gain = clamp(mix(float(1), clamp(litN.div(max(lit0, 0.05)), 0.5, 1.6), R.strength.mul(near)), 0.5, 1.6);
       const ao = mix(float(1), texel.a.mul(1.25), R.cavity.mul(near));
-      out = out.mul(gain.mul(ao));
+      out = out.mul(mix(float(1), gain.mul(ao), keep));
     }
     if (gfxOn) {
       // gfx-lab's terrain term: the combine with this shadow and shade over the one the tile was baked with.
