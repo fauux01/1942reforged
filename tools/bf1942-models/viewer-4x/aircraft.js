@@ -1504,6 +1504,16 @@ export class Aircraft extends Vehicle {
     }
     s.airspeed = s.velocity.length();
 
+    // With lift gone there is no aerodynamic moment to follow the curved
+    // flight path. Swing the nose toward velocity without levelling the wings.
+    if (this.fallingWreck && !s.grounded && s.airspeed > 1) {
+      _fwd.copy(FORWARD).applyQuaternion(s.orientation);
+      _flow.copy(s.velocity).normalize();
+      _spin.setFromUnitVectors(_fwd, _flow);
+      _qs.multiplyQuaternions(_spin, s.orientation);
+      s.orientation.slerp(_qs, 1 - Math.exp(-dt / 0.25));
+    }
+
     this.applyTransform();
     this.applyRig();
   }

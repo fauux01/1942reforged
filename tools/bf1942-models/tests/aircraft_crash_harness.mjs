@@ -8,6 +8,26 @@ const { createVehicleWrecks } = await import('../viewer-4x/vehicle-wrecks.js');
 const { DamageableVehicle } = await import('../viewer-4x/vehicle-damage.js');
 globalThis.fetch = async () => ({ ok: true, json: async () => [] });
 
+const { Aircraft } = await import('../viewer-4x/aircraft.js');
+const { stepFallingWrecks } = await import('../viewer-4x/world-vehicle-tick.js');
+
+// A banked plane shot down in level flight should pitch with the fall.
+{
+  const node = new THREE.Group();
+  node.position.y = 350;
+  node.rotation.z = 0.5;
+  const plane = new Aircraft(node, null, { cockpit: false });
+  plane.groundHeight = () => 0;
+  plane.state.velocity.set(0, 0, -75);
+  plane.fallingWreck = true;
+  const world = { falling: new Set([plane]) };
+  for (let i = 0; i < 90; i++) stepFallingWrecks(world, 1 / 30);
+  const nose = new THREE.Vector3(0, 0, -1).applyQuaternion(node.quaternion);
+  assert.ok(nose.y < -0.3, 'wreck pitches down');
+  assert.ok(nose.angleTo(plane.state.velocity) < 0.1, 'nose follows the descent');
+  assert.ok(Math.abs(node.rotation.z - 0.5) < 0.01, 'wreck retains its bank');
+}
+
 for (const water of [false, true]) for (const airborne of [false, true]) {
   const node = new THREE.Group();
   node.name = 'Spitfire';
