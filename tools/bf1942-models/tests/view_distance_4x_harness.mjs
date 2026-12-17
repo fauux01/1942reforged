@@ -6,7 +6,7 @@ import { installModuleHooks } from '../sim/env.mjs';
 
 const viewer = fileURLToPath(new URL('../viewer-4x/', import.meta.url));
 installModuleHooks(viewer);
-globalThis.location = { search: '?renderer=webgpu' };
+globalThis.location = { search: '' };
 Object.defineProperty(globalThis, 'navigator', { value: { gpu: {} } });
 const { createLevelSky } = await import('../viewer-4x/level-sky.js');
 const { levelFogRow } = await import('../viewer-4x/gfx-lab.js');
@@ -25,14 +25,23 @@ for (const file of files) {
   const preset = levelFogRow(level.level);
   const base = Math.max(level.drawDistance || page.DEFAULT_DRAW, preset?.end ?? 0);
   sky.viewOverride = null;
-  for (percent of [75, 100, 150]) {
+  for (percent of [75, 100, 150, 300, 800]) {
     sky.applyFar();
     sky.applyFog();
     assert.equal(sky.drawDistance(), base * percent / 100, file);
     assert.ok(page.camera.far > page.scene.fog.far, file);
     assert.ok(sky.drawDistance() >= page.scene.fog.far, file);
     assert.ok(page.scene.fog.near < page.scene.fog.far, file);
+    if (percent >= 100) {
+      const stretch = percent / 100;
+      assert.equal(page.scene.fog.near, preset?.start ?? level.fogStart * stretch, file);
+      assert.equal(page.scene.fog.far, preset?.end ?? level.fogEnd * stretch, file);
+    }
   }
+  page.optEntire.checked = true;
+  sky.applyFar();
+  assert.equal(page.camera.far, Math.max(4000, (level.worldSize || 2048) * 1.5), file);
+  page.optEntire.checked = false;
   sky.viewOverride = 210;
   sky.applyFar();
   sky.applyFog();

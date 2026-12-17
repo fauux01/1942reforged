@@ -252,7 +252,7 @@ export function createOptionsScreen({ host, onTab, root = '../', inGame = null, 
     ]), column([
       ['View', [
         sliderRow({ label: 'View distance', steps: VIEW_STEPS, value: v.viewDistance, format: x => `${x} %`, onChange: x => changeVideo({ viewDistance: x }),
-          about: { body: 'How far you see, against the level\'s own distance. Past 100 % the fog moves out with it.' } }),
+          about: { body: 'How far you see, against the level\'s own distance. Above 100 %, custom weather keeps its tuned fog distance.' } }),
         sliderRow({ label: 'Field of view', steps: [...FOV_STEPS], value: v.fieldOfView, format: x => `${x}°`, onChange: x => changeVideo({ fieldOfView: x }),
           about: { body: 'How wide the view is on foot. 57° is the original game\'s.' } }),
         sliderRow({ label: 'Render scale', steps: [...RENDER_SCALES], value: v.renderScale, format: x => `${x} %`, onChange: x => changeVideo({ renderScale: x }),

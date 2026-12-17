@@ -595,6 +595,7 @@ export function createLevelSky(page) {
   }
 
   function applyFar() {
+    const world = page.extras.worldSize || 2048;
     presetFog = GPU ? { ...GFX.fog, ...levelFogRow(page.extras.level) } : null;
     const draw = drawDistance();
     // The engine's far plane IS the view distance: with fog saturating there,
@@ -641,9 +642,10 @@ export function createLevelSky(page) {
     const lab = GFX.on ? GFX.fog : presetFog;
     if (lab) {
       if (!GPU || !fogByLaw()) {
-        const stretch = GPU ? fogStretch() : 1;
-        if (Number.isFinite(lab.start)) start = lab.start * stretch;
-        if (Number.isFinite(lab.end)) end = Math.max(lab.end * stretch, start + 1);
+        // Tuned ranges are absolute metres. Only the fallback scene fog
+        // above stretches with view distance, as it did before the cull fix.
+        if (Number.isFinite(lab.start)) start = lab.start;
+        if (Number.isFinite(lab.end)) end = Math.max(lab.end, start + 1);
       }
       // The tuner's own fog colour in place of the level's, where it has one.
       if (Array.isArray(lab.color)) base = lab.color;
