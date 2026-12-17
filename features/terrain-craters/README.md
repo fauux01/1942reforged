@@ -40,6 +40,15 @@ leaves dirt and a scorch on it, clears grass and throws stones around it.
   vertex's view ray (`positionNode`), not lifted straight up: a lift stood out
   over every crest seen edge-on and drew a dark line along it. Depth bias does
   nothing on this WebGPU path.
+- Fog: both layers draw with fog off and instead fade to their blend's no-op
+  by the ground's own fog factor (`fogAt` in fog-tsl.js: distance, height and
+  ground fog), corrected for a multiply on an already fogged pixel
+  (`c / (2 - c)`, a fog about twice as bright as the ground). Fog's own mix on
+  a multiply would tint the ground with the fog colour. The volumetric fog is a
+  post pass over the whole frame, so it covers the craters already.
+- The brown earth dirt (non-desert maps) is used at half its saturation, and
+  the crater's lifted core goes toward a grey dust: at full saturation over
+  Wake's bright ground it read orange, like embers. The sand keeps its colour.
 - Fires a blast lights on the ground (blast-fx.js) are lit before the dig;
   `blastFx.settle` sets them back down on the dug ground (map.html, after
   `craters.blast` returns 'dug'). Rotation and size per crater are in its texture

@@ -33,6 +33,7 @@ import { TERRAIN_DETAIL, DESERT, latticeShade } from './terrain-detail.js';
 import { clearGrassAt, flushGrassEdits, groundColourAt } from './grass.js';
 import { CRATER_TIERS, carve, keepMask } from './crater-carve.js';
 import { TERRAIN_SCAR } from './level-shading-tsl.js';
+import { fogAt } from './fog-tsl.js';
 
 const PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
 export const CRATERS = { on: PARAMS.get('craters') !== '0' };
@@ -114,9 +115,12 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = 4;
   }
-  let dirtMean = null;
+  let dirtMean = null, sat = 1;
   function useDirt(tex) {
     dirtMat.map = tex;
+    // The earth's brown at half its saturation (full, over a bright ground, read
+    // orange); the sand as it is.
+    sat = tex === dirtOf.sand ? 1 : 0.5;
     dirtMean = tex.userData.mean ?? null;
     const g = dirtMean ? DIRT_K / NORM : DIRT_K;
     dirtMat.color.setRGB(g, g, g);
@@ -135,6 +139,17 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
   const toward = (near) => positionGeometry.add(normalize(cameraPosition.sub(positionGeometry))
     .mul(clamp(distance(cameraPosition, positionGeometry).mul(0.004), near, 1.5)));
   const common = { transparent: true, depthWrite: false, side: THREE.DoubleSide };
+  // The ground under them is fogged already (scene.fogNode: distance, height and
+  // ground fog). Both layers fade to their blend's no-op by the same factor, so
+  // the fog covers a crater as it covers the ground; fog's own mix on a multiply
+  // would tint the ground with the fog colour instead. (Volumetric fog is a post
+  // pass over the frame: it covers them already.)
+  const { vec3, vec4, float, mix, materialColor, positionWorld, positionView } = THREE;
+  // A multiply on the fogged pixel scales the fog in it too: the right factor is
+  // the clear share of the ground's colour in that pixel, (1 - F) g / (that), not
+  // 1 - F. Taken for a fog about twice as bright as the ground: c / (2 - c).
+  const c0 = float(1).sub(fogAt(positionWorld, positionView.z.negate()).F);
+  const clear = c0.div(float(2).sub(c0));
   // The dirt is unlit (the ground is pre-lit too): a tint stands in for the sun.
   // The dirt multiplies the ground as drawn (its light, shadow and lightmap stay):
   // out = dst * (src + 1 - a), src = a * tex / mean * slope * tint, so a = 0 leaves
@@ -144,12 +159,14 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
     blendSrc: THREE.DstColorFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   dirtMat.positionNode = toward(0.03);
-  // The owner's picture as it is, multiplied (r169 on WebGPU drew nothing for a
-  // second custom blend; the built-in multiply works). No fog: a multiply in fog
-  // would darken it, and a scorch is a few pixels by the fog's start.
+  // out = dst * (src + 1 - a): src and a both to 0 is the ground untouched.
+  dirtMat.colorNode = vec4(materialColor.rgb.mul(clear), clear);
+  // The scorch picture as it is, multiplied (r169 on WebGPU drew nothing for a
+  // second custom blend; the built-in multiply works).
   const burnMat = new THREE.MeshBasicNodeMaterial({ ...common, map: burnTex, fog: false,
     blending: THREE.MultiplyBlending, premultipliedAlpha: true });
   burnMat.positionNode = toward(0.04);
+  burnMat.colorNode = vec4(mix(vec3(1), materialColor.rgb, clear), 1);
   for (const m of [dirtMat, burnMat]) m.forceSinglePass = true;
   const meshes = [new THREE.Mesh(geo, dirtMat), new THREE.Mesh(geo, burnMat)];
   meshes.forEach((m, i) => {
@@ -262,8 +279,9 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
       const t = Math.min(1, Math.max(0, (edge - d) / 0.55)), al = 0.95 * t * t * (3 - 2 * t);
       // Inside the bowl it lifts the scorch's dark core back toward the dirt.
       const w = Math.min(1, Math.max(0, (1 - d) / 0.75)), lift = 1 + LIGHTEN * w * w * (3 - 2 * w);
-      const [tr, tg, tb] = c.tint, q = al * lift / DIRT_K;
-      dirtCol.setXYZW(k, Math.min(1, q * tr), Math.min(1, q * tg), Math.min(1, q * tb), al);
+      // ...toward a grey dust as it lifts: brightening the brown as it is turned it orange.
+      const [tr, tg, tb] = c.tint, q = al * lift / DIRT_K, gy = (tr + tg + tb) / 3, u = 1.4 * (1 - sat) * w;
+      dirtCol.setXYZW(k, Math.min(1, q * (tr + (gy - tr) * u)), Math.min(1, q * (tg + (gy - tg) * u)), Math.min(1, q * (tb + (gy - tb) * u)), al);
     }
     const I = index.array, ib = c.slot * CELLS;
     let o = ib;
@@ -304,9 +322,10 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     groundColourAt(c.x, c.z).then(col => {
       if (!col || !dirtMean || !list.includes(c) || hfSeen !== hf) return;
       const lum = v => 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
-      const k = 0.85 * lum(col) / Math.max(1e-3, lum(dirtMean));
-      // Capped at 1.5: lifting a green ground's thin red and blue further shows magenta.
-      c.tint = col.map((v, i) => Math.min(1.3, Math.max(0.5, k * dirtMean[i] / Math.max(1e-3, v))));
+      const L = lum(dirtMean), target = dirtMean.map(v => L + (v - L) * sat);
+      const k = 0.85 * lum(col) / Math.max(1e-3, L);
+      // Kept near 1: lifting a green ground's thin red and blue further shows magenta, or orange.
+      c.tint = col.map((v, i) => Math.min(1.2, Math.max(0.7, k * target[i] / Math.max(1e-3, v))));
       drape(c, hf);
     });
   }
