@@ -89,11 +89,18 @@ export function createGpuPost(renderer, scene, camera, levelName) {
   const supp = uniform(0).onRenderUpdate((_, s) => { s.value = fx.suppress; });
   const gl = uniform(0).onRenderUpdate((_, s) => { s.value = fx.gLoad; });
   const sceneTex = texture(target.texture);
+  // Keep a non-finite HDR sample from spreading through the filter pyramids.
+  // Test exponent bits since fast-math can optimize away NaN comparisons.
+  const finiteRGB = THREE.wgslFn(`
+fn finiteRGB(c: vec3f) -> vec3f {
+  let exponent = bitcast<vec3u>(c) & vec3u(0x7f800000u);
+  return select(c, vec3f(0.0), exponent == vec3u(0x7f800000u));
+}`);
   // post-fx.js BRIGHT: capped at twice white, and only what is over the threshold (soft knee 0.25).
   // BloomNode's own high pass keeps a whole pixel once over it, so its threshold is 0 here.
   const bloomThr = live(() => g().bloomThreshold * GFX.bloomThreshold);
   const brightIn = Fn(() => {
-    const c = clamp(sceneTex.rgb, 0, 2);
+    const c = clamp(finiteRGB(sceneTex.rgb), 0, 2);
     const l = THREE.max(c.r, THREE.max(c.g, c.b));
     const k = clamp(l.sub(bloomThr).add(0.25).div(0.5), 0, 1);
     const w = THREE.max(k.mul(k).mul(0.25), l.sub(bloomThr)).div(THREE.max(l, 1e-4));
@@ -115,8 +122,9 @@ export function createGpuPost(renderer, scene, camera, levelName) {
   // post-fx.js DOWN (5 taps, a half step out) and UP (an 8-tap tent, `spread` half steps out, `base` added in).
   const halve = (rt, src) => {
     const t = uniform(new THREE.Vector2()), m = new NodeMaterial();
-    m.fragmentNode = vec4(tap(src, vec2(0), 4).add(tap(src, t.mul(vec2(-1, -1)))).add(tap(src, t.mul(vec2(1, -1))))
-      .add(tap(src, t.mul(vec2(-1, 1)))).add(tap(src, t.mul(vec2(1, 1)))).div(8), 1);
+    const avg = tap(src, vec2(0), 4).add(tap(src, t.mul(vec2(-1, -1)))).add(tap(src, t.mul(vec2(1, -1))))
+      .add(tap(src, t.mul(vec2(-1, 1)))).add(tap(src, t.mul(vec2(1, 1)))).div(8);
+    m.fragmentNode = vec4(src === target ? finiteRGB(avg) : avg, 1);
     return { rt, src, t, m };
   };
   const tentUp = (rt, src, base, spread) => {
@@ -324,10 +332,13 @@ export function createGpuPost(renderer, scene, camera, levelName) {
     const sEdge = smoothstep(mix(0.3, 0.04, supp), mix(0.62, 0.46, supp), length(dv0));
     const adsSoft = adsU.mul(smoothstep(0.16, 0.6, length(dv0)));
     const gv0 = smoothstep(mix(0.62, 0.06, gl), mix(0.62, 0.06, gl).add(mix(0.4, 0.55, gl)), length(dv0)).mul(step(0.005, gl));
-    const bt = max(max(max(supp.mul(sEdge), adsSoft.mul(0.24)), gv0.mul(gl)), scopeT).mul(blurOn);
-    c = mix(c, texture(sbDown[1].texture, uv).rgb, smoothstep(0, 0.1, bt));
-    c = mix(c, texture(sbDown[2].texture, uv).rgb, smoothstep(0.06, 0.24, bt));
-    c = mix(c, texture(sbUp[0].texture, uv).rgb, smoothstep(0.18, 0.62, bt)).toVar();
+    // runSceneBlur leaves its last frame bound when idle. Even a zero-weight
+    // mix can carry NaNs from that frame into the live picture.
+    const bt = max(max(max(supp.mul(sEdge), adsSoft.mul(0.24)), gv0.mul(gl)), scopeT);
+    let blurred = mix(c, texture(sbDown[1].texture, uv).rgb, smoothstep(0, 0.1, bt));
+    blurred = mix(blurred, texture(sbDown[2].texture, uv).rgb, smoothstep(0.06, 0.24, bt));
+    blurred = mix(blurred, texture(sbUp[0].texture, uv).rgb, smoothstep(0.18, 0.62, bt));
+    c = THREE.select(blurOn.greaterThan(0.5), blurred, c).toVar();
     if (edge) {
       // Aimed down the sights (ads-focus.js), the edges soft from a clear middle: post-fx.js's 24 reads on a golden-angle
       // spiral, where the blur is over half a pixel wide.
