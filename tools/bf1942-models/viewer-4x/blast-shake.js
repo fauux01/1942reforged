@@ -14,6 +14,7 @@
 // handful of sines, so it reads as a jolt and not as a wobble.
 
 import * as THREE from './vendor/three.module.js';
+import { gameNow } from './game-clock.js';
 
 export const BLAST_SHAKE = {
   on: true,
@@ -31,7 +32,7 @@ export const BLAST_SHAKE = {
 
 export function createBlastShake() {
   let amp = 0;          // degrees
-  let last = performance.now() / 1000;
+  let last = gameNow() / 1000;
   let phase = 0;
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const q = new THREE.Quaternion();
@@ -53,7 +54,7 @@ export function createBlastShake() {
     },
     /** Shake the drawn `camera`; returns the undo, or null when still. */
     view(camera) {
-      const now = performance.now() / 1000;
+      const now = gameNow() / 1000;
       const dt = Math.min(0.1, Math.max(0, now - last));
       last = now;
       if (amp < 0.01) { amp = 0; return null; }

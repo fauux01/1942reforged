@@ -45,6 +45,7 @@
 // tho, that's very cool").
 
 import * as THREE from './vendor/three.module.js';
+import { gameNow } from './game-clock.js';
 
 export const COCKPIT_MOTION = {
   on: true,
@@ -95,7 +96,7 @@ export function createCockpitMotion(page) {
   // with its rate.
   const neck = { roll: 0, rollV: 0, side: 0, sideV: 0, sink: 0, sinkV: 0 };
   let latSmooth = 0;
-  let last = performance.now() / 1000;
+  let last = gameNow() / 1000;
   const _pos = new THREE.Vector3();
   const _off = new THREE.Vector3();
 
@@ -140,7 +141,7 @@ export function createCockpitMotion(page) {
     },
     /** Turn the drawn `camera`; returns the undo, or null when not in a cockpit. */
     view(camera) {
-      const now = performance.now() / 1000;
+      const now = gameNow() / 1000;
       const dt = Math.min(0.1, Math.max(0, now - last));
       last = now;
       const plane = page.aircraft;

@@ -168,6 +168,13 @@ export function createPageInput(page) {
       else if (!page.optPilot.checked) page.openDeploy();
       return;
     }
+    // Hardcore: Enter on the death card goes straight to class selection.
+    if (page.hardcore && page.soldierDead && !page.deployActive()
+        && (e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) {
+      e.preventDefault();
+      page.openDeploy();
+      return;
+    }
     // Deploy owns Enter and 1-9 even when a sidebar INPUT/SELECT is focused:
     // otherwise Enter toggles `#onfoot` or activates RESUME and the commit
     // either never runs or is immediately undone into fly-through. Not while
@@ -273,7 +280,7 @@ export function createPageInput(page) {
     if (triggers.includes('c_PIShowScoreBoard')
         && !ctrlChord && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      if (!page.hardcore && !e.repeat && !page.deployActive() && !page.scoreboardOpen()) {
+      if (!e.repeat && !page.deployActive() && !page.scoreboardOpen()) {
         page.setScoreboard(true, false);
       }
       return;
@@ -517,7 +524,7 @@ export function createPageInput(page) {
       if (page.optOnFoot.checked && page.soldier) page.pickupKit?.();
     } else if (trigger === 'c_PIReload') reloadKey(false);
     else if (trigger === 'c_PIShowScoreBoard') {
-      if (!page.hardcore && !page.deployActive() && !page.scoreboardOpen()) page.setScoreboard(true, false);
+      if (!page.deployActive() && !page.scoreboardOpen()) page.setScoreboard(true, false);
     } else {
       // The menu row as the keyboard has it: seated it switches seats, on
       // foot it raises a kit slot.

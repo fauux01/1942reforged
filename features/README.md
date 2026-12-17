@@ -240,6 +240,7 @@ folder answers.
 | [capture-progress-rings](capture-progress-rings/README.md) | build | How does the page ring a control point being taken, which retail never does, and how close is its estimate to the server? |
 | [flag-hoist](flag-hoist/README.md) | build | How do the flags come down and go up their poles as a point is taken, which retail never shows, and by what rules? |
 | [play-fixes-2026-11-20](play-fixes-2026-11-20/README.md) | build | What five things did the owner's play test find (slope fall damage, shadow flicker in vehicles, seat-switch re-arming, a late sniper rifle, capturing from a vehicle), and how was each fixed? |
+| [play-fixes-2026-12-17](play-fixes-2026-12-17/README.md) | build | Hardcore's board, pause card, black death screen and first-person lock, a sniper eye shadow that keeps up, a pause that freezes look, ragdolls and timed effects, and the shoreline flicker from the air |
 | [spitfire-reflector-sight](spitfire-reflector-sight/README.md) | build | How does the Spitfire's reflector gunsight stand at infinity, dim off its axis and glow, with the owner's own trim and reticle? |
 | [hud-text-baseline-and-minimap-size](hud-text-baseline-and-minimap-size/README.md) | fix | Why was the minimap too wide and HUD text drawn too high? |
 | [vehicle-hud-level-art](vehicle-hud-level-art/README.md) | fix | Why did the Flettner's HUD show the flak gun, and how does a level's own menu art and vehicle HUD reach the pack? |

@@ -758,6 +758,8 @@ export function createLocalLook(page) {
    *  (`touch-controls.js` `feedLookVelocity`), not the mouse. */
   function lookDelta(dx, dy, source = null) {
     if (!dx && !dy) return;
+    // Paused (game-pause.js): only the free camera still looks.
+    if (page.paused?.() && (page.optPilot.checked || (page.optOnFoot.checked && page.soldier))) return;
     // P2's one necessary touch outside its owned-function list (see its final
     // report): a bare gun/seat root has no `view` (`VehicleCamera`) to turn at
     // all, and a nested seat of a vehicle that does (the Sherman's hull gunner)

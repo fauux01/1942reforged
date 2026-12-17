@@ -27,6 +27,7 @@
 import * as THREE from './vendor/three.module.js';
 import { tankRoundLaw, tankGunRow, loadedAmmo, TANK_GUNS } from './ballistics.js';
 import { barrelLaunch } from './round-launch.js';
+import { gameNow } from './game-clock.js';
 
 export const TANK_SIGHT = {
   on: TANK_GUNS.on,
@@ -93,7 +94,7 @@ export function createTankSight(page) {
   // --- state ----------------------------------------------------------------
   let want = false;      // Z
   let share = 0;         // 0 off .. 1 at the eyepiece
-  let lastAt = performance.now();
+  let lastAt = gameNow();
   let lastFwd = null;
   const eye = { x: 0, y: 0 };
   let optic = 0;
@@ -258,7 +259,7 @@ export function createTankSight(page) {
     /** In `draw3d`, with the other view hooks: the camera onto the gun's
      *  bore, narrowed. Returns the undo, or null. */
     view(camera) {
-      const now = performance.now();
+      const now = gameNow();
       const dt = Math.min(0.1, Math.max(1e-4, (now - lastAt) / 1000));
       lastAt = now;
       const group = sightGun();

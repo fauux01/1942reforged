@@ -43,6 +43,7 @@ import * as THREE from './vendor/three.module.js';
 import { barrelLaunch } from './round-launch.js';
 import { CG_PROJECTILES } from './static-index.js';
 import { FOCUS, splitPlanes } from './ads-focus.js';
+import { gameNow } from './game-clock.js';
 
 /** The layer the gun's near parts are drawn on, alone (with the lights). */
 const MG_FOCUS_LAYER = 22;
@@ -105,7 +106,7 @@ export function createMgFeel(page) {
   const euler = new THREE.Euler(0, 0, 0, 'YXZ');
   const UP = new THREE.Vector3(0, 1, 0);
 
-  let last = performance.now() / 1000;
+  let last = gameNow() / 1000;
   let lagYaw = null, lagPitch = 0;
   let jolt = 0, shots = 0, ads = 0, t = 0;
   let seatKey = null;
@@ -295,7 +296,7 @@ export function createMgFeel(page) {
 
     /** Turn the drawn view and the drawn gun; returns the undo, or null. */
     view(camera) {
-      const now = performance.now() / 1000;
+      const now = gameNow() / 1000;
       const dt = Math.min(0.1, Math.max(0, now - last));
       last = now;
       focusNow = null;

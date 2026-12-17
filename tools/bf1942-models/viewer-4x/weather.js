@@ -41,6 +41,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
 import { createFieldNode } from './weather-tsl.js';
+import { gameNow } from './game-clock.js';
 
 /** What the panel moves; all off by default. */
 export const WEATHER = {
@@ -363,7 +364,7 @@ export function createWeather(ctx) {
   // Accumulated in doubles; wrapped at 1000 boxes (5 x 200: every speed
   // class goes a whole number of boxes in it), so f32 keeps millimetres.
   let fall = 0, driftX = 0, driftZ = 0;
-  let last = performance.now();
+  let last = gameNow();
   let clock = 0;
   // Cover: the last probe's answer, and the column eased toward it.
   let probeAt = 0, covered = false, roof = 0, clear = 0;
@@ -409,7 +410,7 @@ export function createWeather(ctx) {
       };
     },
     tick(camera) {
-      const now = performance.now();
+      const now = gameNow();
       const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
       last = now;
       clock = (clock + dt) % 3600;

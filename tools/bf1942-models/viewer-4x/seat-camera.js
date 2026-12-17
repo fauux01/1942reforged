@@ -74,6 +74,8 @@ export function createSeatCamera(page) {
   }
   const serverSettings = new ServerSettings(
     readServerSettings(page.params, pageStorage()), pageStorage());
+  // Hardcore is first person only: no chase, front or fly-by in any seat.
+  if (page.hardcore) serverSettings.adopt({ externalViews: false });
   for (const [id, key] of [
     ['srv-external-views', 'externalViews'],
     ['srv-nose-cam', 'allowNoseCam'],
@@ -123,7 +125,10 @@ export function createSeatCamera(page) {
     subject.seatControl = seat.activeSeatId;
     const info = seat.seatInfo(seat.activeSeatId);
     const eyeNode = seat.cameraNode();
-    const nose = noseCamOffset(info?.camera?.name, info?.camera?.userData?.cameraView);
+    // Hardcore keeps a pilot in his cockpit: an aircraft's nose cam takes the
+    // airframe away (a tank's is its gunner's sight, inside the hull, and stays).
+    const nose = page.hardcore && page.aircraft ? null
+      : noseCamOffset(info?.camera?.name, info?.camera?.userData?.cameraView);
     const modes = seatViewModes({
       cvm: info?.cameraViewModes, nose: !!nose, settings: serverSettings,
     });

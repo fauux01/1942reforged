@@ -488,3 +488,9 @@ nodes shared one binding: the grime layer sampled the reticle sheet at its own,
 more trailing offset and drew a second reticle. The grime mask now has its own
 stand-in. Checked on Wake as the US scout (No4): one reticle, steady over
 several frames; blanking the reticle had taken both copies away before.
+
+## The eye shadow dialled back (2026-12-17)
+
+`SCOPE_FEEL.shadow` rate 6, gain 1.8, max 0.6 (was 3.2, 5, 1.6): the black
+gradient blacked the scope out unless the mouse moved slowly. A third of the
+trail, caught up twice as fast. Numbers in `features/play-fixes-2026-12-17`.

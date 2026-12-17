@@ -67,7 +67,10 @@ export const SCOPE_FEEL = {
     /** The reticle's smear: px of blur per screen height a second the view
      *  moves, and the most; and at a run. */
     smear: 1.4, smearMax: 6, walkSmear: 4 },
-  shadow: { rate: 3.2, gain: 5, max: 1.6, walk: 1.1,
+  // The eye shadow trailed a turn by ~1.5x its speed and blacked the scope
+  // out on any but a slow pan (2026-12-17): a third of the trail, caught up
+  // about twice as fast, and never more than part-way across.
+  shadow: { rate: 6, gain: 1.8, max: 0.6, walk: 1.1,
     /** The hole's radius at rest, as a share of the window's (past the
      *  tube's own worn edge, which shows), and its soft edge. */
     hole: 1.3, feather: 0.2,

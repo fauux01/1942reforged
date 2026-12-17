@@ -13,12 +13,14 @@
 // Its own clock (`performance.now`, seconds), so callers on different clocks
 // (the bots' sim, the page's frame) agree; no `three`, no DOM.
 
+import { gameNow } from './game-clock.js';
+
 /** How a screen grows and fades (s): to full radius over `swell`, thinning
  *  over the last `thin`. Below `minShare` of its radius it hides nothing. */
 export const SMOKE_SCREEN = { swell: 4, thin: 8, minShare: 0.35 };
 
 const screens = [];   // { x, y, z, radius, from, until }
-const clock = () => (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+const clock = () => gameNow() / 1000;
 
 /** A screen at `at` ([x, y, z]), `radius` m, from now for `seconds`. */
 export function addSmokeScreen(at, radius, seconds, now = clock()) {

@@ -457,7 +457,10 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
     const strand = float(1).sub(smoothstep(0, 6, reach)).mul(0.26);
     const shore = !has.depth ? float(0) : mix(max(broad, strand), froth, detail)
       .mul(float(1).sub(smoothstep(12, 25, reach)))
-      .mul(float(1).sub(smoothstep(3, 8, depth)));
+      .mul(float(1).sub(smoothstep(3, 8, depth)))
+      // Clear at the waterline itself: opaque foam there showed every depth-test flip between the sea and the sand,
+      // worst from a seat's 0.1 m near plane (2026-12-17, features/water-look).
+      .mul(smoothstep(0.0, 0.6, depth));
     // The hulls' foam, broken into streaks and patches by the ripples, thinning to lace as it fades.
     const lace = r3.b.mul(0.55).add(r2.b.mul(0.45)).toVar();
     // Broken up at any strength: thick water reads as white with dark gaps, thin as lace, and the steep crests of
@@ -474,7 +477,7 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
     if (ocean) alpha = max(alpha, smoothstep(0.3, 1.6, depthSoft).mul(0.7));
 
     // Fade the hard intersection with the sand as it becomes subpixel.
-    if (has.depth) alpha = max(foam, alpha.mul(mix(smoothstep(0, 0.8, depth).mul(0.64).add(0.36), float(1), detail)));
+    if (has.depth) alpha = max(foam, alpha.mul(mix(smoothstep(0, 0.8, depth), float(1), detail)));
     const fogF = clamp(dist.sub(fogNear).div(max(fogFar.sub(fogNear), 0.001)), 0, 1);
     col = min(col, vec3(4.0));
     col = mix(col, vec3(fogColor), fogF);

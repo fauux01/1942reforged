@@ -608,7 +608,8 @@ export function createRagdoll(root, { velocity = null, hit = null, feetY = null,
     },
     /** One frame: the joints stepped (unless asleep) and the bones put on them. */
     step(dt) {
-      if (asleep) return;
+      // dt 0 (the game paused) is no step: Verlet would carry the velocity on.
+      if (asleep || !(dt > 0)) return;
       const h = Math.min(dt, 1 / 20);
       age += h;
       simulate(h);

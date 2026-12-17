@@ -462,7 +462,9 @@ export function createLocalPlayer(page) {
   // Local mod: 4.5 s, not 3: the death cam turns to the killer after the
   // fall (soldier-view.js `KILLER_SHOT`), and that needs a moment to read.
   const DEATH_CAM_BEAT = 4.5;
-  const deathDelay = () => page.hardcore ? 0.55 : localPlayer.deathCamShot.beat;
+  // Hardcore: the death card's time on black before the spawn screen opens
+  // by itself (Enter opens it sooner, page-input.js).
+  const deathDelay = () => page.hardcore ? 4 : localPlayer.deathCamShot.beat;
   const deathCamPos = new THREE.Vector3();
 
   // How the death cam is framed, and for how long. Three settings, because the

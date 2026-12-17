@@ -37,6 +37,7 @@
 // holder's cloth. `?flaghoist=0` turns it off.
 
 import { showTeamCloth, teamClothsOf } from './flag-cloth-teams.js';
+import { gameNow } from './game-clock.js';
 
 export const FLAG_HOIST = {
   on: typeof location === 'undefined' || new URLSearchParams(location.search).get('flaghoist') !== '0',
@@ -115,7 +116,7 @@ export function createFlagHoist(page) {
       if (!root) return;
       if (!FLAG_HOIST.on) { if (points.size) reset(); return; }
       const step = Math.max(0, dt) * FLAG_HOIST.speed;
-      const now = performance.now() / 1000;
+      const now = gameNow() / 1000;
       for (const flag of page.flags?.() ?? []) {
         if (flag?.controlPointName == null) continue;
         const st = stateOf(flag, now);

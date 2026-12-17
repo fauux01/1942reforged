@@ -223,3 +223,10 @@ Measured holding a Corsair 8 m over open sea in the chase view:
 pixels that flash bright and back in consecutive frames fell from 5.2 to
 1.1 per 10,000 across the lower two thirds of the screen.
 
+
+## The shore flickering from a seat (2026-12-17)
+
+Still flickered from aircraft: the opaque shore foam at the waterline showed
+the sea/sand depth-test flips, made worse by the seats' 0.1 m near plane. The
+foam now fades in over the first 0.6 m of depth and the far water's alpha
+floor at the line is gone. Numbers in `features/play-fixes-2026-12-17`.

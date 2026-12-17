@@ -528,7 +528,8 @@ export function createSoldierView(page) {
   // the result is not good enough. What they frame is `footBody` below -- the
   // soldier's own pose rig, played from the game's own clips -- and
   // `footCanopy`, the `Parachute` child the soldier has always carried.
-  const SOLDIER_3P_VIEWS = !page.params.has('no-soldier3p');
+  // Hardcore is first person only: no chase view on foot or under the canopy.
+  const SOLDIER_3P_VIEWS = !page.params.has('no-soldier3p') && !page.hardcore;
   // A standing soldier had no external view from 2026-09-26 (F11 and C, both
   // beside the keys the owner walks with, were taking him out of first person
   // mid-stride; `features/viewer-foot-first-person`). Since 2026-10-15 he has

@@ -1042,6 +1042,7 @@ if (postFx && renderQuery.get('perf') === '1') window.__postFx = postFx;
 renderer.info.autoReset = false;
 const stage = document.getElementById('stage');
 stage.appendChild(renderer.domElement);
+renderer.domElement.classList.add('bf-view');
 
 // A lost context, survived without a reload (gl-context.js,
 // features/webgl-context-restore). Under GPU load Chrome drops the context
@@ -1847,7 +1848,7 @@ const seatCamera = createSeatCamera(bag(
     get isTouchDevice() { return isTouchDevice; },
     get optOnFoot() { return optOnFoot; }, get optPilot() { return optPilot; },
     get params() { return params; },
-    prepareCockpit,
+    prepareCockpit, hardcore,
   },
 ));
 const localLook = createLocalLook(bag(
@@ -1865,6 +1866,7 @@ const localLook = createLocalLook(bag(
     // Local mod (features/bot-performance-plan): the eye, for the hulls'
     // still test (`hullHoldsStill`).
     get camera() { return camera; },
+    paused: () => { try { return gamePause.paused; } catch { return false; } },
   },
 ));
 // The profile's mouse settings, once there is a look stage to take them.
@@ -5031,15 +5033,24 @@ function setCinematic(level, { quiet = false } = {}) {
     body.bf-hardcore #hurt-vignette,
     body.bf-hardcore #spawn-timer { visibility: hidden !important; }
 
-    body.bf-blackout::after { content: ''; position: fixed; inset: 0; background: black;
-      pointer-events: none; z-index: 2147483647; }
-  ` + ['#minimap', '#nametag-canvas', '#console-readout', '#scout-canvas', '#comms-canvas', '#gfx-sun-tuner', '.ui-paused', '.hm-screen',
+    body.bf-blackout #stage { background: black; }
+    body.bf-blackout .bf-view, body.bf-blackout #flare-canvas, body.bf-blackout #scout-canvas,
+    body.bf-blackout #nametag-canvas, body.bf-blackout #hud-canvas { visibility: hidden !important; }
+    body.bf-cinematic:not(.bf-hardcore) .ui-paused { visibility: hidden !important; }
+  ` + ['#minimap', '#nametag-canvas', '#console-readout', '#scout-canvas', '#comms-canvas', '#gfx-sun-tuner', '.hm-screen',
     '.pts-banner', '.st-panel', '.entry-prompt', '.help-tooltip', '.bf-hud-note']
     .map(id => `body.bf-cinematic ${id}`).join(', ') + ' { visibility: hidden !important; }\n'
     + 'body.bf-cinematic-all #crosshair, body.bf-cinematic-all #tank-sight, body.bf-cinematic-all #launcher-sight { visibility: hidden !important; }';
   document.head.appendChild(style);
 }
 setCinematic(cinematic);
+// Hardcore: what a death shows before the spawn screen opens by itself.
+const hardcoreDeathCard = document.createElement('div');
+hardcoreDeathCard.className = 'ui-paused bf-death-card';
+hardcoreDeathCard.hidden = true;
+hardcoreDeathCard.setAttribute('role', 'status');
+hardcoreDeathCard.innerHTML = '<b>You died</b><span><span class="ui-key">Enter</span>Class selection</span>';
+stage.append(hardcoreDeathCard);
 addEventListener('keydown', e => {
   if (e.code !== 'KeyH' || e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
   // Typing an H into a field is not the key: a text field's. A slider, a
@@ -5963,6 +5974,9 @@ function frameBody(frameDt) {
   // free cam still work, im making loading screens").
   const paused = gamePause.paused;
   const dt = paused ? 0 : frameDt;
+  // No look piles up behind the pause to land on resume (touch, pad and mouse
+  // all feed this stage); the free camera turns directly, not through it.
+  if (paused) localLook.mouseInput.reset();
   // The joystick is sampled once a frame with the rest of the devices: its
   // button edges dispatch through pageInput's trigger bodies, and its axes
   // are read by `controls.axis` from the sampling below. Absent pad, absent
@@ -6738,9 +6752,13 @@ function presentWorld(step, dt) {
 /** The draw phase: the 3D frame, the viewmodel over it, and the 2D surfaces
  *  drawn beside the HUD (the deploy screen, the scoreboard, the maps). */
 function draw(dt) {
-  if (hardcore) document.body.classList.toggle('bf-blackout',
-    !!(localPlayer.soldierDead || localPlayer.soldierArmor?.destroyed) &&
-    !deployScreen.deployActive() && !pageConsole.escMenuUp);
+  // Hardcore: dead, the 3D view is hidden rather than covered, so the death
+  // card, the spawn screen and the pause card stand on black over it.
+  if (hardcore) {
+    const dead = !!(localPlayer.soldierDead || localPlayer.soldierArmor?.destroyed);
+    document.body.classList.toggle('bf-blackout', dead);
+    hardcoreDeathCard.hidden = !dead || deployScreen.deployActive() || gamePause.paused;
+  }
   // The 3D passes only while the context is up and warm (gl-context.js);
   // the 2D surfaces below draw through a loss.
   // The name tags draw inside draw3d, off the camera the world was drawn

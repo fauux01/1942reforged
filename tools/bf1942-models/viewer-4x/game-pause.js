@@ -12,6 +12,7 @@
 // `toggleGamePause`, and the replay has its own play / pause.
 
 import { useTheme } from './ui/stage.js';
+import { setClockPaused } from './game-clock.js';
 
 /**
  * @param {object} page
@@ -37,6 +38,7 @@ export function createGamePause(page) {
     if (on && !page.allowed()) return false;
     paused = on;
     card.hidden = !on;
+    setClockPaused(on);
     const ctx = page.audioContext?.();
     if (ctx) (on ? ctx.suspend() : ctx.resume()).catch?.(() => {});
     return paused;
