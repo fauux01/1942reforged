@@ -1364,7 +1364,9 @@ export class Aircraft extends Vehicle {
     if (speed > 1e-9) {
       _flow.copy(v).applyQuaternion(_qi);
       _force.set(_flow.x * ax, _flow.y * ay, _flow.z * az).applyQuaternion(this.state.orientation);
-      accel.addScaledVector(_force, -k.drag * speed / k.mass);
+      // A burning wreck carries its momentum through the short fall. Keep
+      // angular damping and contact impulses intact, soften only body drag.
+      accel.addScaledVector(_force, -k.drag * speed / k.mass * (this.fallingWreck ? 0.16 : 1));
     }
     if (!moment) return;
     const w = this.state.angularVelocity;
@@ -1831,8 +1833,12 @@ export class Aircraft extends Vehicle {
     // thrust does not fade with altitude — it grows, because a high aircraft's
     // propeller does not know how fast it is going. The 1000 m ceiling is a
     // lift ceiling only.
-    if (this.engineLaw) this.lawThrust(h);
-    else this.noseThrust();
+    // Zero throttle still produces negative thrust at speed. A broken
+    // propeller no longer acts as the live engine's airbrake.
+    if (!this.fallingWreck) {
+      if (this.engineLaw) this.lawThrust(h);
+      else this.noseThrust();
+    }
 
     // Anything the body carries that is neither a surface nor an engine. Empty
     // for an aircraft; a ship's eight `FloatingBundle`s are here, and because

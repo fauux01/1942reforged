@@ -51,7 +51,7 @@ import { playerPosition } from './bot-sense.js';
 import { clearInfantryShot } from './bot-plans.js';
 import { SAI, StrategicLayer, StrategicAI, StrategicCommand } from './strategic.js';
 import { openNavByGeometry } from './nav-open.js';
-import { roundHit } from './soldier-death.js';
+import { roundHit, hardcoreHitDamage } from './soldier-death.js';
 import { meetSoldier } from './skeleton-hit.js';
 import { barrelRays } from './bot-barrels.js';
 import { botDeviate, botInputIndex, declaredBarrels, deviationIndex, footInputIndex } from './bot-deviation.js';
@@ -1653,6 +1653,7 @@ export function createBotReferee(env) {
     if (opts.hit) armor.lastHit = opts.hit;
     if (bot?.vehicle && !opts.hit?.seated && damage < 1e5
         && env.damageHull?.(bot, damage, { ...opts, attackerId })) return;
+    if (env.hardcore && !opts.splash) damage = hardcoreHitDamage(damage, opts.hit, armor.maxHitPoints);
     const lost = armor.damage(damage);
     // Local mod: `raw`, the round's whole damage before his hit points capped
     // it (the gore's overkill, gore.js).
@@ -2082,4 +2083,13 @@ export function createBotReferee(env) {
   };
 
   return referee;
+}
+
+// Interleave the two sides so spawn order and AI slots stay distributed.
+// At half strength this preserves the original friendly-first alternation.
+export function matchBotTeams(count, friendly, percent) {
+  const share = percent == null || percent === '' || !Number.isFinite(+percent) ? 50 : Math.max(0, Math.min(100, +percent));
+  const own = Math.round(count * share / 100);
+  return Array.from({length:count}, (_, i) =>
+    Math.round((i+1)*own/count) > Math.round(i*own/count) ? friendly : 3-friendly);
 }

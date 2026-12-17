@@ -95,20 +95,24 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
     .mul(smoothstep(0.0, 0.08, t.y)).mul(float(1).sub(smoothstep(0.92, 1.0, t.y)));
 
   // Where the vertex goes: the disc follows the camera, the long waves lift it.
+  // Same depth phase in both stages. The white front travels with the lift.
+  const breaker = (p, depth) => sin(depth.mul(3.4).add(uTime.mul(1.5))
+    .add(sin(dot(p, vec2(0.067, 0.043))))).mul(0.5).add(0.5);
   const worldPos = Fn(() => {
     const base = modelWorldMatrix.mul(vec4(positionLocal, 1)).xyz.toVar();
     const wx = base.x.add(cameraPosition.x).toVar();
     const wz = base.z.add(cameraPosition.z).toVar();
     const p = vec2(wx, wz);
     const depth = has.depth ? seaDepthAt(vec2(p.x, p.y.negate()).div(uWorldSize), true).mul(uMaxDepth) : uMaxDepth;
-    const dist = length(p.sub(vec2(cameraPosition.x, cameraPosition.z)));
+    const horizontal = length(p.sub(vec2(cameraPosition.x, cameraPosition.z)));
+    const dist = length(vec3(wx, base.y, wz).sub(cameraPosition)).toVar();
     const fade = (WATER_STABLE
       ? smoothstep(1.5, 9.0, depth).mul(float(1).sub(smoothstep(120.0, 380.0, dist)))
       : smoothstep(0.4, 7.0, depth).mul(float(1).sub(smoothstep(260.0, 700.0, dist)))).toVar();
     let mx = float(0), my = float(0), mz = float(0);
     // The swell and chop scales lift and push the vertex, each read at the mip of the rings' spacing there.
     if (ocean) for (const c of [0, 1]) {
-      const lod = max(float(0), log2(dist.mul(0.006).div(ocean.L[c] / OCEAN_FFT.N)));
+      const lod = max(float(0), log2(horizontal.mul(0.006).div(ocean.L[c] / OCEAN_FFT.N)));
       const a = texture(ocean.dispV[c], p.mul(ocean.invL[c])).level(lod);
       const k = uSwell.mul(fade).mul(OCEAN_FFT.lift);
       mx = mx.add(a.x.mul(k)); my = my.add(a.y.mul(k)); mz = mz.add(a.z.mul(k));
@@ -127,7 +131,12 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
       const t = simUv(p).toVar();
       my = my.add(sim.sample(t, float(0)).r.mul(simIn(t)));
     }
-    return vec3(wx.add(mx), base.y.add(my), wz.add(mz));
+    if (!has.depth) return vec3(wx.add(mx), base.y.add(my), wz.add(mz));
+    const crest = breaker(p, depth).toVar();
+    const runup = crest.mul(crest).mul(0.26).sub(0.055).mul(uSwell)
+      .mul(float(1).sub(smoothstep(1.5, 3.5, depth)))
+      .mul(float(1).sub(smoothstep(24, 72, dist)));
+    return vec3(wx.add(mx), base.y.add(my).add(runup), wz.add(mz));
   });
 
   const material = new MeshBasicNodeMaterial();
@@ -405,11 +414,16 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
       ? float(1).sub(smoothstep(0.05, 0.45, oJ)).mul(smoothstep(0.35, 0.65, capNoise)).mul(deepShare).mul(near).mul(uFoam).mul(0.85)
       : smoothstep(0.66, 0.82, crest.div(max(uSwell, 0.05)).add(capNoise.sub(0.5).mul(0.5)).add(gust.sub(1.0).mul(0.2)))
       .mul(smoothstep(0.5, 0.62, capNoise)).mul(deepShare).mul(near).mul(uFoam).mul(0.7);
-    const bands = sin(depth.mul(3.2).add(uTime.mul(0.85)).add(r1.b.mul(6.0))).mul(0.5).add(0.5);
+    const bands = breaker(pw, depth);
+    const detail = float(1).sub(smoothstep(0.24, 1.15, footprint))
+      .mul(float(1).sub(smoothstep(75, 270, dist)));
     const edge = float(1).sub(smoothstep(0.1, 1.9, depth.add(r2.b.sub(0.5).mul(1.1))));
     const foamN = r3.b.mul(0.5).add(r2.b.mul(0.5)).add(edge.mul(0.28)).toVar();
     const foamAa = WATER_STABLE ? fwidth(foamN) : float(0);
-    const shore = edge.mul(shoreSide).mul(bands.mul(0.55).add(0.45)).mul(smoothstep(float(0.42).sub(foamAa), float(0.62).add(foamAa), foamN));
+    const broken = smoothstep(float(0.49).sub(foamAa), float(0.85).add(foamAa), foamN);
+    const front = smoothstep(0.62, 0.96, bands.add(r1.b.sub(0.5).mul(0.32)));
+    const shore = !has.depth ? float(0) : shoreSide.mul(mix(float(1).sub(smoothstep(0, 2.6, depth)).mul(0.19),
+      edge.mul(front.mul(0.84).add(0.16)).mul(broken), detail));
     // The hulls' foam, broken into streaks and patches by the ripples, thinning to lace as it fades.
     const lace = r3.b.mul(0.55).add(r2.b.mul(0.45)).toVar();
     // Broken up at any strength: thick water reads as white with dark gaps, thin as lace, and the steep crests of
@@ -425,6 +439,8 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
     // the plain sand under them, seen through almost clear water, read as a still painting.
     if (ocean) alpha = max(alpha, smoothstep(0.3, 1.6, depthSoft).mul(0.7));
 
+    // Fade the hard intersection with the sand as it becomes subpixel.
+    if (has.depth) alpha = alpha.mul(mix(smoothstep(0, 0.8, depth).mul(0.64).add(0.36), float(1), detail));
     const fogF = clamp(dist.sub(fogNear).div(max(fogFar.sub(fogNear), 0.001)), 0, 1);
     col = min(col, vec3(4.0));
     col = mix(col, vec3(fogColor), fogF);

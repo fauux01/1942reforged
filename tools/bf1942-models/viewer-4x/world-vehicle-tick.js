@@ -23,31 +23,13 @@ import { ThrowCharge } from './throw-charge.js';
  * engine's zero, the throttle spool is pinned at 0, and the flight model gets
  * the same one `integrate` a tick the pilot's tick gave it.
  *
- * The airframe's own integration is kept — its attitude and momentum are its
- * own, and the crash test reads the same state — but a destroyed hull is a
- * dead object, so it is not allowed to fly: `FALL_MIN_SINK` forbids holding
- * altitude or climbing. Zeroing the controls alone is not enough, which the
- * report that prompted this settled: a downed BF109 over Bocage kept flying,
- * climbing first and then gliding at 30-46 m/s for 45 s from 200 m, so the
- * wreck landed a kilometre from where it was shot down and the intact model
- * was the only thing anyone saw come down.
+ * With lift gone, the aircraft's own gravity bends the flight path. Adding a
+ * second sink acceleration and horizontal brake here made kills drop vertically.
  *
  * The inputs are forced every tick rather than once, because the surfaces are
  * servos with their own rates: a stick left where it was at the moment of the
  * kill would hold that deflection until the wreck hit the ground.
  */
-
-/** The sink a dead hull is held to, m/s. Well past any glide the airframe can
- *  hold, so a wreck comes down where it was killed; small enough that the
- *  descent still carries its forward speed and reads as a falling aeroplane. */
-const FALL_MIN_SINK = 30;
-
-/** How fast a dead hull's forward speed bleeds off, per second. Not a glide:
- *  a wreck that keeps 60 m/s for the whole descent still lands half a map
- *  away, which is the same "it just flew away" the sink floor is there to
- *  stop. */
-const FALL_DRAG = 0.25;
-const FALL_SINK_ACCEL = 14;
 
 /**
  * A wreck makes no lift. `aircraft.js` evaluates every surface's lift each
@@ -140,30 +122,9 @@ export function stepFallingWrecks(world, dt) {
     // the seat emptied, and a wreck's engine is dead rather than idling.
     vehicle.state.throttle = 0;
     killLift(vehicle);
-    // Sink first, integrate second. `aircraft.js` computes lift from the flow
-    // over the wing, so a wreck already moving down gets its "lift" downward:
-    // clamping AFTER the integration left the airframe's own lift to fight the
-    // floor for the rest of the tick, and a 109 killed at 200 m still came down
-    // at 11 m/s instead of the 18 the floor asks for.
-    const velocity = vehicle.state.velocity;
-    const bleed = Math.max(0, 1 - FALL_DRAG * dt);
-    if (velocity) {
-      sinkToward(velocity, dt);
-      velocity.x *= bleed;
-      velocity.z *= bleed;
-    }
     vehicle.integrate(dt);
     holdOnLaunchRail(vehicle);
-    // And again after: the floor holds even if the tick's own forces pushed the
-    // hull back up.
   }
-}
-
-/** Local mod: a dead plane's vertical speed eases down to the minimum sink, at
- *  gravity's pace. Setting it outright flung a plane killed in a climb at the
- *  ground in one tick, as if something had hit it (the owner). */
-function sinkToward(velocity, dt) {
-  if (velocity.y > -FALL_MIN_SINK) velocity.y = Math.max(-FALL_MIN_SINK, velocity.y - FALL_SINK_ACCEL * dt);
 }
 
 /**

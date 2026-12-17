@@ -834,9 +834,10 @@ export function createVehicleHits(page) {
   const HULL_BLAST = { radius: 8, share: 0.8, lift: 1 };
 
   /** A hull just died at `at` (`{x,y,z}`); `attacker` killed it, or null. */
-  function hullDeathBlast(vehicle, at, attacker = null) {
+  function hullDeathBlast(vehicle, at, attacker = null, how = null) {
     if (!at || ![at.x, at.y, at.z].every(Number.isFinite)) return [];
     const R = HULL_BLAST.radius;
+    const share = how?.plane && !how.air && !how.water ? 1.8 : HULL_BLAST.share;
     // A metre over the hull's origin, where its fireball stands (`e_ExplGas`
     // at 0/1.2/0 on a Willys): from the origin, at the ground, the rays to a
     // man a few metres off grazed the terrain and found him in cover.
@@ -856,7 +857,7 @@ export function createVehicleHits(page) {
       // Cover only: the engine caps a standing man at 0.5 (`MAX_EXPOSURE`),
       // which would halve this blast for anyone on his feet in the open.
       const seen = Math.min(1, raw / (MAX_EXPOSURE[target.pose ?? 0] || 1));
-      const amount = HULL_BLAST.share * armor.maxHitPoints * (1 - distance / R) * seen;
+      const amount = share * armor.maxHitPoints * (1 - distance / R) * seen;
       if (!(amount > 0)) continue;
       const hit = { target, amount, raw: amount, distance, exposure: seen };
       throwSoldier(hit, record);

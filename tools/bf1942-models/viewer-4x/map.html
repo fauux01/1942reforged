@@ -413,7 +413,8 @@ if (/^\d+$/.test(new URLSearchParams(location.search).get('seed') ?? '')) {
        AND the in-game HUD while a server wave is awaited (authority mode). -->
   <canvas id="spawn-timer" aria-hidden="true" hidden></canvas>
   <canvas id="console-canvas" aria-hidden="true" hidden></canvas>
-  <div id="crosshair" hidden><span class="ch-pic"></span><span class="ch-dot"></span><span class="ch-n"></span><span class="ch-s"></span><span class="ch-w"></span><span class="ch-e"></span></div>
+  <div id="vehicle-speed" class="bf-hud-note" hidden></div>
+  <div id="crosshair" hidden><i id="tank-cursor" hidden></i><span class="ch-pic"></span><span class="ch-dot"></span><span class="ch-n"></span><span class="ch-s"></span><span class="ch-w"></span><span class="ch-e"></span></div>
   <div id="gl-lost" hidden>
     <div class="gl-lost-card">
       <div class="gl-lost-title" id="gl-lost-title">Graphics context lost</div>
@@ -579,7 +580,7 @@ import { installReplaySocial } from './replay-social.js';
 import { Armor } from './armor.js';
 import { loadHudPaths } from './hud-pack.js';
 import { VehicleRegistry } from './vehicle-instance.js';
-import { createBotReferee } from './bot-referee.js';
+import { createBotReferee, matchBotTeams } from './bot-referee.js';
 import { createBodyLink, CALLS as AI_CALLS } from './ai-brain.js';
 import { createBotRounds } from './bot-rounds.js';
 import { botWeaponData as botWeaponDataOf } from './bot-barrels.js';
@@ -700,6 +701,7 @@ if (new URLSearchParams(location.search).has('shots')) window.__hurtVignette = h
 // Local mod (modern-hud.js, ui/hud-modern.js): the new in-game HUD, with the
 // new UI (`?classicui=1` or `?modernhud=0` keep the retail HUD whole).
 const modernHud = modernUi(new URLSearchParams(location.search)) ? createModernHudFeed({
+  get hardcore() { return hardcore; },
   comms: () => { try { return comms; } catch { return null; } },
   gameHud: () => { try { return hudFeed?.gameHud ?? null; } catch { return null; } },
   sprite: key => { try { return hudFeed?.sprite?.(key) ?? null; } catch { return null; } },
@@ -1269,6 +1271,8 @@ try {
  *  Set here, before the level loads, so a match never flashes a bar it is about
  *  to drop; the spawn screen, which the flythrough can open too, refines it in
  *  `paintPlayingShell` below. */
+const hardcore = params.get('hardcore') === '1' && !['room','sidecar','replay'].some(k => params.has(k));
+document.body.classList.toggle('bf-hardcore', hardcore);
 const IN_MATCH = params.has('team') || params.has('room') || params.has('sidecar');
 /** A recorded round to watch (`?replay=`) owns the screen the way a match does
  *  (features/round-replay-ux), from its loading screen on. */
@@ -1383,6 +1387,7 @@ controls.onChange(({ reason }) => {
 window.__profileSync = profileSync;
 
 const pageInput = createPageInput(bag(
+  { hardcore },
   from(() => comms, `keydown:radioKeydown sayCaptures:chatCaptures sayKeydown:chatKeydown
     sayOpen:chatOpen`),
   from(() => controls, `activeCodes codeTriggers kblockKeys`),
@@ -1728,6 +1733,7 @@ const vehicles = new VehicleRegistry({
 const seatWorldPos = new THREE.Vector3();
 const audioSeatKey = playerId => (playerId === LOCAL_PLAYER ? 'local' : `bot:${playerId}`);
 const localPlayer = createLocalPlayer(bag(
+  { hardcore },
   from(() => controls, `axis held`),
   from(() => deployScreen, `deployActive`),
   from(() => footBodies, `syncFootBody`),
@@ -1995,7 +2001,7 @@ const wrecks = createVehicleWrecks(bag(
     // Stationary_browning carry no explosion (objects.con), so the men round
     // one are not hurt when it dies (the owner, 2026-12-04: "No, remove it").
     get hullDeathBlast() { return (v, at, by, how = null) =>
-      how && !how.plane && vehicleTier(how.kind, how.name ?? '') === null ? [] : vehicleHits?.hullDeathBlast?.(v, at, by); },
+      how && !how.plane && vehicleTier(how.kind, how.name ?? '') === null ? [] : vehicleHits?.hullDeathBlast?.(v, at, by, how); },
     // Local mod: a hull blowing up throws its shrapnel (impact-sparks.js).
     get hullBurst() { return (at, how = null) => {
       // A stationary machine gun dies with no blast, smoke or fire: retail
@@ -2007,13 +2013,17 @@ const wrecks = createVehicleWrecks(bag(
       pageAudio.distantFire()?.blast(at[0] ?? at.x, at[1] ?? at.y, at[2] ?? at.z, 25);
       // Local mod (blast-fx.js, features/blast-effects): its fireball by
       // what it was (a jeep, a tank, a ship, a plane in the air).
-      if (BLAST_FX.on) blastFx.blast(vehicleTier(how?.plane ? 'air' : how?.kind, how?.name ?? ''), at, null, how?.air ? { env: 'air' } : {});
+      if (BLAST_FX.on) blastFx.blast(vehicleTier(how?.plane ? 'air' : how?.kind, how?.name ?? ''), at, null, how?.plane ? {
+        env: how.air ? 'air' : how.water ? 'water' : 'ground',
+        scale: how.air ? 0.36 : 1.15, velocity: how.velocity,
+      } : {});
     }; },
     // Local mod (blast-fx.js): a wreck burning, flames and black smoke,
     // following its node. Null when there is nothing to burn.
     get wreckFire() { return (node, at, how = null) => {
       if (!BLAST_FX.on) return null;
-      const spec = how?.plane ? PLANE_WRECK_BURN : BLAST_TIERS[vehicleTier(how?.kind, how?.name ?? '')]?.burn;
+      const spec = how?.air ? { life: 90, flames: 1.4, smoke: 1, trail: true, offsetY: 0 }
+        : how?.plane ? PLANE_WRECK_BURN : BLAST_TIERS[vehicleTier(how?.kind, how?.name ?? '')]?.burn;
       return blastFx.burn(node, at, spec);
     }; },
     // The server a pad's delay is drawn for (`calcSpawnDelay`, SPAWN-10).
@@ -2629,6 +2639,9 @@ const hudFeed = createHudFeed(bag(
   },
 ));
 const vehicleHud = createVehicleHud(bag(
+  { get vehicles() { return vehicles; }, speedEl: document.getElementById('vehicle-speed') },
+  from(() => localLook, `tankCursor`),
+  { get camera() { return camera; } },
   from(() => controls, `crossHairColor`),
   from(() => hudFeed, `gameHud`),
   from(() => level, `world`),
@@ -2729,7 +2742,7 @@ if (params.has('shots')) window.__roundRecorder = roundRecorder;
 // Local mod (features/benchmark-63-bots): `?bench` with no count is the
 // 63-bot benchmark (63 bots and the player fill a 64-slot server).
 const BOT_COUNT = Math.max(0, Math.min(256, params.has('botCount') ? Number(params.get('botCount')) || 0 : (params.has('bench') ? 63 : 0))); // botCount=0 is no bots, even in the bench // local mod: 32 -> 256
-const BOT_SKILL = Math.max(0.10, Math.min(1.0, Number(params.get('botSkill')) || 0.75));
+const BOT_SKILL = Math.max(0.10, Math.min(1.0, Number(params.get('botSkill')) || 1));
 /**
  * The slot count of the server this page's round stands for, which scales its
  * tickets and its bleed by `/ 16` (round-state.js, ledger TKT-1). `?maxPlayers=`
@@ -2799,6 +2812,7 @@ const AI_WORKER = typeof Worker !== 'undefined' && params.get('aiworker') !== '0
   // sidecar and a replay keep the page's pass unless asked.
   && (params.get('aiworker') === '1' || !(params.has('room') || params.has('sidecar') || params.has('replay')));
 const refereeEnv = {
+  hardcore,
   // The body's half when the brain is the worker's.
   get order() { return AI_WORKER ? 'split' : undefined; },
   get role() { return AI_WORKER ? 'body' : undefined; },
@@ -3502,6 +3516,7 @@ function resetFlightInput() {
   // A focus change can land while the page is still loading, before these exist.
   try {
     localLook?.mouseInput?.reset?.();
+    localLook?.clearTankAim();
     level?.world?.resetStick?.(LOCAL_PLAYER);
     const hull = localPlayer?.aircraft ?? localPlayer?.car ?? null;
     hull?.state?.excessInputs?.clear?.();
@@ -3807,17 +3822,16 @@ function spawnBotsForLevel() {
     console.log(`[bots] skipped: BOT_COUNT=${BOT_COUNT}, world=${!!level.world}`);
     return;
   }
-  // Both sides get bots, alternating so an odd count leaves the extra body on
-  // the player's team. The referee builds the nav map, the bots, the
+  // The referee builds the nav map, the bots, the
   // strategic AI and the covers, and gives each bot its body
   // (bot-referee.js `spawn`); the page loads what each bot draws and holds.
-  const friendly = spawning.deployTeamId === 1 ? 1 : 2;
+  const friendly = (spawning.launchTeam ?? spawning.deployTeamId) === 1 ? 1 : 2;
   const enemy = friendly === 1 ? 2 : 1;
   console.log(`[bots] spawning ${BOT_COUNT} bots across teams ${friendly}/${enemy}, skill ${BOT_SKILL}`);
   const navMs = referee.spawn({
     count: BOT_COUNT,
     botSkill: BOT_SKILL,
-    teams: [friendly, enemy],
+    teams: matchBotTeams(BOT_COUNT, friendly, params.get('friendlyPercent')),
     // `BotSpawner::findKitDiff` is 1 for every allowed kit in practice, so
     // the kit is uniform among the side's kits; its items' AI weapon
     // templates (`_shared/loadouts.json` `aiWeapons`) are the bot's weapons.
@@ -4827,6 +4841,7 @@ function noteLocalFireEdge() {
 /** World ticks run since the bots' referee last passed (`simulate`). */
 let aiOwed = 0;
 const soldierView = createSoldierView(bag(
+  { hardcore },
   from(() => deployScreen, `deployActive`),
   from(() => footBodies, `footBody footCanopy`),
   from(() => freeCamera, `applyLook setLook`),
@@ -4984,7 +4999,7 @@ function syncCinematicHud() {
 }
 /** `level` 0, 1 or 2 (true is 2, false 0). */
 function setCinematic(level, { quiet = false } = {}) {
-  cinematic = level === true ? 2 : level === false ? 0 : Math.max(0, Math.min(2, Number(level) | 0));
+  cinematic = hardcore || level === true ? 2 : level === false ? 0 : Math.max(0, Math.min(2, Number(level) | 0));
   document.body.classList.toggle('bf-cinematic', cinematic >= 1);
   document.body.classList.toggle('bf-cinematic-all', cinematic === 2);
   syncCinematicHud();
@@ -4999,7 +5014,13 @@ function setCinematic(level, { quiet = false } = {}) {
   // minimap's panel and tickets, status, kit and ammo (the owner, 2026-11-16:
   // "hide the new HUD/UI when clicking H like the old system"). The command
   // wheel stays: it is only up while Q is held.
-  style.textContent = ['#minimap', '#nametag-canvas', '#console-readout', '#scout-canvas', '#comms-canvas', '#gfx-sun-tuner', '.ui-paused', '.hm-screen',
+  style.textContent = `
+    body.bf-hardcore #hurt-vignette,
+    body.bf-hardcore #spawn-timer { visibility: hidden !important; }
+
+    body.bf-blackout::after { content: ''; position: fixed; inset: 0; background: black;
+      pointer-events: none; z-index: 2147483647; }
+  ` + ['#minimap', '#nametag-canvas', '#console-readout', '#scout-canvas', '#comms-canvas', '#gfx-sun-tuner', '.ui-paused', '.hm-screen',
     '.pts-banner', '.st-panel', '.entry-prompt', '.help-tooltip', '.bf-hud-note']
     .map(id => `body.bf-cinematic ${id}`).join(', ') + ' { visibility: hidden !important; }\n'
     + 'body.bf-cinematic-all #crosshair, body.bf-cinematic-all #tank-sight, body.bf-cinematic-all #launcher-sight { visibility: hidden !important; }';
@@ -5049,6 +5070,7 @@ const flagHoist = createFlagHoist({
 });
 if (params.has('shots')) window.__flagHoist = flagHoist;
 const mapSurfaces = createMapSurfaces(bag(
+  { hardcore },
   from(() => deployScreen, `applyDeployFrame deployActive deployZ easeClose:easeDeployClose
     easeOpen:easeDeployOpen finishDeployClose fullmapFrame`),
   from(() => flagCapture, `flags`),
@@ -6702,6 +6724,9 @@ function presentWorld(step, dt) {
 /** The draw phase: the 3D frame, the viewmodel over it, and the 2D surfaces
  *  drawn beside the HUD (the deploy screen, the scoreboard, the maps). */
 function draw(dt) {
+  if (hardcore) document.body.classList.toggle('bf-blackout',
+    !!(localPlayer.soldierDead || localPlayer.soldierArmor?.destroyed) &&
+    !deployScreen.deployActive() && !pageConsole.escMenuUp);
   // The 3D passes only while the context is up and warm (gl-context.js);
   // the 2D surfaces below draw through a loss.
   // The name tags draw inside draw3d, off the camera the world was drawn
@@ -6728,6 +6753,8 @@ function draw3d(dt) {
   const uncockpit = cockpitMotion.view(camera);
   const unmg = mgFeel.view(camera);
   const untank = tankSight.view(camera);
+  // Project before the telescope restores the ordinary camera FOV.
+  vehicleHud.updateTankCursor(tankSight.aperture);
   // Local mod (burn-view.js): his head bowing and shaking as he burns.
   const unburn = burnView.view(camera, dt);
   camera.updateMatrixWorld();
@@ -7082,6 +7109,7 @@ function paintHud(dt) {
   // Every frame, not just an on-foot one: a seat has a crosshair too, and it
   // is `crosshairAim` that decides whose.
   vehicleHud.updateCrosshair();
+  vehicleHud.updateSpeed();
   // The touch buttons that depend on polled state: a kit walked into reach
   // (the PICKUP offer) or the minimap moving (the MAP target and SPAWN) show on the next frame,
   // without any event of their own. Signature-gated inside, so a steady

@@ -294,7 +294,8 @@
 .m-team .m-fallback { position: absolute; inset: 0; display: grid; place-items: center; font-size: 28px; font-weight: 700; color: var(--ui-text-2); }
 
 .m-settings { position: absolute; left: 1354px; top: 175px; width: 502px; height: 521px; padding: 27px 30px 0 31px; }
-.m-setting { height: 93px; margin-bottom: 43px; }
+.m-setting { height: 89px; }
+.m-mode-info { display: block; margin-top: 6px; font-size: 15px; opacity: .8; }
 .m-setting .m-row { display: flex; justify-content: space-between; align-items: center; height: 32px; }
 .m-setting label { font-size: 18px; }
 .m-setting output { font-size: 28px; font-weight: 700; color: var(--ui-accent); }

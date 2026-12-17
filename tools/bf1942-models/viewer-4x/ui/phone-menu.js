@@ -13,7 +13,7 @@
 
 import { esc } from './stage.js';
 import { ALLIED, AXIS, LOGO_URL, LOGO_ALT, levelCopy, nationInfo, titleCase } from './map-copy.js';
-import { BOT_SKILL_STEPS, GAME_TIME_STEPS, MAX_BOTS, TICKET_PERCENT_STEPS } from '../play/bot-settings.js';
+import { GAME_TIME_STEPS, MAX_BOTS, TICKET_PERCENT_STEPS } from '../play/bot-settings.js';
 
 const ARROW = '<svg class="ui-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>';
 const MENU = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M1 3h12M1 7h12M1 11h12" stroke="currentColor" stroke-width="1.6"/></svg>';
@@ -72,7 +72,9 @@ export function createPhoneMenu({ host, screen, onTab, inGame, start, changed, r
       <input class="m-range" type="range" min="0" max="${max}" step="1" value="${idx}"></label>`;
     box.innerHTML = `<h2>Match settings</h2>
       ${range('botCount', 'Number of bots', MAX_BOTS, s.botCount, String(s.botCount))}
-      ${range('botSkill', 'Bot intelligence', BOT_SKILL_STEPS.length - 1, Math.max(0, BOT_SKILL_STEPS.indexOf(s.botSkill)), s.botSkill.toFixed(2))}
+      ${range('friendlyPercent', 'Bots on your side', 100, s.friendlyPercent, s.friendlyPercent + '%')}
+      <label class="pm-range"><span>Rules · Max bot skill</span><select class="m-select pm-hardcore">
+        <option value="0">Normal</option><option value="1" ${s.hardcore ? 'selected' : ''}>Hardcore · No HUD, higher damage</option></select></label>
       ${range('ticketPercent', 'Tickets', TICKET_PERCENT_STEPS.length - 1, Math.max(0, TICKET_PERCENT_STEPS.indexOf(s.ticketPercent)), `${s.ticketPercent} %`)}
       <label class="pm-range"><span>Round time limit</span>
         <select class="m-select pm-time">${GAME_TIME_STEPS.map(m => `<option value="${m}"${m === s.gameTime ? ' selected' : ''}>${m ? `${m} min` : 'Off'}</option>`).join('')}</select></label>
@@ -83,15 +85,16 @@ export function createPhoneMenu({ host, screen, onTab, inGame, start, changed, r
       input.addEventListener('input', () => {
         const kind = input.closest('[data-kind]').dataset.kind;
         const i = Number(input.value);
-        const value = kind === 'botCount' ? i : kind === 'botSkill' ? BOT_SKILL_STEPS[i] : TICKET_PERCENT_STEPS[i];
+        const value = kind === 'botCount' || kind === 'friendlyPercent' ? i : TICKET_PERCENT_STEPS[i];
         screen.setSetting(kind, value);
         const st = screen.state;
         input.closest('label').querySelector('output').textContent = kind === 'botCount' ? String(st.botCount)
-          : kind === 'botSkill' ? st.botSkill.toFixed(2) : `${st.ticketPercent} %`;
+          : kind === 'friendlyPercent' ? st.friendlyPercent + '%' : `${st.ticketPercent} %`;
         paint(input);
         refresh();
       });
     }
+    box.querySelector('.pm-hardcore').addEventListener('change', e => { screen.setSetting('hardcore', Number(e.target.value)); refresh(); });
     box.querySelector('.pm-time').addEventListener('change', e => { screen.setSetting('gameTime', Number(e.target.value)); refresh(); });
     box.querySelector('[data-act="done"]').addEventListener('click', closeSheet);
     sheet.hidden = false;
@@ -162,7 +165,7 @@ export function createPhoneMenu({ host, screen, onTab, inGame, start, changed, r
     $('[data-card="side"] b').textContent = nationInfo(nations[team], team).name;
     $('[data-card="side"]').disabled = sidesOf(level).length < 2;
     const botless = level.singlePlayer === false;
-    $('[data-card="bots"] b').textContent = botless ? 'None here' : `${s.botCount}  ·  skill ${s.botSkill.toFixed(2)}`;
+    $('[data-card="bots"] b').textContent = botless ? 'None here' : `${s.botCount}  ·  ${s.hardcore ? 'Hardcore' : 'Normal'}`;
     $('[data-card="tickets"] b').textContent = `${s.ticketPercent} %`;
     $('.pm-start span').textContent = changed() ? 'Start' : 'Resume';
   }

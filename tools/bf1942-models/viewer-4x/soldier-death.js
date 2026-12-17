@@ -204,3 +204,10 @@ export function resolveDeathFamily(want, bound) {
   for (const name of chain) if (bound(name)) return name;
   return null;
 }
+
+// Match rule for direct character impacts only. Keep environmental damage,
+// healing and vehicle armour on their existing scales.
+export function hardcoreHitDamage(damage, hit, maxHp) {
+  if (!hit || !(damage > 0)) return damage;
+  return isHeadHit(hit) ? Math.max(maxHp, damage) : damage * 2.5;
+}

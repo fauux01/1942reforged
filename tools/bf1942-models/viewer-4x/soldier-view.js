@@ -287,7 +287,9 @@ export function createSoldierView(page) {
       page.camera.fov = VIEW.fov;
       page.camera.updateProjectionMatrix();
     }
-    if (page.soldierDead && !page.deathCamTarget) {
+    if (page.soldierDead && page.hardcore) {
+      // Hold the last view behind the blackout, retaining the redeploy clock.
+    } else if (page.soldierDead && !page.deathCamTarget) {
       corpseCam(footEye);
     } else if (page.soldierDead) {
       // Behind the subject along its own facing and above it, by `deathCamShot`:

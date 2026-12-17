@@ -50,6 +50,42 @@ export function createLocalLook(page) {
   // rule too (`GameClient::update` 0x0048fca8 `cmp ebx,0x9; jle; mov ebx,1`);
   // the world owns the same law as its FixedStep's MAX_CATCH_UP_TICKS cap.
 
+  // Only the local seat owns a destination. The world and network still
+  // receive ordinary mouse rates, so an AI taking over inherits no target.
+  let tank = null;
+  function clearTankAim() { tank = null; }
+
+  function tankCursor() {
+    if (!tank || tank.rig !== page.occupancy?.turret) return null;
+    return { x: tank.yaw?.targetError(tank.x) ?? 0, y: tank.pitch?.targetError(tank.y) ?? 0 };
+  }
+
+  function tankLook(rig, dt) {
+    if (tank?.rig !== rig) {
+      const yaw = rig.axes.find(a => a.spec.input === 'c_PIMouseLookX' && a.traverseCap);
+      const pitch = rig.axes.find(a => a.spec.input === 'c_PIMouseLookY' && a.traverseCap);
+      if (!yaw && !pitch) return null;
+      tank = { rig, yaw, pitch, x: yaw?.angle, y: pitch?.angle, rate: { x: 0, y: 0 } };
+    }
+    if (dt > 0) {
+      // A partially capped rig keeps ordinary input on its other axis.
+      if (!tank.yaw || !tank.pitch) mouseInput.peek(dt, mouseInput.profile, tank.rate);
+      const travel = mouseInput.consumeTravel();
+      for (const key of ['x', 'y']) {
+        const axis = key === 'x' ? tank.yaw : tank.pitch;
+        if (!axis) continue;
+        const delta = travel[key] * 0.09 * (axis.spec.direction || 1);
+        // Keep free traverse on the intended side of the wrap seam.
+        const { free, min, max } = axis.spec;
+        tank[key] = free
+          ? axis.angle + Math.max(-179, Math.min(179, axis.targetError(tank[key]) + delta))
+          : Math.max(min, Math.min(max, tank[key] + delta));
+        tank.rate[key] = axis.inputForTarget(tank[key], dt);
+      }
+    }
+    return tank.rate;
+  }
+
   /** Which sensitivity profile the player is on right now.
    *
    *  The engine reads it off the entered PCO's `getVehicleCategory()` (see
@@ -87,8 +123,14 @@ export function createLocalLook(page) {
       mouseInput.reset();
       mouseInput.profile = profile;
     }
+    const rig = page.optPilot.checked && page.occupancy?.turret;
+    if (rig?.axes?.some(axis => axis.traverseCap > 0)) {
+      const rate = tankLook(rig, ticks * SIM_TICK_DT);
+      if (rate) return rate;
+    }
+    clearTankAim();
     if (ticks > 0) mouseInput.pump(ticks * SIM_TICK_DT, profile);
-    return ticks;
+    return null;
   }
 
   /** A pumped frame's turret ticks: set the held axis pair once, then run the
@@ -391,6 +433,7 @@ export function createLocalLook(page) {
    * place` / `__placeCar`. Cheap and idempotent, so call it whenever in doubt.
    */
   function snapPresentation() {
+    clearTankAim();
     localLook.presentSnap = true;
     footBlend.reset();
     for (const rec of hullInterps.values()) rec.blend.reset();
@@ -564,7 +607,8 @@ export function createLocalLook(page) {
   function presentSeatAim(alpha) {
     const rig = page.optPilot.checked ? page.occupancy?.turret : null;
     if (!rig?.axes?.length || (lookNeedsKey() && !lookKeyHeld())) return;
-    mouseInput.peek(SIM_TICK_DT, lookProfile(), seatPending);
+    if (tank?.rig === rig) Object.assign(seatPending, tank.rate);
+    else mouseInput.peek(SIM_TICK_DT, lookProfile(), seatPending);
     if (!rig.drawAt(seatPending.x, seatPending.y, SIM_TICK_DT, alpha)) return;
     drawnRig = rig;
     for (const axis of rig.axes) for (const peer of axis.peers) peer.node.updateMatrixWorld(true);
@@ -869,6 +913,8 @@ export function createLocalLook(page) {
     lookNeedsKey,
     lookProfile,
     mouseInput,
+    clearTankAim,
+    tankCursor,
     pumpLook,
     rebuildVehicleInterp,
     restoreTickPose,

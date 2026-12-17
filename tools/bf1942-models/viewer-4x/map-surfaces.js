@@ -640,13 +640,19 @@ export function createMapSurfaces(page) {
     // Last sightings under the live marks, in a replay.
     const faded = list => [...list.filter(m => !m.fresh), ...list.filter(m => m.fresh)];
     if (replay) drawReplayHulls(ctx, toPx, sc, rot, faded(replay.hulls));
-    else drawVehicles(ctx, toPx, sc, rot);
+    else if (!page.hardcore) drawVehicles(ctx, toPx, sc, rot);
     for (const cp of page.extras.controlPoints || []) {
       const p = projectToArt(cp.position[0], cp.position[2]);
       if (!p) continue;
       const q = toPx(p);
       drawControlPoint(ctx, cp, q.x, q.y, sc);
       drawCaptureRing(ctx, cp, q.x, q.y, sc);
+    }
+    // A carried flag, sonar, scout marks and unit icons all disclose positions.
+    if (page.hardcore) {
+      if (opts.spawnRings) drawSpawnRings(ctx, toPx, sc);
+      ctx.imageSmoothingEnabled = true;
+      return ratio;
     }
     // A CTF layer's flags, wherever each is (`ctf-page.js` `mapMarks`, ledger
     // CTF-10): its side's soldier minimap icon, white, at 0.6.
@@ -916,12 +922,19 @@ export function createMapSurfaces(page) {
   }
 
   /** The capture rings' part of a surface's repaint key. */
+  function markerKey(replay) {
+    if (page.hardcore) return ringKey();
+    const units = replay ? minimapMarksKey(replay)
+      : friendlyMarkerKey() + (page.ctfMarksKey?.() ?? '') + mapSonar.key();
+    return units + (page.scoutMapKey?.() ?? '') + ringKey();
+  }
+
   function ringKey() {
     try { return `|r${page.captureRingKey?.() ?? ''}`; } catch { return '|r'; }
   }
 
   function drawMinimap() {
-    if (minimapBox.hidden) return;
+    if (page.hardcore || minimapBox.hidden) return;
     syncMinimapToTickets();
     const replay = page.replayMinimap?.() ?? null;
     // Before the keys: the sweep turns whether or not anything else moved.
@@ -934,10 +947,7 @@ export function createMapSurfaces(page) {
     const span = bfmap.span();
     const key = `${mapSurfaceKey(minimapCanvas, here, span, focus.heading)},`
       + `${Math.round(span * 1e5)},${bfmap.zoomLevel},${bfmap.isStatic ? 1 : 0},${bfmap.z.toFixed(3)},${bfmap.transparency},`
-      + (replay ? minimapMarksKey(replay) + (page.scoutMapKey?.() ?? '')
-        : friendlyMarkerKey() + (page.ctfMarksKey?.() ?? '') + mapSonar.key()
-          + (page.scoutMapKey?.() ?? ''))
-      + ringKey();
+      + markerKey(replay);
     if (!mapSurfaceStale(minimapCanvas, key)) return;
     // North-up with a rotating arrow by default. That is the game's own shipped
     // default — every stock profile sets `game.setStaticMinimap 1` — and it
@@ -969,10 +979,7 @@ export function createMapSurfaces(page) {
       + `${page.deployTeamId},${page.deployUnchosen ? '-' : page.spawnFlagSelect.value},${page.flags.length},`
       + (page.deployActive() ? `${page.deployChoice?.group ?? '-'}@${page.deployChoiceIndex()},`
         + page.deployFlagIndices().map(i => `${i}:${page.deploySpots(page.flags[i]).map(s => s.group).join('.')}`).join(' ') + ',' : '')
-      + (replay ? minimapMarksKey(replay) + (page.scoutMapKey?.() ?? '')
-        : friendlyMarkerKey() + (page.ctfMarksKey?.() ?? '') + mapSonar.key()
-          + (page.scoutMapKey?.() ?? ''))
-      + ringKey();
+      + markerKey(replay);
     if (!mapSurfaceStale(fullmapCanvas, key, force)) return;
     // Bigger sprites than the HUD widget: this surface is several times the
     // size. In the deploy state the art dims to the spawn screen's silhouette

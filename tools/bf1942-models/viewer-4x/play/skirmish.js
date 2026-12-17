@@ -28,7 +28,7 @@ import {
 } from './menu-screen.js';
 import {
   DEFAULT_TICKET_PERCENT, GAME_TIME_STEPS, TICKET_PERCENT_STEPS,
-  fracToBotCount, fracToBotSkill, fracToStep, hitBotSettings, paintBotSettings,
+  fracToBotCount, fracToStep, hitBotSettings, paintBotSettings,
 } from './bot-settings.js';
 import { beginStage, pointerToVirtual } from './stage.js';
 import { createNavStrip } from './nav-strip.js';
@@ -107,8 +107,10 @@ export function createSkirmishScreen({
     disconnect: Boolean(inGame && onDisconnect),
     // Bot settings: the two controls `bot-settings.js` draws — the total
     // across both sides, and the skill behind `map.html`'s `?botSkill=`.
-    botSkill: 0.5,
+    botSkill: 1,
     botCount: 64,
+    friendlyPercent: 50,
+    hardcore: 0,
     // Local mod: how the round ends (the owner, 2026-11-14: "choose ticket
     // amount, or timer"): TICKETS in percent of the level's own count, and
     // ROUND TIME LIMIT in minutes, 0 for none. They start from the page's
@@ -353,12 +355,10 @@ export function createSkirmishScreen({
     paintSoon();
   }
 
-  /** Apply a bot-settings click. `hit` is `hitBotSettings`'s: which trough
-   *  and the fraction across it. The count is a whole body; the intelligence
-   *  quantises to the five stops (`bot-settings.js` `BOT_SKILL_STEPS`). */
+  /** Each half of the rules row selects one mode. */
   function applyBotSetting(hit) {
     if (hit.kind === 'botCount') state.botCount = fracToBotCount(hit.frac);
-    else if (hit.kind === 'botSkill') state.botSkill = fracToBotSkill(hit.frac);
+    else if (hit.kind === 'hardcore') state.hardcore = Number(hit.frac >= 0.5);
     else if (hit.kind === 'tickets') state.ticketPercent = fracToStep(hit.frac, TICKET_PERCENT_STEPS);
     else if (hit.kind === 'gameTime') state.gameTime = fracToStep(hit.frac, GAME_TIME_STEPS);
     else return;
@@ -390,6 +390,8 @@ export function createSkirmishScreen({
     const botless = isBotless(state.level);
     url.searchParams.set('botCount', String(botless ? 0 : state.botCount));
     url.searchParams.set('botSkill', String(state.botSkill));
+    if (state.friendlyPercent !== 50) url.searchParams.set('friendlyPercent', String(state.friendlyPercent));
+    if (state.hardcore) url.searchParams.set('hardcore', '1');
     // Local mod (2026-11-14): the round's end. `?tickets=` is the share of
     // the level's tickets (1 is the level's own); `?gameTime=` is minutes,
     // left off for no limit, which is `map.html`'s default.
@@ -599,11 +601,12 @@ export function createSkirmishScreen({
     get levels() { return levels.map(l => l.title); },
     /** The level rows themselves, for the new menu (`sp-menu.js`). */
     get levelRows() { return levels; },
-    /** A match setting from the new menu: `botCount`, `botSkill`,
-     *  `ticketPercent` or `gameTime`, as `applyBotSetting` sets them. */
+    /** Numeric match settings shared by the desktop and phone menus. */
     setSetting(kind, value) {
-      if (!['botCount', 'botSkill', 'ticketPercent', 'gameTime'].includes(kind)) return;
+      if (!['botCount', 'friendlyPercent', 'hardcore', 'ticketPercent', 'gameTime'].includes(kind)) return;
       if (!Number.isFinite(value)) return;
+      if (kind === 'friendlyPercent') value = Math.max(0, Math.min(100, Math.round(value)));
+      if (kind === 'hardcore') value = Number(value === 1);
       state[kind] = value;
       paintSoon();
     },

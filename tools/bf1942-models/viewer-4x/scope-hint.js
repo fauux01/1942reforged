@@ -4,6 +4,7 @@
 // the scope, and the WALK key (Shift unless rebound) to hold the breath
 // (scope-breath.js). The bazooka's hint (key-hint.js).
 
+import { SHELLS } from './shotgun-shells.js';
 import { isSniperScope } from './scope-feel.js';
 import { createKeyHint, keyHintHtml } from './key-hint.js';
 
@@ -15,6 +16,11 @@ export function createScopeHint(page) {
   const hint = createKeyHint([]);
   let hintFor = null, scopedShown = false;
   function show() {
+    if (hintFor?.shells) {
+      hint.el.innerHTML = keyHintHtml([[[SHELLS.key.replace(/^Key/, '')], 'SWITCH BUCKSHOT / SLUG']]);
+      hint.show(SCOPE_HINT.seconds);
+      return;
+    }
     const key = (page.breathKey?.() ?? 'Shift').toUpperCase();
     hint.el.innerHTML = keyHintHtml([[['RMB'], 'SCOPE'], [[key], 'HOLD BREATH']]);
     hint.show(SCOPE_HINT.seconds);
@@ -24,10 +30,10 @@ export function createScopeHint(page) {
     /** Once a frame. */
     frame() {
       const hw = page.handWeapon;
-      const rifle = !!hw && !page.dead && !page.inSeat && isSniperScope(hw) ? hw : null;
-      if (rifle && hintFor !== rifle) { hintFor = rifle; scopedShown = false; show(); }
-      else if (!rifle && hintFor) { hintFor = null; hint.hide(); }
-      else if (rifle && !scopedShown && (rifle.scopeIn ?? 0) > 0.6) { scopedShown = true; show(); }
+      const item = !!hw && !page.dead && !page.inSeat && (hw.shells || isSniperScope(hw)) ? hw : null;
+      if (item && hintFor !== item) { hintFor = item; scopedShown = false; show(); }
+      else if (!item && hintFor) { hintFor = null; hint.hide(); }
+      else if (item && !item.shells && !scopedShown && (item.scopeIn ?? 0) > 0.6) { scopedShown = true; show(); }
     },
   };
 }

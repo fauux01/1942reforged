@@ -135,7 +135,7 @@ export function createModernHudFeed(page) {
   let sawDeploy = false;
 
   function feedRows(comms) {
-    const rows = comms?.logRows?.() ?? [];
+    const rows = page.hardcore ? [] : comms?.logRows?.() ?? [];
     const feed = [], chat = [];
     for (const r of rows) {
       const p = r.parts;
@@ -315,7 +315,7 @@ export function createModernHudFeed(page) {
       const feedOnly = deploying && !!page.comms?.();
       putRetailAway(active || sawDeploy || feedOnly);
       setUp(active || feedOnly);
-      if (feedOnly) {
+      if (feedOnly || (page.hardcore && active)) {
         const { feed, chat } = feedRows(page.comms());
         lastModel = { logKey: `${page.comms().version?.() ?? 0}`, feed, chat, say: null, killed: null, capture: null, map: null, status: null, ammo: null, kit: null, vehicle: null };
         view.update(lastModel);

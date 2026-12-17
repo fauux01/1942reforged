@@ -584,13 +584,18 @@ export function createLevelSky(page) {
   // Whether the fog is the view distance's law rather than the level's words.
   const fogByLaw = () => sky.viewOverride !== null || viewPercent() < 100;
 
+  // Resolve the level preset when settings change. Static culling calls
+  // drawDistance every frame, so it must not read the tuning store.
+  let presetFog = null;
   function drawDistance() {
     if (sky.viewOverride !== null) return sky.viewOverride;
-    return scaledViewDistance(page.extras.drawDistance || page.DEFAULT_DRAW, viewPercent());
+    const authored = page.extras.drawDistance || page.DEFAULT_DRAW;
+    const end = presetFog?.end;
+    return scaledViewDistance(Number.isFinite(end) ? Math.max(authored, end) : authored, viewPercent());
   }
 
   function applyFar() {
-    const world = page.extras.worldSize || 2048;
+    presetFog = GPU ? { ...GFX.fog, ...levelFogRow(page.extras.level) } : null;
     const draw = drawDistance();
     // The engine's far plane IS the view distance: with fog saturating there,
     // the world ends in a completed haze wall that meets the sky painting.
@@ -633,10 +638,13 @@ export function createLevelSky(page) {
     let tint = [1, 1, 1];
     let base = color;
     // WebGPU runs without the lab (BF_GFX_DEFAULT off), but the level's fog row is only numbers: same haze as WebGL.
-    const lab = GFX.on ? GFX.fog : GPU ? { ...GFX.fog, ...(levelFogRow(page.extras.level) ?? {}) } : null;
+    const lab = GFX.on ? GFX.fog : presetFog;
     if (lab) {
-      if (Number.isFinite(lab.start)) start = lab.start;
-      if (Number.isFinite(lab.end)) end = Math.max(lab.end, start + 1);
+      if (!GPU || !fogByLaw()) {
+        const stretch = GPU ? fogStretch() : 1;
+        if (Number.isFinite(lab.start)) start = lab.start * stretch;
+        if (Number.isFinite(lab.end)) end = Math.max(lab.end * stretch, start + 1);
+      }
       // The tuner's own fog colour in place of the level's, where it has one.
       if (Array.isArray(lab.color)) base = lab.color;
       tint = lab.tint ?? tint;

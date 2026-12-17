@@ -19,7 +19,7 @@ import { createRoomPanel } from '../ui/room-panel.js';
 import { createPhoneMenu } from '../ui/phone-menu.js';
 import { isBotless } from './menu-screen.js';
 import {
-  BOT_SKILL_STEPS, GAME_TIME_STEPS, MAX_BOTS, TICKET_PERCENT_STEPS,
+  GAME_TIME_STEPS, MAX_BOTS, TICKET_PERCENT_STEPS,
 } from './bot-settings.js';
 
 const ARROW = '<svg class="ui-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>';
@@ -87,12 +87,16 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
       <div class="ui-panel m-settings">
         <div class="m-setting" data-kind="botCount"><div class="m-row"><label for="m-bots">Number of bots</label><output></output></div>
           <input id="m-bots" class="m-range" type="range" min="0" max="${MAX_BOTS}" step="1"></div>
-        <div class="m-setting" data-kind="botSkill"><div class="m-row"><label for="m-skill">Bot intelligence</label><output></output></div>
-          <input id="m-skill" class="m-range" type="range" min="0" max="${BOT_SKILL_STEPS.length - 1}" step="1"></div>
+        <div class="m-setting" data-kind="friendlyPercent"><div class="m-row"><label for="m-share">Bots on your side</label><output></output></div>
+          <input id="m-share" class="m-range" type="range" min="0" max="100" step="1"></div>
+        <div class="m-setting"><div class="m-time"><label for="m-hardcore">Rules</label>
+          <select id="m-hardcore" class="m-select"><option value="0">Normal</option><option value="1">Hardcore</option></select></div>
+          <small class="m-mode-info"></small></div>
         <div class="m-setting" data-kind="ticketPercent"><div class="m-row"><label for="m-tickets">Tickets</label><output></output></div>
           <input id="m-tickets" class="m-range" type="range" min="0" max="${TICKET_PERCENT_STEPS.length - 1}" step="1"></div>
         <div class="m-time"><label for="m-time">Round time limit</label>
           <select id="m-time" class="m-select">${GAME_TIME_STEPS.map(m => `<option value="${m}">${m ? `${m} min` : 'Off'}</option>`).join('')}</select></div>
+
       </div>
       <div class="ui-panel m-objective">
         <div class="ui-kicker"></div><p></p>
@@ -258,9 +262,13 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
     bots.querySelector('input').value = s.botCount;
     bots.querySelector('input').disabled = botless;
     bots.querySelector('output').textContent = botless ? 'None' : String(s.botCount);
-    const skill = setting('botSkill');
-    skill.querySelector('input').value = Math.max(0, BOT_SKILL_STEPS.indexOf(s.botSkill));
-    skill.querySelector('output').textContent = s.botSkill.toFixed(2);
+    const share = setting('friendlyPercent');
+    share.querySelector('input').value = s.friendlyPercent;
+    share.querySelector('input').disabled = botless || !s.botCount;
+    const own = Math.round(s.botCount * s.friendlyPercent / 100);
+    share.querySelector('output').textContent = botless || !s.botCount ? '—' : `${s.friendlyPercent}% · ${own} vs ${s.botCount - own}`;
+    $('#m-hardcore').value = String(Number(!!s.hardcore));
+    $('.m-mode-info').textContent = s.hardcore ? 'No HUD or kill cam · Higher damage · Max bot skill' : 'Standard HUD and damage · Max bot skill';
     const tickets = setting('ticketPercent');
     tickets.querySelector('input').value = Math.max(0, TICKET_PERCENT_STEPS.indexOf(s.ticketPercent));
     tickets.querySelector('output').textContent = `${s.ticketPercent}%`;
@@ -270,11 +278,14 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
     if (restored && !inGame) save();
     renderActions();
   }
+  $('#m-hardcore').addEventListener('change', e => {
+    screen.setSetting('hardcore', Number(e.target.value)); renderSettings();
+  });
+  setting('friendlyPercent').querySelector('input').addEventListener('input', e => {
+    screen.setSetting('friendlyPercent', Number(e.target.value)); renderSettings();
+  });
   setting('botCount').querySelector('input').addEventListener('input', e => {
     screen.setSetting('botCount', Number(e.target.value)); renderSettings();
-  });
-  setting('botSkill').querySelector('input').addEventListener('input', e => {
-    screen.setSetting('botSkill', BOT_SKILL_STEPS[Number(e.target.value)]); renderSettings();
   });
   setting('ticketPercent').querySelector('input').addEventListener('input', e => {
     screen.setSetting('ticketPercent', TICKET_PERCENT_STEPS[Number(e.target.value)]); renderSettings();
@@ -333,7 +344,7 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
   let current = null;
   const pickKey = () => {
     const s = screen.state;
-    return JSON.stringify([s.level?.map, s.level?.mod ?? null, s.team, s.botCount, s.botSkill, s.ticketPercent, s.gameTime]);
+    return JSON.stringify([s.level?.map, s.level?.mod ?? null, s.team, s.botCount, s.friendlyPercent, s.hardcore, s.ticketPercent, s.gameTime]);
   };
   const changed = () => !inGame || current == null || pickKey() !== current;
   function renderActions() {
@@ -406,7 +417,7 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
     const index = screen.levelRows.findIndex(l => l.map === pick.map && (l.mod ?? null) === (pick.mod ?? null));
     if (index >= 0) screen.select(index);
     if (pick.team === AXIS || pick.team === ALLIED) screen.setTeam(pick.team);
-    for (const kind of ['botCount', 'botSkill', 'ticketPercent', 'gameTime']) {
+    for (const kind of ['botCount', 'friendlyPercent', 'hardcore', 'ticketPercent', 'gameTime']) {
       if (Number.isFinite(pick[kind])) screen.setSetting(kind, pick[kind]);
     }
     requestAnimationFrame(() => scrollSelectedIntoView('center'));
@@ -415,7 +426,7 @@ export function createSpMenu({ host, screen, onTab, root = '../', inGame = null 
     const s = screen.state;
     if (!s.level) return;
     writePick({ map: s.level.map, mod: s.level.mod ?? null, team: s.team, botCount: s.botCount,
-                botSkill: s.botSkill, ticketPercent: s.ticketPercent, gameTime: s.gameTime });
+                friendlyPercent: s.friendlyPercent, hardcore: s.hardcore, ticketPercent: s.ticketPercent, gameTime: s.gameTime });
   }
 
   function refresh() {

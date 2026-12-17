@@ -222,6 +222,8 @@ export function createVehicleWrecks(page) {
     if (air) setEngineSmoke(visual, entries.filter(e => ENGINE_SMOKE.test(e.effect)).map(e => e.offset));
     entries.forEach((entry, i) => {
       if (air && ENGINE_SMOKE.test(entry.effect)) return;
+      // The moving fireball owns the airborne blast. Keep the scrap effects.
+      if (tier.threshold === 0 && /^e_ExplGas$/i.test(entry.effect) && fallingDriveFor(visual.node)) return;
       const anchor = damageAnchor(visual, `${key}#${i}`, entry.offset);
       // `damage:` keeps it out of `placeWreck`'s hide pass.
       anchor.name = `damage:${entry.effect}`;
@@ -697,7 +699,7 @@ export function createVehicleWrecks(page) {
     /** m/s along the ground: slower than this it stops where it is. */
     minSpeed: 8,
     /** m/s^2 the ground takes off whatever the speed, and 1/s of the speed on top. */
-    friction: 5, drag: 0.12,
+    friction: 10, drag: 1.65,
     /** rad/s of turn per m/s at the start, and at most. */
     spinPerSpeed: 0.03, maxSpin: 2.4,
     /** s at most, and m looked ahead for a wall. */
@@ -959,27 +961,24 @@ export function createVehicleWrecks(page) {
 
     visual.node.updateWorldMatrix(true, false);
     visual.node.getWorldPosition(wreckDeathPos);
-    // Local mod: its shrapnel, sparks and dust (impact-sparks.js), a metre up.
-    // Local mod: a plane's death leaves no lingering cloud (the owner,
-    // 2026-11-22: "don't let planes emit that big long lasting smoke bomb
-    // effect when they die, it looks silly with flying smoke balls staying for
-    // so long"); its sparks and its own death effect still go.
     const flown = page.vehicles?.instanceOf?.(visual.node) ?? page.vehicles?.lastFlightOf?.(visual.node) ?? null;
     const plane = (flown?.rootKind ?? flown?.kind) === 'air';
     // Local mod (blast-fx.js, features/blast-effects): what it was picks its
     // blast's tier and its wreck's fire.
-    const burnHow = { plane, air: !!drive, kind: flown?.rootKind ?? flown?.kind ?? null, name: templateNameOf(visual.node) };
+    const burnHow = { plane, air: !!drive, kind: flown?.rootKind ?? flown?.kind ?? null, name: templateNameOf(visual.node),
+      velocity: plane ? (drive?.state.velocity ?? groundVelocity) : null,
+      water: plane && !drive && (visual.shownTier === -1 || !!sinkStart(visual.node)) };
     page.hullBurst?.(wreckDeathPos.clone().setY(wreckDeathPos.y + 1), burnHow);
     // Local mod: and its blast hurts the men round it (vehicle-hits.js
     // `hullDeathBlast`), from the hull's origin as the engine measures.
     // `burnHow` says what it was: a stationary MG has no blast to hurt with.
-    page.hullDeathBlast?.(vehicle, wreckDeathPos, vehicle.lastHitPlayer ?? null, burnHow);
+    if (!drive) page.hullDeathBlast?.(vehicle, wreckDeathPos, vehicle.lastHitPlayer ?? null, burnHow);
     // The death tier is already burning: every caller has just handed it to
     // `showDamageTier` as the tier change the death came with. Playing it
     // again here doubled every death explosion, and stood a spawn effect's
     // object (a ruined objective, a raft) up twice. A hull with no death tier
     // gets the stand-in, on the ground's normal.
-    if (!deathTier(vehicle.effects, { inWater: false })) {
+    if (!drive && !deathTier(vehicle.effects, { inWater: false })) {
       page.effects.play('e_ExplGas', { position: [wreckDeathPos.x, wreckDeathPos.y, wreckDeathPos.z], normal: [0, 1, 0] });
     }
 
@@ -997,12 +996,8 @@ export function createVehicleWrecks(page) {
       drive.fallingWreck = true;
       visual.node.userData.fallingWreck = true;
       page.world.falling.add(drive);
-      // Local mod: the wreck model goes on now, at the explosion, and falls
-      // with the hull (it hangs on the node the fall moves). The intact plane
-      // falling whole and turning into its wreck at a second explosion on the
-      // ground read as two deaths (the owner: "explodes only once").
       void placeWreck(visual, vehicle);
-      // Its wreck burns where it comes down (`landWreck`), not on the way.
+      visual.wreckFire = page.wreckFire?.(visual.node, wreckDeathPos, burnHow) ?? null;
       visual.burnHow = burnHow;
       return;
     }
@@ -1010,7 +1005,7 @@ export function createVehicleWrecks(page) {
     // smoke, for a while; its fuel burns on a little after the wreck is gone
     // (`clearWreck`).
     visual.wreckFire?.kill?.();
-    visual.wreckFire = page.wreckFire?.(visual.node, wreckDeathPos, burnHow) ?? null;
+    visual.wreckFire = burnHow.water ? null : page.wreckFire?.(visual.node, wreckDeathPos, burnHow) ?? null;
     // Local mod: a plane killed on the sea goes under (`SINK`).
     const sink = sinkStart(visual.node);
     const slide = sink ? null : slideStart(visual.node, groundVelocity);
@@ -1123,25 +1118,24 @@ export function createVehicleWrecks(page) {
     delete visual.node.userData.fallingWreck;
     visual.node.updateWorldMatrix(true, false);
     visual.node.getWorldPosition(wreckDeathPos);
-    const inWater = Number.isFinite(page.collider?.waterLevel)
-      && wreckDeathPos.y <= page.collider.waterLevel + 0.5;
     const vehicle = page.vehicleDamage.get(owner);
-    // The crash's explosion is the death tier again, on its own anchors (the
-    // kill's runs may still be burning on theirs), in the hull's frame. They
-    // are the wreck's with the rest: the pad stands its next hull up on this
-    // node, often the moment a long fall ends, and a run nothing stops burns
-    // on over the fresh one.
-    // Local mod: no second explosion. The plane blew up once, in the air,
-    // and has been its wreck since (`wreckVehicle`); a wreck that comes down
-    // in the sea still throws up the water's death tier, its splash.
-    if (inWater && visual.shownTier !== -1) {
-      const death = deathTier(vehicle?.effects, { inWater });
-      if (death) visual.handles.push(...playTier(visual, vehicle, death, 'crash'));
-    }
-    // Local mod (blast-fx.js): a plane down on land burns where it lies.
-    if (!inWater && visual.burnHow) {
-      visual.wreckFire?.kill?.();
-      visual.wreckFire = page.wreckFire?.(visual.node, wreckDeathPos, visual.burnHow) ?? null;
+    const water = page.collider?.waterLevel;
+    const inWater = !!sink || (Number.isFinite(water) && wreckDeathPos.y <= water + (drive?.spec?.groundClearance ?? 1.2) + LANDING_MARGIN
+      && bedUnder(wreckDeathPos.x, wreckDeathPos.z) < water);
+    const impact = { ...visual.burnHow, air: false, water: inWater, velocity: drive?.state?.velocity };
+    visual.wreckFire?.kill?.();
+    visual.wreckFire = null;
+    const at = wreckDeathPos.clone();
+    if (inWater) at.y = water;
+    page.hullBurst?.(at, impact);
+    if (vehicle) page.hullDeathBlast?.(vehicle, at, vehicle.killedBy ?? vehicle.lastHitPlayer ?? null, impact);
+    if (inWater) {
+      const splash = deathTier(vehicle?.effects, { inWater: true });
+      if (splash?.threshold === -1) visual.handles.push(...playTier(visual, vehicle, splash, 'crash'));
+    } else {
+      // One local impact report. The shared blast pass draws the fuel.
+      page.effects.play('e_ExplGas', { position: at.toArray(), normal: [0, 1, 0] });
+      visual.wreckFire = page.wreckFire?.(visual.node, at, impact) ?? null;
     }
     visual.burnHow = null;
     // The wreck has stopped moving: its drive is not a wreck's any more, and a

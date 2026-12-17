@@ -241,7 +241,7 @@ export function createPageInput(page) {
     if ((sayAll || sayTeam) && !e.repeat && !ctrlChord && !e.metaKey && !e.altKey
         && page.chatOpen) {
       e.preventDefault();
-      openChat(!sayAll);
+      if (!page.hardcore) openChat(!sayAll);
       return;
     }
     // F1..F8 are the radio (`c_PIRadio1..8`, input 0x22..0x29, handled by
@@ -273,7 +273,7 @@ export function createPageInput(page) {
     if (triggers.includes('c_PIShowScoreBoard')
         && !ctrlChord && !e.metaKey && !e.altKey) {
       e.preventDefault();
-      if (!e.repeat && !page.deployActive() && !page.scoreboardOpen()) {
+      if (!page.hardcore && !e.repeat && !page.deployActive() && !page.scoreboardOpen()) {
         page.setScoreboard(true, false);
       }
       return;
@@ -399,7 +399,7 @@ export function createPageInput(page) {
   // map's, and these are only what the triggers *do*.
   function mapKey() {
     if (page.deployActive()) page.closeDeploy();
-    else if (page.fullmapBox.hidden && !page.minimapBox.hidden
+    else if (!page.hardcore && page.fullmapBox.hidden && !page.minimapBox.hidden
              && (page.optPilot.checked || (page.soldier && !page.soldierDead))) {
       // BfMap's byte +0x3c: z eases the HUD widget to the 512 square
       // (MMAP-1, MEME-13). The pointer stays captured and nothing is let go.
@@ -517,7 +517,7 @@ export function createPageInput(page) {
       if (page.optOnFoot.checked && page.soldier) page.pickupKit?.();
     } else if (trigger === 'c_PIReload') reloadKey(false);
     else if (trigger === 'c_PIShowScoreBoard') {
-      if (!page.deployActive() && !page.scoreboardOpen()) page.setScoreboard(true, false);
+      if (!page.hardcore && !page.deployActive() && !page.scoreboardOpen()) page.setScoreboard(true, false);
     } else {
       // The menu row as the keyboard has it: seated it switches seats, on
       // foot it raises a kit slot.

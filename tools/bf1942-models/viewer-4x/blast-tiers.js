@@ -195,7 +195,7 @@ export const TIERS = {
     ground: null, linger: 0, shock: true,
     burn: { life: 80, flames: 2.2, smoke: 2.2 },
   },
-  /** A plane blowing up in the air: no lingering cloud (the owner, 2026-11-22). */
+  /** Aircraft impact. The initial airborne burst uses a smaller scale. */
   vehiclePlane: {
     fire: { n: 6, size: 9, life: 0.9 }, flash: { size: 14, life: 0.15 }, light: ['big', 1.3],
     dirt: null, clods: { n: 16, speed: 16, size: [0.3, 0.9], metal: true }, sparks: { n: 36, speed: 24 },
@@ -217,7 +217,7 @@ export const TIERS = {
 };
 
 /** A crashed plane's wreck on the ground: a modest fire, its smoke short. */
-export const PLANE_WRECK_BURN = { life: 20, flames: 0.9, smoke: 0.6 };
+export const PLANE_WRECK_BURN = { life: 20, flames: 1.15, smoke: 1, trailSeconds: 1.5 };
 /** A wreck is taken away 10 s after its death unless its template says
  *  otherwise (after-death.js); its spilt fuel burns on, on the ground, this
  *  long at most. Was 18: a fire long after its wreck read as a fire with

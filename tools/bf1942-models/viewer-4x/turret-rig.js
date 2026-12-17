@@ -342,6 +342,26 @@ export class TurretAxis {
     this._apply();
   }
 
+  traverseRate(accel = Math.abs(this.spec.acceleration || TURRET_ACCELERATION)) {
+    return Math.min(accel, this.traverseCap / TURRET_TRAVERSE.ramp);
+  }
+
+  targetError(target) {
+    return shortTurn(target - this.angle, this.spec.free);
+  }
+
+  // The same input is held for this whole batch of ticks. Leave enough room
+  // to brake afterwards, then cover the last fraction at exactly distance/dt.
+  inputForTarget(target, dt) {
+    const error = this.targetError(target);
+    const gain = this.spec.maxSpeed * (this.spec.direction || 1);
+    if (!gain || Math.abs(error) < 0.0001) return 0;
+    const a = this.traverseRate();
+    const halfStep = a * dt / 2;
+    const safe = Math.sqrt(halfStep * halfStep + 2 * a * Math.abs(error)) - halfStep;
+    return Math.sign(error) * Math.min(this.traverseCap, safe, Math.abs(error) / dt) / gain;
+  }
+
   /** The registers' one-tick law, shared by `step` and `preview`. */
   _advance(dt, input, cap, accel) {
     if (this.spec.automaticReset) {
@@ -356,7 +376,7 @@ export class TurretAxis {
       if (this.traverseCap > 0) {
         target = Math.max(-this.traverseCap, Math.min(this.traverseCap, target));
         // The drive's wind-up and run-down (`TURRET_TRAVERSE.ramp`).
-        rate = Math.min(accel, this.traverseCap / TURRET_TRAVERSE.ramp);
+        rate = this.traverseRate(accel);
       }
       const maxStep = rate * dt;
       const change = target - this.speed;

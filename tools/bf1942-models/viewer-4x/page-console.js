@@ -305,9 +305,10 @@ export function createPageConsole(page) {
     if (page.launchTeam) menu.setTeam(page.launchTeam);
     const num = key => { const v = Number(page.params.get(key)); return page.params.has(key) && Number.isFinite(v) ? v : null; };
     if (num('botCount') != null) menu.setSetting('botCount', num('botCount'));
-    if (num('botSkill') != null) menu.setSetting('botSkill', num('botSkill'));
     if (num('tickets') != null) menu.setSetting('ticketPercent', Math.round(num('tickets') * 100));
     menu.setSetting('gameTime', num('gameTime') ?? 0);
+    menu.setSetting('friendlyPercent', num('friendlyPercent') ?? 50);
+    menu.setSetting('hardcore', num('hardcore') ?? 0);
     pageConsole.spMenu.markCurrent();
   }
   // Which of the menu's two tabs is up: SINGLEPLAY (Instant Battle) or

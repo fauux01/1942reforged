@@ -229,7 +229,7 @@ function rigFor(hw) {
 const PUFFS = 40;
 const SMOKE = new THREE.Color(0.66, 0.66, 0.68), DUST = new THREE.Color(0.86, 0.75, 0.57), GLOW = new THREE.Color(1, 0.62, 0.26);
 let puffRoot = null, puffs = null, mainCamera = null, groundAt = null;
-let lastDust = 0;
+let dustCooldown = 0;
 let flashGlow = 0;      // 0..1: how bright the flash is this frame
 
 function makePuffs() {
@@ -356,7 +356,11 @@ export const muzzleFx = {
       _opt.alpha = roll.smokeAlpha; _opt.dust = false; _opt.up = 0.25 + Math.random() * 0.3;
       spawn(_pos, _vel, _opt);
     }
-    const g = groundAt?.(at[0], at[2], at[1]);
+    // Use the eye as the minimum floor probe height. While prone the
+    // projected muzzle can dip through a raised street or building floor.
+    if (dustCooldown > 0) return;
+    const fromY = Math.max(at[1], mainCamera.position.y);
+    const g = groundAt?.(at[0], at[2], fromY);
     if (g == null || !Number.isFinite(g)) return;
     const near = Math.min(1, Math.max(0, 1 - (at[1] - g) / preset.dustReach));
     if (near <= 0) return;
@@ -366,18 +370,19 @@ export const muzzleFx = {
     _d.normalize(); _side.set(-_d.z, 0, _d.x);
     // Fill rate: prone with an MG the puffs sit beside the lens and cover the frame, so
     // dust comes at most every 0.18 s, two puffs a time, and smaller.
-    const now = performance.now();
-    if (now - lastDust < 180) return;
-    lastDust = now;
+    dustCooldown = 0.18;
     const n = Math.min(2, Math.round(roll.dustN * near) + (near > 0.15 ? 1 : 0));
     for (let i = 0; i < n; i++) {
-      const fwd = 0.1 + Math.random() * 0.9, side = (Math.random() - 0.5) * 1.1;
+      // Keep one puff ahead of the near fade and low in the view, with
+      // the other free to scatter. Stagger their fade across bursts.
+      const fwd = i ? 0.1 + Math.random() * 0.9 : 0.65 + Math.random() * 0.4;
+      const side = (Math.random() - 0.5) * (i ? 1.1 : 0.6);
       _pos.set(at[0], 0, at[2]).addScaledVector(_d, fwd).addScaledVector(_side, side);
-      const gy = groundAt(_pos.x, _pos.z, at[1]);
+      const gy = groundAt(_pos.x, _pos.z, fromY);
       _pos.y = (Number.isFinite(gy) ? gy : g) + 0.3;
       _vel.copy(_d).multiplyScalar(1 + Math.random() * 3).addScaledVector(_side, side * 1.2);
-      _vel.y = 0.5 + Math.random() * 1.1;
-      _opt.life = 0.9 + Math.random() * 0.9;
+      _vel.y = 0.5 + Math.random() * (i ? 1.1 : 0.5);
+      _opt.life = (i ? 0.9 : 1.35) + Math.random() * 0.55;
       _opt.s0 = 0.25; _opt.s1 = 0.8 + Math.random() * 0.8;
       _opt.alpha = 0.45 + Math.random() * 0.2; _opt.dust = true; _opt.up = 0;
       spawn(_pos, _vel, _opt);
@@ -414,6 +419,7 @@ export const muzzleFx = {
       const u = rig.age / s.life;
       flashGlow = Math.min(1, s.bright * Math.min(1, rig.age / (s.life * 0.2 + 1e-4)) * Math.pow(1 - u, 0.8));
     }
+    dustCooldown = Math.max(0, dustCooldown - dt);
     if (puffs) stepPuffs(dt);
     if (!rig) return;
     if (!live) {

@@ -153,9 +153,10 @@ export function waveLiftAt(u, x, z, depth) {
   const smooth = (a, b, v) => { const s = Math.min(1, Math.max(0, (v - a) / (b - a))); return s * s * (3 - 2 * s); };
   const d = Number.isFinite(depth) ? depth : 100;
   const fade = WATER_STABLE ? smooth(1.5, 9.0, d) : smooth(0.4, 7.0, d);
-  if (!(fade > 0)) return 0;
+  if (d < 0) return 0;
   const wx = u.uWind.value.x, wz = u.uWind.value.y, time = u.uTime.value, swell = u.uSwell.value;
-  let y = 0;
+  const crest = 0.5 + 0.5 * Math.sin(d*3.4 + time*1.5 + Math.sin(x*0.067 + z*0.043));
+  let y = (0.26*crest*crest - 0.055) * (1-smooth(1.5, 3.5, d)) * swell;
   for (let i = 0; i < 3; i++) {
     const [a, l, h] = WAVES[i];
     const k = Math.PI * 2 / l;
@@ -169,6 +170,10 @@ export function waveLiftAt(u, x, z, depth) {
 const WAVE_COMMON = /* glsl */`
   const vec4 WAVES[${WAVES.length}] = vec4[${WAVES.length}]( ${waveTable} );
   uniform vec2 uWind;
+  // A fixed phase travels toward decreasing depth as time advances.
+  float breaker( vec2 p, float d, float time ) {
+    return 0.5 + 0.5 * sin( d * 3.4 + time * 1.5 + sin( dot( p, vec2( 0.067, 0.043 ) ) ) );
+  }
   // One wave's phase direction, turned off the wind.
   vec2 waveDir( float a ) {
     float c = cos( a ), s = sin( a );
@@ -199,7 +204,7 @@ const VERTEX = /* glsl */`
     depth = seaDepthAt( vec2( p.x, -p.y ) / uWorldSize ) * uMaxDepth;
     #endif
     vDepth = depth;
-    float dist = length( p - cameraPosition.xz );
+    float dist = length( world.xyz - cameraPosition );
     // The disc follows the camera, so its vertices slide over the sea: a
     // vertex's own depth and the wave height it rides change as it slides.
     // Where the rings are coarse (far out) or the sea meets the sand, that
@@ -222,6 +227,12 @@ const VERTEX = /* glsl */`
       move.xz += d * cos( ph ) * a * 0.75;
       move.y += sin( ph ) * a;
     }
+    // The camera-centred rings get too coarse to resolve beach waves at range.
+    #ifdef HAS_DEPTH
+    float crest = breaker( p, depth, uTime );
+    move.y += (0.26 * crest * crest - 0.055) * uSwell * (1.0 - smoothstep(1.5, 3.5, depth))
+      * (1.0 - smoothstep(24.0, 72.0, dist));
+    #endif
     world.xyz += move;
     vWorld = world.xyz;
     gl_Position = projectionMatrix * viewMatrix * world;
@@ -402,7 +413,8 @@ const FRAGMENT = /* glsl */`
       * smoothstep( 0.5, 0.62, capNoise ) * deepShare * near * uFoam * 0.7;
 
     // Shore foam: bands coming in on the beach, broken up by the noise.
-    float bands = 0.5 + 0.5 * sin( depth * 3.2 + uTime * 0.85 + r1.b * 6.0 );
+    float bands = breaker( p, depth, uTime );
+    float detail = (1.0 - smoothstep(0.24, 1.15, footprint)) * (1.0 - smoothstep(75.0, 270.0, dist));
     float edge = 1.0 - smoothstep( 0.1, 1.9, depth + ( r2.b - 0.5 ) * 1.1 );
     // The foam's cut, softened by how fast its noise changes across a pixel.
     float foamN = r3.b * 0.5 + r2.b * 0.5 + edge * 0.28;
@@ -411,7 +423,13 @@ const FRAGMENT = /* glsl */`
     #else
     float foamAa = 0.0;
     #endif
-    float shore = edge * shoreSide * ( 0.45 + 0.55 * bands ) * smoothstep( 0.42 - foamAa, 0.62 + foamAa, foamN );
+    float broken = smoothstep( 0.49 - foamAa, 0.85 + foamAa, foamN );
+    float front = smoothstep(0.62, 0.96, bands + (r1.b - 0.5) * 0.32);
+    float shore = shoreSide * mix(0.19 * (1.0 - smoothstep(0.0, 2.6, depth)),
+      edge * (0.16 + 0.84 * front) * broken, detail);
+    #ifndef HAS_DEPTH
+    shore = 0.0;
+    #endif
     float foam = clamp( max( cap, shore * uFoam ), 0.0, 1.0 );
     col = mix( col, vec3( 0.86, 0.9, 0.9 ), foam );
 
@@ -420,6 +438,10 @@ const FRAGMENT = /* glsl */`
     float alpha = mix( uShallowAlpha, 0.985, smoothstep( 0.0, min( uAlphaDepth * 1.1, 3.4 ), depthSoft ) );
     alpha = max( alpha, max( foam, clamp( fresnel, 0.0, 0.9 ) ) );
 
+    #ifdef HAS_DEPTH
+    // Soften the water/terrain intersection when a pixel spans the swash.
+    alpha *= mix(0.36 + 0.64 * smoothstep(0.0, 0.8, depth), 1.0, detail);
+    #endif
     float fogF = clamp( ( dist - fogNear ) / max( fogFar - fogNear, 0.001 ), 0.0, 1.0 );
     // One bad pixel at the far edge is a large black or white dot once the
     // bloom has spread it (the owner's horizon flashes).

@@ -130,6 +130,22 @@ label.opt {
   --ch-len-y: 12px;
   --ch-ink: rgb(254, 254, 0);
 }
+#vehicle-speed {
+  position: absolute; z-index: 2; pointer-events: none;
+  bottom: 14%; left: 2%; color: #fff; background: #10171299;
+  border-radius: 3px; padding: 4px 8px; font: 600 13px/1.2 system-ui;
+  font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px #000;
+}
+#crosshair.tank-optic span { visibility: hidden; }
+#tank-cursor {
+  position: absolute;
+  left: -9px; top: -9px;
+  width: 18px; height: 18px;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 2px 1px #000b, inset 0 0 2px 1px #0009;
+}
 #crosshair[hidden] { display: none; }
 #crosshair span {
   position: absolute;

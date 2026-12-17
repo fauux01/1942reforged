@@ -13,7 +13,7 @@ import { FOV_DEG as FOOT_FOV, VIEW } from './soldier.js';
 import { hitFromDirAlpha, hitFromDirOctant } from './hud.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
 import { Armor } from './armor.js';
-import { deathFamily } from './soldier-death.js';
+import { deathFamily, hardcoreHitDamage } from './soldier-death.js';
 import { PARA_FALLING } from './parachute.js';
 import { routeFlightInput, routeLookPair } from './mouse-look-key.js';
 import { mayEnterHull } from './vehicle-instance.js';
@@ -462,6 +462,7 @@ export function createLocalPlayer(page) {
   // Local mod: 4.5 s, not 3: the death cam turns to the killer after the
   // fall (soldier-view.js `KILLER_SHOT`), and that needs a moment to read.
   const DEATH_CAM_BEAT = 4.5;
+  const deathDelay = () => page.hardcore ? 0.55 : localPlayer.deathCamShot.beat;
   const deathCamPos = new THREE.Vector3();
 
   // How the death cam is framed, and for how long. Three settings, because the
@@ -541,7 +542,7 @@ export function createLocalPlayer(page) {
     localPlayer.deathCamShot = localPlayer.suicideShot ? DEATH_CAM.above : DEATH_CAM.foot;
     localPlayer.suicideShot = false;
     localPlayer.deathCamTarget = null;
-    localPlayer.deathCamTimer = localPlayer.deathCamShot.beat;
+    localPlayer.deathCamTimer = deathDelay();
     // `c_SstKilled`, his last word -- which is all a free fall into the
     // ground without the cord pulled sounds like.
     page.playSoldierDeathSound(null, undefined, false, 'self');
@@ -555,7 +556,7 @@ export function createLocalPlayer(page) {
     localPlayer.soldierArmor.applyDamage(localPlayer.soldierArmor.maxHitPoints);
     localPlayer.soldierDead = true;
     localPlayer.deathCamShot = DEATH_CAM.vehicle;
-    localPlayer.deathCamTimer = localPlayer.deathCamShot.beat;
+    localPlayer.deathCamTimer = deathDelay();
     localPlayer.deathCamTarget = target;
   };
   /** Killed in the seat by a round (the hull is fine): the corpse is the seat's
@@ -568,7 +569,7 @@ export function createLocalPlayer(page) {
     localPlayer.deathYaw = target?.yaw ?? 0;
     localPlayer.soldierDead = true;
     localPlayer.deathCamShot = DEATH_CAM.seat;
-    localPlayer.deathCamTimer = localPlayer.deathCamShot.beat;
+    localPlayer.deathCamTimer = deathDelay();
     localPlayer.deathCamTarget = target;
   };
   /** A fresh body on its feet with `armor`; the death cam lets go of it. */
@@ -662,6 +663,7 @@ export function createLocalPlayer(page) {
   function applyDamageToPlayer(damage, attackerPos = null, attackerTeam = null, hit = null) {
     if (!localPlayer.soldierArmor || localPlayer.soldierDead) return;
     if (hit) localPlayer.soldierArmor.lastHit = hit;
+    if (page.hardcore) damage = hardcoreHitDamage(damage, hit, localPlayer.soldierArmor.maxHitPoints);
     localPlayer.soldierArmor.applyDamage(damage);
     // Local mod: his wound to the gore, as a bot's is (map.html `onLocalWound`).
     if (damage > 0 && !localPlayer.occupancy && !page.optPilot.checked) {
@@ -744,7 +746,7 @@ export function createLocalPlayer(page) {
       // the pump must turn this frame's rate into this frame's axis.
       page.feedMobileTurretAim(dt);
       page.feedMobileLook(dt);
-      page.pumpLook(lookTicks);
+      const tankRate = page.pumpLook(lookTicks);
       // The pilot's mouse: the pumped pair is the device's rate on the Air
       // profile (scale 3.85, Y inverted by the shipped box), and the Air map
       // binds it to the stick as well as to the look. With the mouse-look key
@@ -796,7 +798,7 @@ export function createLocalPlayer(page) {
       // and the triggers still reach the aircraft. Up, it zeroes the look
       // axes instead.
       routeFlightInput(input, lookHeld);
-      look = { x: page.mouseInput.x, y: page.mouseInput.y };
+      look = tankRate ? { ...tankRate } : { x: page.mouseInput.x, y: page.mouseInput.y };
       if (needsKey) routeLookPair(look, lookHeld);
     } else if (onFoot) {
       page.feedMobileLook(dt);

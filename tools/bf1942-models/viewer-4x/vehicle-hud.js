@@ -536,6 +536,32 @@ export function createVehicleHud(page) {
     return 1 - Math.max(0, Math.min(1, remaining));
   }
 
+  let cursor;
+  function updateSpeed() {
+    const el = page.speedEl;
+    const hull = page.occupancy?.root;
+    const v = hull && page.fullmapBox.hidden && page.vehicles.instanceOf(hull)?.drive?.state?.velocity;
+    if (el.hidden !== !v) el.hidden = !v;
+    if (!v) return;
+    const speed = Math.round(Math.hypot(v.x, v.y, v.z) * 3.6) + ' km/h';
+    if (el.textContent !== speed) el.textContent = speed;
+  }
+
+  function updateTankCursor(aperture = 0) {
+    cursor ??= page.crosshairEl.querySelector('#tank-cursor');
+    const offset = page.tankCursor();
+    const hidden = !offset || Math.hypot(offset.x, offset.y) < (aperture ? 0.04 : 0.25);
+    if (cursor.hidden !== hidden) cursor.hidden = hidden;
+    if (hidden) return;
+    const { clientWidth: w, clientHeight: h } = page.renderer.domElement;
+    const focal = h / (2 * Math.tan(page.camera.getEffectiveFOV() * Math.PI / 360));
+    const project = degrees => Math.sign(degrees) * focal * Math.tan(Math.min(89, Math.abs(degrees)) * Math.PI / 180);
+    const x = project(offset.x), y = project(offset.y);
+    const limit = aperture ? (h * aperture / 2 - 24) / Math.hypot(x, y) : 1;
+    const k = Math.max(0, Math.min(1, limit, (w / 2 - 16) / Math.abs(x), (h / 2 - 16) / Math.abs(y)));
+    cursor.style.transform = `translate(${x * k}px, ${y * k}px)`;
+  }
+
   /**
    * What is under the trigger this frame, as the crosshair needs to know it:
    * the `setCrossHairType` word of the weapon in hand, or of the seat.
@@ -576,7 +602,8 @@ export function createVehicleHud(page) {
       const gun = crossGunOf(seatGunNodes());
       // Local mod: a pilot has a cross only in the first-person view with no
       // cockpit (the owner).
-      if (page.aircraft && page.occupancy.isActiveRoot() && page.view?.mode !== 'nose') {
+      if ((!insideView() && page.occupancy.turret?.axes.some(a => a.traverseCap > 0))
+          || (page.aircraft && page.occupancy.isActiveRoot() && page.view?.mode !== 'nose')) {
         return { style: null, deviation: 0, scoped: false, centre: serverCentrePoint() };
       }
       return { style: page.occupancy?.activeHud?.()?.crossHairType ?? null,
@@ -745,7 +772,7 @@ export function createVehicleHud(page) {
     setCrosshairVar,
     setHudVar,
     turretDialAngle,
-    updateCrosshair,
+    updateCrosshair, updateTankCursor, updateSpeed,
     vehiclePlayersKey,
   });
   return vehicleHud;

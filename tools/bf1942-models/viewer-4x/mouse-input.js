@@ -379,6 +379,15 @@ export class MouseInput {
   get y() { return this._y; }
 
   /** Un-pumped pointer travel, in pixels. Diagnostics only. */
+  // Position controls need the whole drag, even when the rate would saturate.
+  consumeTravel() {
+    const scale = this.scaleFor() * this.countsPerPixel;
+    const x = this._pixelsX * scale * (this.invertX ? -1 : 1);
+    const y = this._pixelsY * scale * (this.invertY !== Boolean(this.invertProfile[this.profile]) ? -1 : 1);
+    this.reset();
+    return { x, y };
+  }
+
   get pendingPixels() { return { x: this._pixelsX, y: this._pixelsY }; }
 
   /** The scale the given profile currently buys: `5 x s + 0.1`. */

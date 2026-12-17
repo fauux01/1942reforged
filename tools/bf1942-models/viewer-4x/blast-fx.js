@@ -473,6 +473,11 @@ export function createBlastFx(page) {
     const x = at[0] ?? at.x, y0 = at[1] ?? at.y, z = at[2] ?? at.z;
     if (!near(x, y0, z) || !attach()) return null;
     const scale = opts.scale ?? 1;
+    // Fuel and fragments roll out along the flight path, then lose speed
+    // through the particle shader's existing drag. Leave the impact flash put.
+    const v0 = opts.velocity;
+    const carry = v0 ? Math.min(0.32, 21 / Math.max(1, Math.hypot(v0.x, v0.z))) : 0;
+    const forwardX = carry ? v0.x * carry : 0, forwardZ = carry ? v0.z * carry : 0;
     // Far off, fewer of the small things: a clod or a spark 300 m away is
     // a pixel, and a fight's worth of blasts would overrun the ring.
     const cam = page.camera?.position;
@@ -506,7 +511,7 @@ export function createBlastFx(page) {
       // picture. A fuel ball for vehicles and bombs, a dirty burst for shells.
       const f = tier.fire;
       const sheet = FLIP_SHEET[/^(vehicle|bomb|heavyBomb)/.test(tierName) ? 1 : 0];
-      const life = (1.6 + f.size * 0.18) * rand(0.9, 1.1);
+      const life = (1.6 + f.size * 0.18) * rand(0.9, 1.1) * Math.min(scale, 1);
       const extra = Math.floor(f.n / 3);
       const fuel = sheet === FLIP_SHEET[1];
       let volumed = false;
@@ -516,13 +521,13 @@ export function createBlastFx(page) {
         const lift = env === 'air' ? 0 : sz * 0.3;
         // Near the camera the main ball is a volume, if a slot is free.
         const radius = f.size * scale * 1.15;
-        if (i === 0 && !/^(grenade|rocket|flak)$/.test(tierName) && volume?.wants(radius, dist, time)) {
+        if (i === 0 && !carry && !/^(grenade|rocket|flak)$/.test(tierName) && volume?.wants(radius, dist, time)) {
           if (volume.spawn([x, y + (env === 'air' ? 0 : radius * 0.45), z], radius, life * 0.85,
             env === 'air' ? -1e9 : ground - 0.2, fuel ? 1.5 : 1, time)) { volumed = true; continue; }
         }
         emit(MODE_FLIP, i === 0 ? sheet : FLIP_SHEET[(sheet === FLIP_SHEET[0]) === (i & 1) ? 0 : 1],
           x + Math.cos(a) * d, y + lift + (i === 0 ? 0 : d * 0.3), z + Math.sin(a) * d,
-          Math.cos(a) * d * 0.3 + ux * 2, rand(0.6, 1.2) * f.size / 5 * uy, Math.sin(a) * d * 0.3 + uz * 2,
+          forwardX + Math.cos(a) * d * 0.3 + ux * 2, rand(0.6, 1.2) * f.size / 5 * uy, forwardZ + Math.sin(a) * d * 0.3 + uz * 2,
           life * (i === 0 ? 1 : rand(0.7, 0.9)), sz * 0.9, sz * 1.25, 1.2, -0.6 * f.size / 5,
           1, 1, 1, 1, 0, 0, 0.15, i === 0 ? 0 : volumed ? rand(0.35, 0.6) : rand(0.03, 0.15));
       }
@@ -533,7 +538,7 @@ export function createBlastFx(page) {
         const sz = f.size * scale * (i === 0 ? 1.15 : rand(0.6, 0.9));
         const out = rand(0.8, 2.2) * f.size / 5;
         emit(MODE_FIREBALL, CELL_FIREBALL, x + Math.cos(a) * d * 0.6, y + sz * 0.3 + (env === 'air' ? 0 : d * 0.4), z + Math.sin(a) * d * 0.6,
-          Math.cos(a) * out + ux * 2, rand(1, 3) * f.size / 5 * uy, Math.sin(a) * out + uz * 2,
+          forwardX + Math.cos(a) * out + ux * 2, rand(1, 3) * f.size / 5 * uy, forwardZ + Math.sin(a) * out + uz * 2,
           f.life * rand(0.85, 1.25), sz * 0.55, sz * 1.1, 2.2, -1.5 * f.size / 5,
           rand(0.95, 1.15), 1, 1, 1, 0, 0, 0.2, i === 0 ? 0 : rand(0, 0.08));
       }
@@ -548,7 +553,7 @@ export function createBlastFx(page) {
         const vy = Math.sin(el) * v + (env === 'ground' ? 2 : 0);
         const life = env === 'ground' ? Math.min(2.2, landTime(vy, y - ground, 9.8)) : rand(0.8, 1.8);
         emit(MODE_GLOW, CELL_GLOW, x, y + 0.3, z,
-          Math.cos(a) * Math.cos(el) * v + ux * v * 0.4, vy, Math.sin(a) * Math.cos(el) * v + uz * v * 0.4,
+          forwardX + Math.cos(a) * Math.cos(el) * v + ux * v * 0.4, vy, forwardZ + Math.sin(a) * Math.cos(el) * v + uz * v * 0.4,
           life, rand(0.12, 0.3), rand(0.05, 0.15), 0.6, 9.8, 1.0, 0.55, 0.2, 1, 3.2 * glow, 1.5);
       }
     }
@@ -592,7 +597,7 @@ export function createBlastFx(page) {
         const sh = rand(0.6, 1);
         const [r, g, b] = f.metal ? [0.35 * sh, 0.33 * sh, 0.31 * sh] : [0.42 * sh, 0.33 * sh, 0.24 * sh];
         emit(MODE_DEBRIS, CELL_DEBRIS, x, y + 0.3, z,
-          Math.cos(a) * Math.cos(el) * v + ux * v * 0.4, vy, Math.sin(a) * Math.cos(el) * v + uz * v * 0.4,
+          forwardX + Math.cos(a) * Math.cos(el) * v + ux * v * 0.4, vy, forwardZ + Math.sin(a) * Math.cos(el) * v + uz * v * 0.4,
           life, s, s, 0.15, 9.8, r, g, b, 1, 0, 0.6);
       }
     }
@@ -805,7 +810,7 @@ export function createBlastFx(page) {
     // flash term turned every lit surface black (2026-12-04).
     if (!(spec?.flames > 0) || !(spec.smoke >= 0) || !attach()) return null;
     const x = at?.[0] ?? at?.x ?? 0, y = at?.[1] ?? at?.y ?? 0, z = at?.[2] ?? at?.z ?? 0;
-    const src = addSource({ x, y, z, node, life: spec.life * rand(0.9, 1.15), flames: spec.flames, smoke: spec.smoke, ground: false, offsetY: spec.offsetY ?? 0.6 });
+    const src = addSource({ x, y, z, node, life: spec.life * rand(0.9, 1.15), flames: spec.flames, smoke: spec.smoke, ground: false, trail: spec.trail, trailSeconds: spec.trailSeconds, offsetY: spec.offsetY ?? 0.6 });
     if (!src) return null;
     return {
       /** The wreck is gone: its fuel burns on where it lay, lower, and dies. */
@@ -817,6 +822,7 @@ export function createBlastFx(page) {
 
   function orphan(s) {
     if (!s.node) return;
+    if (s.trail) { s.stopped = true; return; }
     // The fire sat on the hull's origin (0.6 to 1.4 m up on Berlin's tanks):
     // with the wreck gone it burned on in the air for up to 18 s (the owner,
     // 2026-12-04: "a bunch of flying flames. this can't be"). It drops to the
@@ -882,6 +888,34 @@ export function createBlastFx(page) {
     return chosen;
   }
 
+  // Space emissions by metres so a fast wreck leaves an unbroken ribbon
+  // even at 20 fps. Reuse the shared GPU ring. Bound work after a hitch.
+  function trailSegment(s, dx, dy, dz) {
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance > 50 || !near(s.x, s.y, s.z)) { s.spacing = 0; return; }
+    const drift = (s.trail ? 12 : 3) / Math.max(distance, 0.01);
+    let back = distance - (s.spacing ?? 0);
+    for (; back >= 0 && back <= distance; back -= 1.8) {
+      const t = distance ? back / distance : 0;
+      const x = s.x - t * dx, y = s.y - t * dy, z = s.z - t * dz;
+      const shade = rand(0.055, 0.13);
+      emit(MODE_SMOKE, CELL_SMOKE + ((Math.random() * 4) | 0), x, y, z,
+        rand(-0.7, 0.7), rand(1, 2.6), rand(-0.7, 0.7), rand(5, 8), rand(3, 4.5), rand(8, 13),
+        0.42, -0.45, shade, shade * 0.96, shade * 0.94, 0.92, 0.25, 0, 1, 0.12);
+      // A short rolling bed of fuel behind the wreck as it skids.
+      if (!s.trail) {
+        emit(MODE_FLIP, FLIP_SHEET[1], x, y + 0.6, z, dx * drift, 1.8, dz * drift,
+          rand(1.4, 2.2), rand(5, 8), rand(8, 12), 2, -1, 1.2, 0.8, 0.7, 1);
+        continue;
+      }
+      emit(MODE_FIREBALL, CELL_FIREBALL, x, y, z, dx * drift, 1 + dy * drift, dz * drift, rand(0.26, 0.48),
+        rand(4, 5.5), rand(5, 7), 3, -1, 1.5, 0.45, 1, 1, 0, 1.3);
+      emit(MODE_GLOW, CELL_GLOW, x, y, z, dx * drift, dy * drift, dz * drift, 0.24, 4.2, 5, 3, 0,
+        1, 0.4, 0.12, 0.8, 1.65, 2.2);
+    }
+    s.spacing = -back;
+  }
+
   function stepSources(dt) {
     const water = page.waterLevel?.();
     const chosen = pickFlames();
@@ -890,6 +924,7 @@ export function createBlastFx(page) {
       const s = sources[i];
       s.age += dt;
       if (s.stopped || s.age >= s.life) { sources.splice(i, 1); continue; }
+      const px = s.x, py = s.y, pz = s.z;
       if (s.node) {
         if (!s.node.parent) orphan(s);
         else {
@@ -900,6 +935,10 @@ export function createBlastFx(page) {
       if (s.dropTo != null) s.y += (s.dropTo - s.y) * Math.min(1, dt * 3);
       // Out under water: a sinking wreck stops burning.
       if (Number.isFinite(water) && s.y < water - 0.3) { sources.splice(i, 1); continue; }
+      if (s.trail || (s.age < s.trailSeconds && s.node?.userData.fallingWreck)) {
+        trailSegment(s, s.x - px, s.y - py, s.z - pz);
+        if (s.trail) continue;
+      }
       if (!near(s.x, s.y, s.z, 450)) continue;
       const k = s.k = strength(s);
       const fl = s.flames, sm = s.smoke;

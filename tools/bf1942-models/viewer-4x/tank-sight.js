@@ -213,7 +213,7 @@ export function createTankSight(page) {
     if (on === hidden) return;
     hidden = on;
     const ch = document.getElementById('crosshair');
-    if (ch) ch.style.visibility = on ? 'hidden' : '';
+    if (ch) ch.classList.toggle('tank-optic', on);
     const hud = page.gameHud;
     if (hud) { hud.skipGroups = on ? new Set(['crosshair']) : null; hud.requestRepaint?.(); }
   }
@@ -243,6 +243,7 @@ export function createTankSight(page) {
   }
 
   return {
+    get aperture() { return hidden ? c.circle : 0; },
     get state() {
       return { want, share, eye: { ...eye }, fov: sightFov(), crossDeg: crossDeg(),
         ammo: lastGroup ? loadedAmmo(lastGroup) : null, reticle: reticle.dataset.file ?? null,

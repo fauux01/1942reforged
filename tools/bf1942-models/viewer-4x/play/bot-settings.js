@@ -10,12 +10,7 @@
 //   NUMBER OF BOTS      the total across both sides (skirmish.js splits it
 //                       between the teams, odd counts leaving the extra body
 //                       on the player's side)
-//   BOT INTELLIGENCE    the bots' skill, five steps: 0.10 / 0.25 / 0.50 /
-//                       0.75 / 1.00. The strategist — which doctrine orders
-//                       the bots (`doctrine.js`: the engine's SAI, the
-//                       garrison, the squads) — is a separate axis chosen on
-//                       the URL today; until it gets a control of its own the
-//                       slider carries the caption BF1942 EQUIVALENT.
+//   RULES               Normal or Hardcore. Both use maximum bot skill.
 //
 // Local mod: two more under them, how the round ends (the owner, 2026-11-14:
 // "choose ticket amount, or timer, timer is displayed in that empty square
@@ -38,9 +33,6 @@
 
 import { drawBitmapText, rgb } from './menu-screen.js';
 
-/** The five intelligence steps, as `map.html`'s `?botSkill=` takes them. */
-export const BOT_SKILL_STEPS = [0.10, 0.25, 0.50, 0.75, 1.00];
-
 /** The bot count's ceiling — `map.html` clamps `?botCount=` to the same number.
  *  (Local mod: the retail 32, raised to 256.) */
 export const MAX_BOTS = 256;
@@ -55,7 +47,7 @@ const ROW_H = 14;
 
 // The box the two controls sit in: the LEVELS list's own plate, so the column
 // reads as the same kind of panel as the list it stands beside. It starts
-// under the INSTANT BATTLE tab (y 125..157) and runs past CAPTION_Y.
+// under the INSTANT BATTLE tab (y 125..157) and runs past the round timer.
 //
 // The plate's art fills only the top-left 182x190 of its 256x256 texture (the
 // rest is clear), so the source is that corner, stretched into the box.
@@ -65,9 +57,8 @@ const BOX_ART = [0, 0, 182, 190];
 
 const COUNT_LABEL_Y = 168;
 const COUNT_Y = 188;
-const SKILL_LABEL_Y = 222;
-const SKILL_Y = 242;
-const CAPTION_Y = 264;
+const RULES_LABEL_Y = 222;
+const RULES_Y = 242;
 // Local mod (2026-11-14): the round's two rows, under the caption; the box
 // runs on down the retail column's empty plate to take them.
 const TICKETS_LABEL_Y = 284;
@@ -89,8 +80,8 @@ const INK = [0.78, 0.78, 0.78];
 
 /** The trough the bot count is set in. */
 export const botCountRect = () => [COL_X, COUNT_Y, COL_W, ROW_H];
-/** The trough the intelligence slider is set in. */
-export const botSkillRect = () => [COL_X, SKILL_Y, COL_W, ROW_H];
+/** The two halves select Normal and Hardcore. */
+export const rulesRect = () => [COL_X, RULES_Y, COL_W, ROW_H];
 /** The trough the round's tickets are set in (local mod, 2026-11-14). */
 export const ticketsRect = () => [COL_X, TICKETS_Y, COL_W, ROW_H];
 /** The trough the round's time limit is set in (local mod, 2026-11-14). */
@@ -100,7 +91,7 @@ export const gameTimeRect = () => [COL_X, TIME_Y, COL_W, ROW_H];
  *  two troughs, with the fraction across it (0..1) the click lands at. */
 export function hitBotSettings(x, y) {
   if (inTrough(botCountRect(), x, y)) return { kind: 'botCount', frac: frac(botCountRect(), x) };
-  if (inTrough(botSkillRect(), x, y)) return { kind: 'botSkill', frac: frac(botSkillRect(), x) };
+  if (inTrough(rulesRect(), x, y)) return { kind: 'hardcore', frac: frac(rulesRect(), x) };
   if (inTrough(ticketsRect(), x, y)) return { kind: 'tickets', frac: frac(ticketsRect(), x) };
   if (inTrough(gameTimeRect(), x, y)) return { kind: 'gameTime', frac: frac(gameTimeRect(), x) };
   return null;
@@ -114,12 +105,6 @@ const frac = (r, x) => Math.min(1, Math.max(0, (x - r[0]) / r[2]));
 export function fracToBotCount(f) {
   const steps = MAX_BOTS / 2;
   return 2 * Math.min(steps, Math.max(0, Math.round(f * steps)));
-}
-
-/** A click fraction to an intelligence step, quantised to the five stops. */
-export function fracToBotSkill(f) {
-  return BOT_SKILL_STEPS[Math.min(BOT_SKILL_STEPS.length - 1,
-                                  Math.max(0, Math.floor(f * BOT_SKILL_STEPS.length)))];
 }
 
 /** A click fraction to one of `steps`, quantised to the stops. */
@@ -138,7 +123,7 @@ function nearestStep(steps, value) {
 }
 
 /** The controls, over the level plate's left column. `env` is the menu
- *  pack's (texture/font/tint); `state` carries `botCount` and `botSkill`. */
+ *  pack's (texture/font/tint); `state` carries `botCount` and `hardcore`. */
 export function paintBotSettings(ctx, env, state) {
   const font = env.font('standard6');
   if (!font) return;
@@ -149,21 +134,14 @@ export function paintBotSettings(ctx, env, state) {
   trough(ctx, botCountRect(), count / MAX_BOTS);
   value(ctx, env, font, String(count), botCountRect());
 
-  label(ctx, env, font, 'BOT INTELLIGENCE:', SKILL_LABEL_Y);
-  // The nearest of the five stops, so a hand-typed `?botSkill=` still shows.
-  const steps = BOT_SKILL_STEPS.length;
-  let level = 0;
-  for (let i = 1; i < steps; i++) {
-    if (Math.abs(BOT_SKILL_STEPS[i] - state.botSkill)
-        < Math.abs(BOT_SKILL_STEPS[level] - state.botSkill)) level = i;
+  label(ctx, env, font, 'RULES:', RULES_LABEL_Y);
+  const [left, top, width, height] = rulesRect();
+  for (const [i, title] of ['NORMAL', 'HARDCORE'].entries()) {
+    const x = left + width * i / 2;
+    ctx.fillStyle = i === Number(state.hardcore) ? '#456837' : '#242a22';
+    ctx.fillRect(x, top, width / 2 - 1, height);
+    drawBitmapText(ctx, font, env.tint, title, x + 3, top + 2, i === Number(state.hardcore) ? WHITE : INK);
   }
-  trough(ctx, botSkillRect(), (level + 1) / steps);
-  value(ctx, env, font, state.botSkill.toFixed(2), botSkillRect());
-
-  ctx.globalAlpha = 1;
-  ctx.imageSmoothingEnabled = false;
-  drawBitmapText(ctx, font, env.tint, 'BF1942 EQUIVALENT',
-                 COL_X + 1, CAPTION_Y, INK);
 
   // Local mod (2026-11-14): how the round ends, retail's own two rows.
   const percent = Number(state.ticketPercent) || DEFAULT_TICKET_PERCENT;
