@@ -19,6 +19,8 @@ import { candidateRunwayClear } from './bot-pilot.js';
 import { craftBailReason, levelZones, LANDING_CRAFT_RE } from './doctrine-landing.js';
 import { boardingCraft, DECK_BOARD, heldCraft, onShipDeck } from './craft-davits.js';
 import { CHARACTER_HEIGHT } from './soldier-pose.js';
+import { crewFloor, CARRIER_CREW } from './carrier-helm.js';
+import { nearestOnHull } from './hull-repair.js';
 
 /** The Change walk's arrival: `getMaxPathPosRemovalDistance` 0x0852b780,
  *  `0.99 x max(0.5, radius - |sphere offset|)`, a soldier's 1.0 radius. */
@@ -204,9 +206,10 @@ export function urgencyChange(bot, mod, now) {
       table: bot._seatStrengths(), others: bot._otherSeats(mine), air: m.kind === 'air', isSeat: !m.drives,
       myType: bot._myType(), fixed: !m.drives && !rootOccupied, aimable: bot._fixedAimable(),
     });
-    const selfU = unitUrgency({ health, fire: seatFire,
+    // Local mod (carrier-helm.js `crewFloor`): a carrier's helm and a warship's AA hold their crew.
+    const selfU = Math.max(unitUrgency({ health, fire: seatFire,
                                 maxSpeed: seatSpeed, occupiedByBot: !m.drives && !!driver,
-                                value: mine?.value ?? 0, orderSplit: split });
+                                value: mine?.value ?? 0, orderSplit: split }), crewFloor(mine ?? m));
     let staying = selfU * CHANGE.stayFactor;
     if (mine && mine.upright === false) staying = 0;
     const nav = bot.navGrid;
@@ -312,8 +315,9 @@ export function urgencyChange(bot, mod, now) {
       if (c.vehicleId === m.vehicleId) continue;          // the same hull is the teleport's business
       if (c.kind === 'air' && !candidateRunwayClear(bot, c)) continue;
       // `modifyForDriver` 0x0855f7d0 scales a secondary seat's whole urgency.
-      const u = unitUrgency({ health: c.health ?? 1, fire: bot._candidateFire(c),
-                              maxSpeed: c.maxSpeed ?? 0, value: c.value ?? 0, orderSplit: split }) * (c.seatFactor ?? 1);
+      const u = Math.max(unitUrgency({ health: c.health ?? 1, fire: bot._candidateFire(c),
+                              maxSpeed: c.maxSpeed ?? 0, value: c.value ?? 0, orderSplit: split }) * (c.seatFactor ?? 1),
+                         crewFloor(c));
       const f = Math.min(0.5, (CHANGE.searchRadius ** 2 - d * d) / CHANGE.searchRadius ** 2);
       const v = u * (f + 0.5);
       if (v > bestU) { best = { id: c.id, u: v, dist: d, cand: c }; bestU = v; bail = false; }
@@ -358,7 +362,10 @@ export function urgencyChange(bot, mod, now) {
     // Local mod: an aircraft is weighed further out (`CHANGE.airSearchRadius`).
     const deckCraft = onDeck && heldCraft(c);
     if (deckCraft && c.vehicleId !== boarding && d > DECK_BOARD.near) continue;
-    const reach = deckCraft ? DECK_BOARD.reach : c.kind === 'air' ? CHANGE.airSearchRadius : CHANGE.searchRadius;
+    // Local mod (carrier-helm.js): a gun or the helm of the ship he stands on is weighed
+    // the length of her deck away, as a craft in her davit is.
+    const ownDeck = onDeck && c.naval && crewFloor(c) > 0 && onHullDeck(c, bot.position);
+    const reach = deckCraft || ownDeck ? DECK_BOARD.reach : c.kind === 'air' ? CHANGE.airSearchRadius : CHANGE.searchRadius;
     if (d > reach) continue;
     // The score's distance and the 12 m reach test are 3D from his origin
     // (0x0855e0c0: the three differences into `fVar3`, then `144.0 < fVar3`
@@ -366,7 +373,8 @@ export function urgencyChange(bot, mod, now) {
     // (`BFEnvironment::getHardware` 0x085e2fa0 asks the grid, not read).
     const d3 = Math.hypot(c.pos[0] - origin[0], c.pos[1] - origin[1], c.pos[2] - origin[2]);
     // The foot map paints some decks shut: a craft hanging off his own ship is reached by the deck, not the map.
-    if (nav && !deckCraft && !unitReachable(nav, c, d3)) continue;
+    // Local mod (carrier-helm.js): nor are her own guns and helm, to a man on her deck.
+    if (nav && !deckCraft && !ownDeck && !unitReachable(nav, c, d3)) continue;
     // `BBChange::runwayClear` 0x0855f850 on a plane (bot-pilot.js).
     if (c.kind === 'air' && !candidateRunwayClear(bot, c)) continue;
     if (bot._strandedHull?.id === c.vehicleId && now < bot._strandedHull.until) continue;
@@ -374,19 +382,30 @@ export function urgencyChange(bot, mod, now) {
     // `modifyForDriver` 0x0855f7d0 scales a secondary seat's whole urgency
     // (0x0855e0c0: `calculateVehicleUrgency(seat) x radio x (f + 0.5) x
     // modifyForDriver(root)`).
-    const u = unitUrgency({ health: c.health ?? 1, fire: bot._candidateFire(c),
+    let u = unitUrgency({ health: c.health ?? 1, fire: bot._candidateFire(c),
                             maxSpeed: c.maxSpeed ?? 0, value: c.value ?? 0, orderSplit: split,
                             occupiedByBot: !!c.movedByBot,
                             spawnAge: c.spawnAge ?? Infinity, leftAge }) * (c.seatFactor ?? 1)
       // Local mod (air-tasking.js): a piloted aircraft's free seat on the ground.
       * (c.kind === 'air' && !c.drives && groundedWithPilot(c.vehicleId) ? AIR_TASKING.crewSeatFactor : 1)
       * (deckCraft ? DECK_BOARD.boost : 1);
+    // The floor falls off with the walk to the post, so the nearest of a ship's equal guns wins.
+    if (crewFloor(c) > 0) {
+      const sp = seatPoint(c);
+      u = Math.max(u, crewFloor(c) * (1 - 0.5 * Math.min(1, Math.hypot(sp[0] - bot.position[0], sp[2] - bot.position[2]) / DECK_BOARD.reach)));
+    }
     list.push({ id: c.id, u, dist: d3, scoreDist: d3 * CHANGE.searchRadius / reach, cand: c });
   }
   const r = changeUrgency({ staying: foot, candidates: list, mod, ramp, areaFactor });
   bot.changedTarget.Change = (r.best?.id ?? null) !== (bot._changeResult?.best?.id ?? null);
   bot._changeResult = r;
   return r.urgency;
+}
+
+/** Whether `p` stands inside the candidate hull's box: on her deck. */
+function onHullDeck(c, p) {
+  const q = nearestOnHull(c, p);
+  return Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) < 2;
 }
 
 /** Beyond 12 m BBChange tests the unit on the bot's own map. */
@@ -719,7 +738,11 @@ export function execEnterVehicle(bot, action) {
   if (!at) return false;
   const o = aiOrigin(bot);
   const d = Math.hypot(at[0] - o[0], at[1] - o[1], at[2] - o[2]);
-  if (d > CHANGE.useWithin) return false;
+  // Local mod (carrier-helm.js): a ship's gun on a gallery under the deck's edge (the
+  // Hornet's, 19 m down) is out of Use's reach from anywhere a man can walk; from
+  // inside her hull he takes it within `CARRIER_CREW.useWithin` along the deck.
+  const crewPost = c && c.naval && crewFloor(c) > 0 && onHullDeck(c, bot.position);
+  if (d > CHANGE.useWithin && !(crewPost && Math.hypot(at[0] - o[0], at[2] - o[2]) <= CARRIER_CREW.useWithin)) return false;
   if (action.behind != null && !behindUnit(c ?? { seatPos: at, hullYaw: 0 }, bot.position, action.behind)) return false;
   bot.enterRequest = { vehicleId: action.vehicleId, seatId: action.seatId };
   return false;

@@ -267,7 +267,7 @@ export function plain(v, depth = 0, path = new Set(), memo = new Map()) {
 
 const MOUNT_FIXED = ['id', 'vehicleId', 'kind', 'seatId', 'drives', 'seats', 'isRoot', 'turnRadius', 'strType', 'radius',
   'maxSpeed', 'hullMaxSpeed', 'aiMaxSpeed', 'weapons', 'template', 'antiAircraft', 'controlInfo', 'equipmentType', 'gunSeat',
-  'isTurnable', 'landingCraft', 'searchType'];
+  'isTurnable', 'landingCraft', 'searchType', 'carrier', 'naval'];
 
 const elementsOf = n => (n?.matrixWorld ? Array.from(n.matrixWorld.elements) : null);
 const v3 = v => (v ? [v.x ?? v[0] ?? 0, v.y ?? v[1] ?? 0, v.z ?? v[2] ?? 0] : null);

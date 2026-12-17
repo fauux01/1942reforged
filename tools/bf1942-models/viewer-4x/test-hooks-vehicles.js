@@ -278,8 +278,17 @@ export function installVehicleHooks(page) {
       x: +host.node.matrixWorld.elements[12].toFixed(3),
       z: +host.node.matrixWorld.elements[14].toFixed(3),
       sinking: !!host.sinking,
+      sinkProgress: host.sinking?.carrier ? +host.sinking.s.toFixed(3) : null,
     };
   });
+  // Local mod (carrier-sink.js): jump a carrier's sink to progress `s`, for a
+  // picture of any stage without waiting out the two minutes.
+  window.__setSink = (control, s) => {
+    const host = page.floatHosts.find(h => (h.node.userData?.control ?? h.node.name) === control);
+    if (!host?.sinking?.carrier) return null;
+    host.sinking.s = s;
+    return s;
+  };
   // Every landing craft's hull as it lies (the owner, 2026-11-21: "the back of
   // the boat is kinda floating in the air when it's landed"): its pitch and
   // roll, and the gap from its underside to the bed and to the water at the

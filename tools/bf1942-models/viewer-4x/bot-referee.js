@@ -35,6 +35,7 @@
 // launcher's round through `gunfire.js` (`env.launchRound`, bot-rounds.js),
 // and it meets, explodes and splashes as the human's does.
 
+import { repairRound } from './hull-repair.js';
 import { KILL_CREDIT } from './vehicle-damage.js';
 import { noteBoarders } from './air-tasking.js';
 import { roleOf } from './soldier-brain.js';
@@ -108,6 +109,11 @@ export const BOT_FIRE_RANGE = 600;
 /** The MedPack's heal per trigger tick (bot-behaviours.js `MEDIC`): the
  *  soldier template's +0x2e0 default 0.1 per `useRepairPack` at 30 Hz. */
 export const BOT_HEAL_PER_ROUND = 0.3;
+/** Local mod (hull-repair.js): the wrench's round on a hull and its reach,
+ *  vanilla's `repairFactor` 0.15 and `repairDistance` 2.0 (`kit-loadout.js`
+ *  `REPAIR_PACK`), the player's own. */
+export const BOT_REPAIR_PER_ROUND = 0.15;
+export const BOT_REPAIR_REACH = 2.0;
 /** The soldier's `setBattleStrength` table (`Objects/Soldiers/Common/AI/Objects.con`). */
 export const BOT_SOLDIER_TABLE = { Infantry: 4.0, LightArmour: 2.0, HeavyArmour: 1.0, NavalArmour: 0.0, Submarine: 0.0, Air: 1.0 };
 /** How far to the side of a hull a bot's body stands up (`botLeaveVehicle`). */
@@ -1257,6 +1263,15 @@ export function createBotReferee(env) {
     return best;
   };
 
+  /** Local mod (hull-repair.js): one round of a bot's wrench on the hulls. */
+  referee.repairHull = bot => {
+    const w = world();
+    const at = bot.getPosition?.() ?? bot.position;
+    const ownerOf = node => w?.collider?.statics?.ownerOf?.(node) ?? -1;
+    return repairRound(units()?.candidates() ?? [], at, BOT_REPAIR_REACH, BOT_REPAIR_PER_ROUND,
+      node => { const o = ownerOf(node); return o >= 0 ? w?.vehicleDamage?.get(o) : null; });
+  };
+
   referee.applyHeal = (playerId, amount, healer = null) => {
     const armor = world()?.armorOf(playerId);
     if (!armor) return 0;
@@ -1527,7 +1542,10 @@ export function createBotReferee(env) {
         return;
       }
       const friend = referee.resolveHeal(bot);
-      const healed = friend ? referee.applyHeal(friend, BOT_HEAL_PER_ROUND, bot.playerId) : 0;
+      let healed = friend ? referee.applyHeal(friend, BOT_HEAL_PER_ROUND, bot.playerId) : 0;
+      // Local mod (hull-repair.js): no man in front of the wrench, the nearest
+      // wounded hull in its reach.
+      if (!friend && !(bot.weaponAi?.strength?.Infantry > 0)) healed = referee.repairHull(bot);
       if (healed > 0 && mag?.pack) mag.rounds = packSpend(mag.rounds, rof);
       return;
     }

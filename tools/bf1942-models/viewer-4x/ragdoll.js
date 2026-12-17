@@ -631,6 +631,11 @@ export function createRagdoll(root, { velocity = null, hit = null, feetY = null,
       }
       if (age > (wet ? RAGDOLL.water.maxSeconds : RAGDOLL.maxSeconds)) doll.sleep();
     },
+    /** Local mod (deck-ride.js): the deck under the body moved by `m`; every
+     *  joint, and the step it carries, goes with it. */
+    carry(m) {
+      for (const [j, q] of P) { q.p.applyMatrix4(m); q.prev.applyMatrix4(m); marks.get(j)?.applyMatrix4(m); }
+    },
     /** Lies as it is; its slot is free for another. */
     sleep() { if (asleep) return; asleep = true; free(); },
     /** The body goes: its slot free and its bones handed back. */

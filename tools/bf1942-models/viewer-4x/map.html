@@ -1982,7 +1982,7 @@ function buildHullDrive(instance) {
 
 const wrecks = createVehicleWrecks(bag(
   from(() => freeCamera, `placeCamera`),
-  from(() => hullBodies, `republishHull respawnVehicleBody retireVehicleBody`),
+  from(() => hullBodies, `republishHull respawnVehicleBody retireVehicleBody hullStillAfloat`),
   from(() => level, `bindDynamicShading collider extras freezeVehicle groundHeight isCollision
     vehicleDamage vehiclePads world`),
   from(() => localPlayer, `dieInSeat dieInWreck leaveSeat markPilot occupancy soldier soldierArmor

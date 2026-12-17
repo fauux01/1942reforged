@@ -241,8 +241,16 @@ export function createBotUnits(env) {
       }
       for (const [node, doors] of byNode) {
         if (!env.vehicleSpawnActive(node)) continue;
-        const kind = units.kindOf(node);
+        let kind = units.kindOf(node);
+        // Local mod (features/carrier-crews): a sea hull with no engine (Coral
+        // Sea's Hornet and Hiryu: retail's carriers there never move) is still a
+        // ship whose gun seats a crew mans; only its helm is no seat for a bot.
+        const physics = node.userData?.physics;
+        const fixedHull = kind === 'seat' && physics?.vehicleCategory === 'VCSea';
+        if (fixedHull) kind = 'ship';
         if (!['ground', 'tank', 'gun', 'air', 'ship'].includes(kind)) continue;
+        const carrier = physics?.vehicleType === 'VTCarrier';
+        const naval = physics?.vehicleCategory === 'VCSea';
         const ai = units.aiOf(node);
         if (!ai) continue;
         const owner = collider?.statics?.ownerOf(node) ?? -1;
@@ -306,6 +314,7 @@ export function createBotUnits(env) {
           if (seen.has(seatId)) return;
           seen.add(seatId);
           const isRoot = seatId === rootId;
+          if (isRoot && fixedHull) return;
           const seatAi = ai.seatsAi?.[seatId] ?? (isRoot ? ai.seatsAi?.[ai.name] : null) ?? null;
           const weapons = Object.entries(seatAi?.aiWeapons ?? (isRoot ? ai.aiWeapons : {}) ?? {})
             .map(([name, w]) => ({ ...w, name }));
@@ -336,10 +345,13 @@ export function createBotUnits(env) {
           }
           seats.push({ seatId, table: strengths, occupied: !!holder, strType: ai.strType ?? 'LightArmour', isRoot, door: !!door });
           (door ? entries : doorless).push({
-            id: `${node.uuid}:${seatId}`, vehicleId: node.uuid, node, template: ai.name, kind,
+            id: `${node.uuid}:${seatId}`, vehicleId: node.uuid, node, template: ai.name, kind, carrier, naval,
             seatId, isRoot, drives, seats, turnRadius: ai.turnRadius ?? null,
             pos, entry, entryRadius: door ? door.radius : 0, door: !!door,
-            seatPos: [_seatWorld.x, _seatWorld.y, _seatWorld.z],
+            // Local mod (carrier-helm.js): a fixed ship's gun the survey has no object for (Coral Sea's
+            // Hornet batteries) is where its door is, not the hull's middle 100 m away.
+            seatPos: fixedHull && door && !isRoot && !survey.seats.get(seatId)?.node
+              ? [_entryWorld.x, _entryWorld.y, _entryWorld.z] : [_seatWorld.x, _seatWorld.y, _seatWorld.z],
             health, upright, onOwnMap, touchingLand, tipped,
             // Still in its ship's davit (the spawner's hold, hull-bodies.js): craft-davits.js sends deck bots to it
             // and keeps a bot helm waiting for a crew.
@@ -518,7 +530,7 @@ export function createBotUnits(env) {
       // The hull's own velocity: its one drive, whoever holds the wheel.
       hullVelocity: () => inst.drive?.state?.velocity ?? null,
       radius: inst.rootKind === 'air' || inst.rootKind === 'ship' ? BOT_VEHICLE_RADIUS_LARGE : BOT_VEHICLE_RADIUS,
-      maxSpeed: cand.maxSpeed,
+      maxSpeed: cand.maxSpeed, carrier: !!cand.carrier, naval: !!cand.naval,
       weapons: cand.weapons, template: cand.template, antiAircraft: !!cand.antiAircraft,
       controlInfo: cand.controlInfo ?? null, equipmentType: cand.equipmentType ?? null,
       // A type-14 driver's gun seat, whether anyone holds it now

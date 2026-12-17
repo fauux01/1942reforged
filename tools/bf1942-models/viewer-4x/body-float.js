@@ -248,7 +248,9 @@ export function equilibriumRootY(floats, waterLevel, { angle = 0 } = {}) {
  * mod 1, one `Lcvp_Floater2` at mod 7).
  */
 export function sinkRate(float, { offsetX = 0, offsetZ = 0, boundingRadius = 0 } = {}) {
-  const mod = float?.sinkingSpeedMod ?? 0;
+  // A floater that never says is at the template default, 1.0 (`FloatingBundleTemplate` ctor
+  // `0x08240880`, ships research section 1): every vanilla carrier's and destroyer's own floaters.
+  const mod = float ? (float.sinkingSpeedMod ?? 1) : 0;
   if (!mod || !(boundingRadius > 0)) return 0;
   const q = clamp((2 * boundingRadius + offsetZ + offsetX) / (4 * boundingRadius), 0, 1);
   return (q + SINK_RATE_BIAS) * SINK_RATE_SCALE * mod;
@@ -356,7 +358,7 @@ export function floatNodesOf(root) {
         hullHeight: physics.hullHeight,
         floatMinLift: physics.floatMinLift ?? physics.floatMaxLift ?? 0,
         floatMaxLift: physics.floatMaxLift ?? physics.floatMinLift ?? 0,
-        sinkingSpeedMod: physics.sinkingSpeedMod ?? 0,
+        sinkingSpeedMod: physics.sinkingSpeedMod ?? 1,   // the template default (`sinkRate`)
         ...parentDamping(node, root),
         offsetX: e[12] - rootE[12],
         offsetY: e[13] - rootE[13],

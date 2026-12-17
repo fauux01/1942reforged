@@ -5,6 +5,7 @@ import { objectiveFlag } from './air-tasking.js';
 // instruction set. Plain functions of the `BotController` (bot.js), which
 // delegates its methods here.
 
+import { hullCandidate, nearestOnHull } from './hull-repair.js';
 import { isWalkable, traceClear } from './nav-grid.js';
 import { playerPosition, sensedPoint, seeClear } from './bot-sense.js';
 import { scoutPose, takeCoverPose, fixedPose, directionPose, POSE_EYE } from './bot-pose.js';
@@ -843,6 +844,20 @@ export function planSpecial(bot, now) {
   }
   bot.weaponIndex = r.weaponIndex;
   if (!bot.vehicle) bot.heldWeapon = bot.weapons[r.weaponIndex]?.name ?? null;
+  // Local mod (hull-repair.js): a hull is walked to at its nearest point and
+  // worked on from there; the round finds it by reach, not by aim.
+  const hullId = typeof r.targetId === 'string' && r.targetId.startsWith('hull:') ? r.targetId.slice(5) : null;
+  if (hullId) {
+    const c = hullCandidate(bot, hullId);
+    if (!c) return bot._planIdle();
+    const at = nearestOnHull(c, bot.position);
+    const plan = [
+      { type: PLAN_ACTION.InfantryMoveTo, waypoint: at, arrive: r.arrive },
+      { type: PLAN_ACTION.TriggerContinously, hullRepair: true, afterMove: true, timeout: Infinity, shots: 0, heal: true, startedAt: now },
+    ];
+    Object.assign(plan, { targetId: r.targetId, hullId, weaponIndex: r.weaponIndex, arrive: r.arrive, startedAt: now });
+    return plan;
+  }
   // No pose statement: `BBPMedicAssist::createPlan` 0x085bf350 builds none,
   // and the move's own pose decides (bot-pose.js `movePose`).
   const plan = [
@@ -861,6 +876,13 @@ export function planSpecial(bot, now) {
 /** The heal plan's end: the friend gone, healed, out of reach, or the pack dry. */
 export function healPlanDone(bot, plan, now) {
   const world = bot.world;
+  if (plan.hullId) {
+    const c = hullCandidate(bot, plan.hullId);
+    if (!c || !(c.health > 0) || c.health >= MEDIC.healthBelow) return true;
+    const at = nearestOnHull(c, bot.position);
+    if (Math.hypot(at[0] - bot.position[0], at[2] - bot.position[2]) > plan.arrive + 2.0) return true;
+    return bot.weapons[plan.weaponIndex]?.ammo === 0;
+  }
   const p = world?.players?.get(plan.targetId);
   const armor = world?.armorOf?.(plan.targetId);
   if (!p || !armor || armor.destroyed) return true;
@@ -925,7 +947,7 @@ export function writeHeldChannels(bot) {
  *    `isTouchingLand` is its terrain contact from then on (bot-units.js
  *    `touchingLand`), until a driver's bail disables it again.
  */
-export function steerBoat(bot, x, z, speed = 1) {
+export function steerBoat(bot, x, z, speed = 1, { maxSpeed: speedOverride = null } = {}) {
   const dx = x - bot.position[0];
   const dz = z - bot.position[2];
   if (dx * dx + dz * dz < 1e-8) { bot.moveForward = 0; return; }
@@ -949,7 +971,7 @@ export function steerBoat(bot, x, z, speed = 1) {
     // the map's corner, (0, 0), and both carriers left the combat area (the
     // owner, 2026-11-21: "both carriers on both sides will literally just
     // drive out of the map").
-    maxSpeed: m.hullMaxSpeed || m.maxSpeed || (m.aiMaxSpeed === 0 ? 0 : null),
+    maxSpeed: speedOverride ?? (m.hullMaxSpeed || m.maxSpeed || (m.aiMaxSpeed === 0 ? 0 : null)),
     prevSpeed: bot._boatPrevSpeed ?? 0,
     // A THREE yaw rate about +y turns the heading toward a negative angle.
     yawRate: w ? -w.y : 0,
@@ -1250,6 +1272,8 @@ export function execMouseTurretLookAt(bot, action) {
  * statement ends on the plan's end conditions (`_firePlanDone`).
  */
 export function execTrigger(bot, action, now) {
+  // Local mod (hull-repair.js): the wrench on a hull, held while the plan lasts.
+  if (action.hullRepair) { bot.isFiring = true; return false; }
   const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
   const pos = targetPoint(bot, action, p);
   if (!pos) return true;

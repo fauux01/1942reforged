@@ -28,6 +28,7 @@
 //  * `prio` only orders evaluation under CPU starvation; the parallel mask
 //    has no consumer. Neither is modelled.
 
+import { damagedHulls, insideShip } from './hull-repair.js';
 import { traceValidPoint, isWalkable } from './nav-grid.js';
 import { playerPosition, SOLDIER_RADIUS } from './bot-sense.js';
 import { TAKE_COVER, MEDIC } from './bot-behaviours.js';
@@ -545,9 +546,11 @@ export function urgencySpecial(bot, mod, now) {
     friends.push({ id, pos, health: armor.hitPoints / armor.maxHitPoints,
                    upright: true, inVehicle: !!p.vehicle, radius: SOLDIER_RADIUS, type: 'Infantry' });
   }
+  // Local mod (hull-repair.js): the wrench's patients, the side's damaged hulls.
+  friends.push(...damagedHulls(bot, MEDIC.searchRadius, MEDIC.healthBelow));
   const collider = world?.collider;
   const water = collider?.waterLevel;
-  const waterDepth = Number.isFinite(water) ? Math.max(0, water - bot.position[1]) : 0;
+  const waterDepth = Number.isFinite(water) && !insideShip(bot) ? Math.max(0, water - bot.position[1]) : 0;
   const nav = bot._nav();
   const r = bot.medic.evaluate({
     now, position: bot.position, waterDepth, weapons: bot.weapons, friends,

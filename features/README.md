@@ -147,6 +147,7 @@ folder answers.
 | [bf1942-ships-research-2026-09-22](bf1942-ships-research-2026-09-22/README.md) | research | How do retail ships float, sink, steer and carry deck spawns? |
 | [viewer-ships](viewer-ships/README.md) | build | How do ships float, steer, sink, beach and spawn soldiers in the viewer? |
 | [bot-boats-and-beaching](bot-boats-and-beaching/README.md) | fix | Why did bots sail the carriers off Midway, sit in beached landing craft all match, and leave the craft with their sterns in the air? |
+| [carrier-sinking-and-crews](carrier-sinking-and-crews/README.md) | fix | How does a carrier sink bow-up without dropping its deck crew from the sky, and how do bots helm it, man its AA and repair ships with the wrench? |
 | [carrier-destroyer-parity](carrier-destroyer-parity/README.md) | design | How should carrier deck planes, davits, beaching and destroyer turrets be fixed? |
 | [maps-viewer-drivable-decks-and-reload-sound](maps-viewer-drivable-decks-and-reload-sound/README.md) | build | How do driven vehicles mount bridges and repair pads instead of hitting them? |
 | [bf1942-seat-defects-2026-09-20](bf1942-seat-defects-2026-09-20/README.md) | fix | Why did tanks list, lose their 1P interior, crosshair and sound? |

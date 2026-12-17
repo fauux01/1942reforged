@@ -40,6 +40,8 @@
 // on a tactical order keep the engine's behaviours. The grenade flight (bot-aim.js
 // `fleeGrenade`) overrides any of it.
 
+import { crewPostAboard } from './carrier-helm.js';
+import { damagedHulls } from './hull-repair.js';
 import { execMouseTurretAimAt, execTrigger, tacticalGrenade, PLAN_ACTION } from './bot-plans.js';
 import { isWalkable, navHeight, traceClear } from './nav-grid.js';
 import { TACTICAL } from './bot-decision.js';
@@ -191,7 +193,8 @@ export function tickSoldier(bot, now, dt) {
   // Far from where he is going with a free seat near: the engine's Change
   // takes him to it (the brain has no boarding of its own; on El Alamein
   // whole sides walked kilometres past the jeeps).
-  if (!o.noMount && rideNear(bot, o)) {
+  // Local mod (carrier-helm.js): so does a free gun or helm of the ship under him.
+  if (!o.noMount && (rideNear(bot, o) || crewPostAboard(bot))) {
     if (bot._brain) bot._brain.owns = false;
     return false;
   }
@@ -236,7 +239,10 @@ export function tickSoldier(bot, now, dt) {
     && !nearEnemyBase(bot, B.threat, BRAIN.baseKeep);
 
   // The medic's work, and the hurt man's way to it.
-  const patient = role === 'medic' && !egress && !(seen && dT < MEDIC_HEAL.safe) ? woundedFriend(bot, B, now) : null;
+  const calm = !egress && !(seen && dT < MEDIC_HEAL.safe);
+  // Local mod (hull-repair.js): an engineer's patient is his side's most damaged hull near him.
+  const patient = role === 'medic' && calm ? woundedFriend(bot, B, now)
+    : role === 'engineer' && calm ? damagedHull(bot, B, now) : null;
   // A patient he gets no nearer to in `giveUp` s is left for `skipFor` s.
   if (patient) {
     const d = Math.hypot(patient.pos[0] - bx, patient.pos[2] - bz);
@@ -1016,6 +1022,19 @@ function woundedFriend(bot, B, now) {
     best = { id, pos }; bestHp = hp;
   }
   return best;
+}
+
+/** Local mod (hull-repair.js): the most damaged hull of his side under `HULL_REPAIR.below`
+ *  within `MEDIC_HEAL.search` m of him, `{ id, pos }` at its nearest point, or null. */
+export const HULL_REPAIR = { below: 0.8 };
+function damagedHull(bot, B, now) {
+  if (!bot.weapons?.some(w => w?.healing)) return null;
+  let best = null;
+  for (const h of damagedHulls(bot, MEDIC_HEAL.search, HULL_REPAIR.below)) {
+    if (now < (B.skip?.get(h.id) ?? -Infinity)) continue;
+    if (!best || h.health < best.health) best = h;
+  }
+  return best && { id: best.id, pos: best.pos, health: best.health };
 }
 
 /** The nearest living medic of his side within `SEEK_MEDIC.search` m. */

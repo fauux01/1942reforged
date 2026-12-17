@@ -1405,6 +1405,10 @@ export function createVehicleWrecks(page) {
       const clock = visual.clock ??= afterDeath(visual.node?.userData?.armor);
       // `stayAsDestroyed`: nothing removes it.
       if (clock.stay) continue;
+      // Local mod (features/carrier-sinking): a ship going down stays, opaque,
+      // until she is under; a fade's see-through hull and a removal afloat
+      // (her deck crew and aircraft dropping into the sea) are what it replaces.
+      if (stillSinking(visual)) continue;
       const opacity = afterDeathOpacity(clock, visual.wreckAge);
       if (opacity < 1) {
         if (visual.wreck) fadeNode(visual.wreck, opacity);
@@ -1572,6 +1576,7 @@ export function createVehicleWrecks(page) {
       // (`ObjectSpawner::handleFrameUpdate`, SPAWN-11). One still in the air
       // has not come down on the pad.
       if (!visual?.wrecked || visual.removed || visual.falling) return;
+      if (stillSinking(visual)) return;
       clearWreck(owner, visual);
     },
     spawn(node) {
@@ -1580,6 +1585,14 @@ export function createVehicleWrecks(page) {
       return respawnVehicle(owner);
     },
   };
+
+  /** Local mod: a ship whose wreck is still going down with some of her
+   *  above the water (`hull-bodies.js` `hullStillAfloat`), for at most
+   *  `SINK_HOLD` seconds of wreck age. */
+  function stillSinking(visual) {
+    return visual.wreckAge < SINK_HOLD && page.hullStillAfloat?.(visual.node) === true;
+  }
+  const SINK_HOLD = 240;
 
   function stepPads(dt) {
     if (!page.vehiclePads?.stepVehiclePads) return;

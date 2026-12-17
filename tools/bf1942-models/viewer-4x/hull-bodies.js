@@ -13,6 +13,7 @@ import {
 import { holdOnAStatic } from './static-settle.js';
 import { padTemplateOf, settleGroupsOf } from './pad-nodes.js';
 import { equilibriumRootY, floatNodesOf, localiseFloats, FloatingHull } from './body-float.js';
+import { CarrierSink, hullCorners } from './carrier-sink.js';
 import { bodyPoseOf, bodyTerrain } from './body-pose.js';
 import { DECK_STEP_UP } from './ground-contact.js';
 import { rootCollisionPart } from './ship-spec.js';
@@ -967,6 +968,15 @@ export function createHullBodies(page) {
     const floats = floatNodesOf(host.node);
     if (!floats.length) return null;
     host.node.updateWorldMatrix(true, false);
+    // Local mod (carrier-sink.js): a carrier goes down by the stern, bow lifting.
+    if (isCarrier(host)) {
+      host.corners ??= hullCorners(host.node);
+      host.sinking = new CarrierSink({
+        matrix: host.node.matrixWorld, corners: host.corners,
+        waterLevel: page.collider?.waterLevel ?? page.extras?.waterLevel ?? 0,
+      });
+      return host.sinking;
+    }
     const e = host.node.matrixWorld.elements;
     const axes = [[e[0], e[1], e[2]], [e[4], e[5], e[6]], [e[8], e[9], e[10]]];
     const spec = host.node.userData?.physics || {};
@@ -989,6 +999,33 @@ export function createHullBodies(page) {
     return host.sinking;
   }
 
+  function isCarrier(host) {
+    return host.node.userData?.physics?.vehicleType === 'VTCarrier';
+  }
+
+  function pinDriveToNode(drive, node) {
+    node.matrixWorld.decompose(drive.state.position, drive.state.orientation, _bodyScale);
+    drive.state.velocity?.set?.(0, 0, 0);
+    drive.state.angularVelocity?.set?.(0, 0, 0);
+  }
+
+  /**
+   * Local mod (features/carrier-sinking): whether a float host going down still
+   * has any of her above the water. Her wreck waits for this before it is taken
+   * away (`vehicle-wrecks.js`), or her deck crew and parked aircraft drop into the
+   * sea from where she floated. Null when the node is no float host or is not
+   * sinking.
+   */
+  function hullStillAfloat(node) {
+    const host = floatHosts.find(h => h.node === node);
+    if (!host?.sinking) return null;
+    host.corners ??= hullCorners(node);
+    const water = page.collider?.waterLevel ?? page.extras?.waterLevel ?? 0;
+    node.updateWorldMatrix(true, false);
+    return host.corners.some(c => _afloat.copy(c).applyMatrix4(node.matrixWorld).y > water - 1);
+  }
+  const _afloat = new THREE.Vector3();
+
   function stepSinkingHulls(step) {
     seatTick++;
     // A carrier in the air moves every tick it is flown.
@@ -1000,18 +1037,27 @@ export function createHullBodies(page) {
     const ticks = step?.bodyTicks ?? 0;
     let stirred = false;
     for (const host of floatHosts) {
+      const drive = page.vehicles.instanceOf(host.node)?.drive;
+      const owner = page.collider?.statics?.ownerOf?.(host.node) ?? -1;
+      const record = owner >= 0 ? page.vehicleDamage?.get(owner) : null;
       if (!host.sinking) {
         // A driven hull is its drive model's, not this pass's — but it is
         // still a hull that has moved, so its deck points still owe a rebase.
-        if (page.vehicles.instanceOf(host.node)?.drive) { stirred = true; continue; }
-        const owner = page.collider?.statics?.ownerOf?.(host.node) ?? -1;
-        const record = owner >= 0 ? page.vehicleDamage?.get(owner) : null;
+        // A critical carrier goes down crewed or not (local mod, carrier-sink.js).
+        if (drive && !(record?.critical && isCarrier(host))) { stirred = true; continue; }
         if (!record?.critical) continue;
-        if (!ticks || !armSinkingHull(host)) continue;
+        if (!(ticks || step?.ticks) || !armSinkingHull(host)) continue;
       }
-      for (let tick = 0; tick < ticks; tick++) host.sinking.step();
+      if (host.sinking.carrier) host.sinking.critical = !!(record?.critical || record?.destroyed);
+      // The scripted sink keeps the world's clock: the body world skips ticks
+      // when its bodies sleep, which slowed a carrier's two minutes to fifteen.
+      const n = host.sinking.carrier ? (step?.ticks ?? 0) : ticks;
+      for (let tick = 0; tick < n; tick++) host.sinking.step();
       const body = host.sinking.body;
       writeBodyPose(host.node, body);
+      // The helm's state follows the sink, so the drive takes up where she is.
+      if (drive?.state && host.sinking.carrier) pinDriveToNode(drive, host.node);
+      if (host.sinking.righted) host.sinking = null;
       stirred = true;
     }
     // The deck spawns ride whichever hull moved: the same live re-resolution the
@@ -2246,6 +2292,7 @@ export function createHullBodies(page) {
     followServerCarriers,
     shipFlagInactive,
     stepSinkingHulls,
+    hullStillAfloat,
     stepVehicleBodies,
     syncVehicleSpawnOwnership,
   });

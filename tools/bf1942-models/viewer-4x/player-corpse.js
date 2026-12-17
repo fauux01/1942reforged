@@ -12,6 +12,7 @@
 import * as THREE from './vendor/three.module.js';
 import { clone as skeletonClone } from './vendor/utils/SkeletonUtils.js';
 import { createRagdoll } from './ragdoll.js';
+import { deckUnder, deckRide, stepDeckRide } from './deck-ride.js';
 
 export const PLAYER_CORPSE = { seconds: 60 };
 
@@ -80,7 +81,10 @@ export function createPlayerCorpse(page) {
         collider: page.collider ?? null,
       });
       if (!doll) { root.parent?.remove(root); return false; }
-      corpses.push({ root, doll, age: 0 });
+      // Local mod (deck-ride.js): on a hull's deck he goes where it goes.
+      const at = root.getWorldPosition(new THREE.Vector3());
+      const deck = deckUnder(page.collider, at.x, at.y, at.z);
+      corpses.push({ root, doll, age: 0, deck: deck ? deckRide(deck) : null });
       if (corpses.length > 3) drop(corpses.shift());
       page.footBodies.corpseTaken = true;
       page.gore?.death(page.localId, { doll, scene: root, group: root });
@@ -92,6 +96,7 @@ export function createPlayerCorpse(page) {
         const c = corpses[i];
         c.age += dt;
         if (c.age > PLAYER_CORPSE.seconds) { drop(c); corpses.splice(i, 1); continue; }
+        if (c.deck && !stepDeckRide(c.deck, c.root, c.doll, dt)) c.deck = null;
         c.doll.step(dt);
       }
     },

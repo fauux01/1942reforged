@@ -157,6 +157,7 @@ import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
 import { createBotMerge } from './bot-merge.js';
 import { GFX, GFX_LOOK, SHADOW_ONLY_LAYER } from './gfx-lab.js';
+import { deckUnder, deckRide, stepDeckRide } from './deck-ride.js';
 
 /** Local mod: metres from the camera within which a seated bot's hands are
  *  pinned to his controls (`repinSeatBodies`); farther, the seat clip's own
@@ -1901,6 +1902,18 @@ export function createBotVisuals(page) {
         c.anchor.getWorldPosition(c.scene.position);
         c.anchor.getWorldQuaternion(c.scene.quaternion);
       }
+      // Local mod (deck-ride.js): a body on a hull's deck goes with the hull.
+      // Asked once, where he fell; a batched body comes out of its cell while
+      // the deck moves.
+      if (c.deck === undefined && c.scene && !c.anchor) {
+        const p = c.scene.position;
+        const node = deckUnder(page.world?.collider, p.x, p.y, p.z);
+        c.deck = node ? deckRide(node) : null;
+      }
+      if (c.deck) {
+        if (!stepDeckRide(c.deck, c.scene, c.doll, dt)) c.deck = null;
+        else if (c.deck.moving === 0 && c.batched) unbatchCorpse(c, 'deck');
+      }
       // Local mod (features/bot-performance-plan, round 10): a body at rest is
       // drawn with every other lying in its cell (rest-batch.js); the moment
       // anything about it moves it is taken out and drawn on its parts again.
@@ -1951,10 +1964,11 @@ export function createBotVisuals(page) {
       // A bake under way: one slice a frame, while he lies as he did when it began.
       if (c.batchJob) {
         const moving = (c.doll && !c.doll.asleep) || (c.falling && !c.falling.done) || c.thrown?.flying || (c.thrown?.fall && !c.thrown.fall.done);
-        if (moving || c.anchor) cancelBatch(c);
+        if (moving || c.anchor || (c.deck && c.deck.moving === 0)) cancelBatch(c);
         else if (bakes > 0) { bakes--; if (advanceBatch(c) === true) continue; }
       }
       const batchable = !c.batched && !c.batchJob && page.restBatch && c.vis && !c.anchor && bakes > 0
+        && !(c.deck && c.deck.moving < 2)
         && c.age - (c.batchTried ?? -1e9) > 2
         && c.age >= (c.doll ? CORPSE_BATCH_DOLL_SECONDS : CORPSE_SETTLE_SECONDS)
         && (!c.doll || c.doll.asleep) && !(c.falling && !c.falling.done)

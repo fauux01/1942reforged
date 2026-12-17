@@ -305,7 +305,8 @@ export class MedicState {
       if (f.upright === false || f.inVehicle) continue;
       const dx = f.pos[0] - ctx.position[0], dy = f.pos[1] - ctx.position[1], dz = f.pos[2] - ctx.position[2];
       const d2 = dx * dx + dy * dy + dz * dz;
-      if (d2 > w.range * w.range && ctx.isWalkable && !ctx.isWalkable(f.pos[0], f.pos[2])) continue;
+      // A hull's point is on its box, which the foot map paints shut (local mod, hull-repair.js).
+      if (!f.hull && d2 > w.range * w.range && ctx.isWalkable && !ctx.isWalkable(f.pos[0], f.pos[2])) continue;
       let value = MEDIC.unitValue;
       if (ctx.insideMyArea && !ctx.insideMyArea(f.pos[0], f.pos[2])) value *= MEDIC.outsideAreaFactor;
       const term = value / (Math.max(0.5, Math.sqrt(d2)) * Math.max(1e-3, sCurve(h)));
