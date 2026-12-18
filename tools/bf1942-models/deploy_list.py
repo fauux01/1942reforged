@@ -75,7 +75,7 @@ ENTRIES = ("welcome.html", "play/index.html", "map.html",
 DATA_TREES = ("maps", "models", "textures")
 #: Small folders whose files the code names at run time (`asset(`art/${dir}.jpg`)`,
 #: a font face, an icon): shipped whole.
-CODE_ASSET_DIRS = ("fonts", "icons", "ui/assets")
+CODE_ASSET_DIRS = ("fonts", "icons", "ui/assets", "human-atlas")  # human-atlas: fetched at run time (features/human-play-atlas)
 #: Left out by name, with why.
 DROP = {
     "ui/assets/logo.png": "the retail wordmark, replaced by logo-reforged.webp (kept locally to switch back)",
