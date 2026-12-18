@@ -2042,7 +2042,7 @@ const hullBodies = createHullBodies(bag(
   from(() => level, `collider damageTables DEFAULT_SURFACE_FRICTION extras materialFrictionById
     vehicleDamage vehicleSpawnActive world`),
   from(() => localLook, `drawsHull`),
-  from(() => vehicleEntry, `dropEntryPoints forgetEntryPoints spawnSeat`),
+  from(() => vehicleEntry, `dropEntryPoints forgetEntryPoints forgetNearEntry spawnSeat`),
   from(() => wrecks, `damageVisuals`),
   {
     // The room is made further down the page: a read before it exists (a
@@ -6921,6 +6921,9 @@ function draw3d(dt) {
   // world's depth before the arms clear it.
   postFx?.afterWorld?.(camera, { split: !!(late || lateWorld) });
   postFx?.scopeFocus?.(camera);
+  // Local mod (heat-warp-tsl.js): heat shimmer over fires, the bend of light at a shock front. Before the late
+  // effects: the flames and the smoke are drawn after it, so only the world behind them bends (the owner, 2026-12-18).
+  if (gpuPost?.warp) gpuPost.warp(camera, blastFx.heat(warpFires), shockWaves.fronts(warpShocks));
   if (late || lateWorld) drawLateFx(late, camera, lateWorld);
   // The fog and the eye over the world and the late effects alike (post-fx.js).
   postFx?.afterLate?.(camera);
@@ -6934,8 +6937,6 @@ function draw3d(dt) {
     gpuPost?.motionBlur?.(camera, blurOpts);
     motionBlurKey = key;
   }
-  // Local mod (heat-warp-tsl.js): heat shimmer over fires, the bend of light at a shock front.
-  if (gpuPost?.warp) gpuPost.warp(camera, blastFx.heat(warpFires), shockWaves.fronts(warpShocks));
   mgFeel.afterWorld(scene, camera);
   drawCockpitGlass();
   // Undone in reverse: the blast went on after the kick.

@@ -21,6 +21,7 @@ import { tankTurnTowards } from './bot-vehicle.js';
 import { isArtilleryDriver } from './bot-perception.js';
 import { BEHAVIOUR } from './bot-decision.js';
 import { planAirAvoid, execPlaneAvoid, weaponGroup } from './bot-pilot.js';
+import { traitsOf, HUMAN_STATS } from './bot-traits.js';
 
 /** Local mod: a weapon reaching no farther than this (m) is a melee one. */
 const MELEE_REACH = 3;
@@ -1161,6 +1162,10 @@ function targetPoint(bot, action, player) {
   return playerPosition(player) ?? action.targetPos;
 }
 
+/** Local mod (features/bot-imperfections): the wander of a man's aim after he finds a target,
+ *  x his `aim` trait. 0.012 rad is 0.6 m at 50 m, gone in about two seconds. INVENTION. */
+export const AIM_DRIFT = { amp: 0.012, settle: 0.7, hz: 0.6 };
+
 export function execMouseTurretAimAt(bot, action) {
   const p = action.targetId ? bot.world?.players?.get(action.targetId) : null;
   const pos = targetPoint(bot, action, p);
@@ -1185,9 +1190,13 @@ export function execMouseTurretAimAt(bot, action) {
       // The first swipe can stop short or overshoot. Settle that one
       // error over the next few inputs instead of jittering every frame.
       const turn = wrapAngle(Math.atan2(pos[0]-bot.position[0], pos[2]-bot.position[2]) - bot.yaw);
-      const error = Math.max(-0.04, Math.min(0.04, turn * (bot.random()-0.6) * 0.22));
+      const T = traitsOf(bot);
+      const error = Math.max(-0.04, Math.min(0.04, turn * (bot.random()-0.6) * 0.22)) * T.aim;
       track = bot._handTrack = { id: action.targetId, at: now, sampleAt: sample.lastSeen, error,
-        last: [...pos], pos: [...pos], vx: 0, vz: 0, lag: 0.045 + bot.random()*0.045 };
+        last: [...pos], pos: [...pos], vx: 0, vz: 0, lag: (0.045 + bot.random()*0.045) * T.lag,
+        // Local mod (features/bot-imperfections): after the swipe his hold wanders and settles,
+        // a slow sway of `AIM_DRIFT.amp` rad that dies away over `AIM_DRIFT.settle` s.
+        drift: T.aim * AIM_DRIFT.amp * (bot.random() < 0.5 ? -1 : 1), born: now, phase: bot.random() * 6.283 };
     }
     // Measure motion only between distinct observations. A change of
     // direction takes another sample to correct, like a mouse sweep.
@@ -1212,7 +1221,8 @@ export function execMouseTurretAimAt(bot, action) {
     track.pos[1] += (pos[1]-track.pos[1])*ease;
     track.pos[2] += (pos[2]+track.vz*lead-track.pos[2])*ease;
     track.error *= Math.exp(-(now-track.at)/0.16);
-    correction = track.error;
+    correction = track.error + (track.drift ? track.drift * Math.exp(-(now - track.born) / AIM_DRIFT.settle)
+      * Math.sin(track.phase + 6.283 * AIM_DRIFT.hz * (now - track.born)) : 0);
     track.at = now;
     point = track.pos;
   }

@@ -35,6 +35,7 @@ import { registerDoctrine, closeToOrder, boardOrder } from './doctrine.js';
 import { FireteamDoctrine, FIRETEAM, RADIO, dist2d, flagKey } from './doctrine-fireteam.js';
 import { zoneOf } from './nav-floors.js';
 import { AIR_TASKING, groundedWithPilot } from './air-tasking.js';
+import { humanUseOf } from './human-atlas.js';
 
 export const COMMAND = {
   laneStep: 1,
@@ -216,8 +217,23 @@ export const COMMAND = {
   tankStages: false,
   dangerRadius: 15,
   dangerHalfLife: 90,
+  massacreMin: 3,
+  massacreWindow: 60,
   laneFailPenalty: 2,
   laneLoadPenalty: 3,
+  /** Where the level has a human atlas (human-atlas.js, features/human-play-atlas): a lane
+   *  over ground real players walked most costs up to this much less (under `laneFailPenalty`,
+   *  so a lane humans liked never cancels one that failed). A team's first pick
+   *  of a lane is then rolled, each lane by `exp(-cost / laneRollTemperature)`, so the side
+   *  spreads over the lanes roughly as players do instead of all taking the cheapest. */
+  humanLaneWeight: 1,
+  /** Off (2026-12-18): on Berlin, over five seeds, the human term and the roll each left the
+   *  bots further from where players go (16 m overlap 0.29 -> 0.24..0.26) and took fewer flags
+   *  (features/human-play-atlas). Kept for the next attempt. */
+  humanLanes: false,
+  laneRollTemperature: 1,
+  /** Only lanes within this much of the cheapest, and none that has failed, are rolled for. */
+  laneRollWithin: 1,
   objectiveFailLimit: 3,
   objectiveBanSeconds: 120,
   alternativeShare: 1.3,
@@ -266,13 +282,14 @@ class CommanderDoctrine extends FireteamDoctrine {
     // The danger map keeps what the enemy and the ground did (a lane
     // through wire or off a drop is a bad lane), not a friend's round.
     const cause = info?.cause ?? 'enemy';
-    if (p && (cause === 'enemy' || cause === 'world')) this.deaths.push({ x: p[0], z: p[2], t: this.time });
+    if (p && (cause === 'enemy' || cause === 'world')) this._markMassacre(this.deaths[this.deaths.push({ x: p[0], z: p[2], t: this.time }) - 1]);
     // His next life starts its own way along the lane.
     this.byTeam.get(id)?.cmd?.prog?.delete(id);
     super.botDied(id, info);
   }
 
   orders(view) {
+    this._humanlike = !!view.humanlike;
     const out = super.orders(view);
     this._crewTanks(view, out);
     this._crewAircraft(view, out);
@@ -502,11 +519,22 @@ class CommanderDoctrine extends FireteamDoctrine {
    *  every pass was half of the Soviets' running in circles). */
   _tankFor() { return null; }
 
-  /** The danger at a point: the side's recent deaths near it, decayed. */
+  /** Local mod (features/bot-imperfections): a death joins a massacre once `massacreMin` of
+   *  the side's deaths fall within `dangerRadius` of each other inside `massacreWindow` s. */
+  _markMassacre(e) {
+    const r2 = COMMAND.dangerRadius * COMMAND.dangerRadius;
+    const near = this.deaths.filter(o => Math.abs(o.t - e.t) <= COMMAND.massacreWindow && (o.x - e.x) ** 2 + (o.z - e.z) ** 2 <= r2);
+    if (near.length >= COMMAND.massacreMin) for (const o of near) o.massacre = true;
+  }
+
+  /** The danger at a point: the side's recent deaths near it, decayed. With the human-like
+   *  layer on, only massacres count: one man shot on a street is no reason to leave it. */
   _dangerAt(x, z) {
     let d = 0;
     const r2 = COMMAND.dangerRadius * COMMAND.dangerRadius;
+    const onlyMassacres = !!this._humanlike;
     for (const e of this.deaths) {
+      if (onlyMassacres && !e.massacre) continue;
       if ((e.x - x) ** 2 + (e.z - z) ** 2 > r2) continue;
       d += Math.pow(0.5, (this.time - e.t) / COMMAND.dangerHalfLife);
     }
@@ -748,7 +776,7 @@ class CommanderDoctrine extends FireteamDoctrine {
           this.banned.set(name, view.time + COMMAND.objectiveBanSeconds);
           this.objectiveFails.delete(name);
         }
-        cmd.lane = this._pickLane(lanes, team, view);
+        cmd.lane = this._pickLane(lanes, team, view, false);
         cmd.orders.clear();
         cmd.holds.clear();
         cmd.index = nearestIndex(cmd.lane, leader.position);
@@ -847,7 +875,7 @@ class CommanderDoctrine extends FireteamDoctrine {
         this.objectiveFails.delete(name);
       }
       cmd.front = 0;
-      cmd.lane = this._pickLane(lanes, team, view);
+      cmd.lane = this._pickLane(lanes, team, view, false);
       cmd.orders.clear();
       prog.clear();
       return this._laneAdvance(team, ctx, lanes, cmd);
@@ -858,7 +886,7 @@ class CommanderDoctrine extends FireteamDoctrine {
     cmd.pickedAt ??= view.time;
     if (front <= COMMAND.repickFront && view.time - cmd.pickedAt > COMMAND.repickEvery) {
       cmd.pickedAt = view.time;
-      const again = this._pickLane(lanes, team, view);
+      const again = this._pickLane(lanes, team, view, false);
       if (again !== lane) {
         this.counts.repicks = (this.counts.repicks ?? 0) + 1;
         cmd.lane = again;
@@ -1198,8 +1226,11 @@ class CommanderDoctrine extends FireteamDoctrine {
     }
   }
 
-  /** The lane with the least danger, load and failure. */
-  _pickLane(lanes, team, view) {
+  /** The lane with the least danger, load and failure. `fresh`: a team's first pick of a
+   *  lane, rolled where the level has a human atlas; a repick keeps the cheapest. */
+  _pickLane(lanes, team, view, fresh = true) {
+    const human = COMMAND.humanLanes ? this._humanLaneUse(lanes, view) : null;
+    const costs = [];
     const load = new Map();
     for (const other of this.teams) if (other !== team && other.cmd?.lane) load.set(other.cmd.lane, (load.get(other.cmd.lane) ?? 0) + 1);
     let best = lanes[0], bestCost = Infinity;
@@ -1226,10 +1257,41 @@ class CommanderDoctrine extends FireteamDoctrine {
         // (a flanker's pull is capped at `flankPullMax` longer, and a lane
         // past `flankLongMax` costs him: with lanes out of the back of the
         // base, the longest was 3x the shortest and half the side walked it)
-        + (flank ? -COMMAND.flankBonus * Math.min(longer, COMMAND.flankPullMax) + COMMAND.flankBonus * Math.max(0, longer - COMMAND.flankLongMax) : longer);
+        + (flank ? -COMMAND.flankBonus * Math.min(longer, COMMAND.flankPullMax) + COMMAND.flankBonus * Math.max(0, longer - COMMAND.flankLongMax) : longer)
+        - (human ? COMMAND.humanLaneWeight * human.get(lane) : 0);
+      costs.push(cost);
       if (cost < bestCost) { bestCost = cost; best = lane; }
     }
+    if (!human || !fresh || lanes.length < 2) return best;
+    // Seeded (`this.random`, the command's stream), so a seeded match stays repeatable.
+    const w = costs.map((c, i) => (lanes[i].fails || c - bestCost > COMMAND.laneRollWithin) && lanes[i] !== best ? 0
+      : Math.exp(-(c - bestCost) / COMMAND.laneRollTemperature));
+    let r = this.random() * w.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < lanes.length; i++) if ((r -= w[i]) <= 0) return lanes[i];
     return best;
+  }
+
+  /** Each lane's human use, 0..1 (`humanUseOf`, against the level's busiest ground): the mean of the atlas over the
+   *  lane's own points (past the shared way out of the start, and not within `laneBandMetres`
+   *  of another lane), where every lane differs. Null without an atlas for the side. */
+  _humanLaneUse(lanes, view) {
+    const use = humanUseOf(view.humanAtlas, this.side);
+    if (!use || lanes.length < 2) return null;
+    if (lanes.humanUse) return lanes.humanUse;
+    const band2 = COMMAND.laneBandMetres * COMMAND.laneBandMetres;
+    const raw = new Map();
+    for (const lane of lanes) {
+      const [sx, sz] = lane.points[0];
+      let sum = 0, n = 0;
+      for (const p of lane.points) {
+        if ((p[0] - sx) ** 2 + (p[1] - sz) ** 2 < COMMAND.laneSourceOpen ** 2) continue;
+        if (lanes.some(o => o !== lane && o.points.some(q => (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 < band2))) continue;
+        sum += use(p[0], p[1]); n++;
+      }
+      raw.set(lane, n ? sum / n : 0);
+    }
+    lanes.humanUse = raw;
+    return raw;
   }
 
   /** The leader's next point: the lane's next waypoint, or the flag itself

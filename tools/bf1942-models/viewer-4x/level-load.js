@@ -50,6 +50,7 @@ import { useHdHeightmap, rebuildTerrainTiles, TERRAIN_HD } from './terrain-hd.js
 import { loadDetailMasks, rebuildDetailTiles, TERRAIN_DETAIL } from './terrain-detail.js';
 import { engineDiagonals } from './heightfield.js';
 import { bindGrass } from './grass.js';
+import { loadHumanAtlas } from './human-atlas.js';
 
 /** Local mod: the longest the loading picture waits for the bots' bodies and
  *  kits and the player's kit weapons to arrive (ms). */
@@ -804,10 +805,12 @@ export function createLevel(page) {
       try { performance.measure(`load:${name}`, { start: at, end: now }); } catch { /* old browser */ } at = now; }; })();
     const timed = (name, p) => { const t = performance.now(); return Promise.resolve(p).finally(() => {
       try { performance.measure(`load:fetch:${name}`, { start: t, end: performance.now() }); } catch { /* old browser */ } }); };
-    const [terrainMaterials, damageTables, , searchMaps, heightmap, detailMasks] = await Promise.all([
+    const [terrainMaterials, damageTables, , searchMaps, heightmap, humanAtlas, detailMasks] = await Promise.all([
       timed('materials', terrain.loadTerrainMaterials(dir)), timed('damage', terrain.loadDamageTables(dir)),
       timed('collisionMeshes', page.loadCollisionMeshes(dir)),
       timed('searchMaps', terrain.loadSearchMaps(dir)), timed('heightmap', terrain.loadHeightmap(dir)),
+      // Local mod (features/human-play-atlas): where real players went on the level, for the bots' lanes.
+      new URLSearchParams(location.search).get('humanatlas') === '0' ? null : loadHumanAtlas(dir, { suffix: page.bust() }),
       // Local mod (terrain-detail.js): the painted masks the ground's detail follows.
       TERRAIN_HD.state.active ? null : timed('detailMasks', loadDetailMasks(dir, page.MAPS_BASE, page.bust())),
     ]);
@@ -816,6 +819,10 @@ export function createLevel(page) {
     if (level.extras) {
       Object.defineProperty(level.extras, 'bakedSearchMaps',
         { value: searchMaps, configurable: true, writable: true, enumerable: false });
+      // Enumerable: it goes to the AI worker with the rest of `extras`.
+      level.extras.humanAtlas = humanAtlas;
+      // features/bot-imperfections: `?humanlike=0` gives every bot the same hands and temper again.
+      level.extras.humanlike = new URLSearchParams(location.search).get('humanlike') !== '0';
     }
     terrain.setTables(terrainMaterials, damageTables, heightmap);
     const collision = terrain.buildCollider(level.currentRoot);

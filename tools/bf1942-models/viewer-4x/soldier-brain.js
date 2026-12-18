@@ -48,6 +48,8 @@ import { TACTICAL } from './bot-decision.js';
 import { playerPosition } from './bot-sense.js';
 import { wireIndex, wireAt } from './bot-wire.js';
 import { SPOT } from './spotting.js';
+import { traitsOf, humanlike, HUMAN_STATS } from './bot-traits.js';
+import { humanUseOf, humanFightSpot } from './human-atlas.js';
 
 export const BRAIN = {
   enabled: true,
@@ -231,11 +233,13 @@ export function tickSoldier(bot, now, dt) {
   const inArea = dGoal <= Math.max(3, o.radius ?? 6);
   const seen = !!t?.visible;
   const engage = R.engageRange ?? BRAIN.engageRange;
-  if (t?.visible) { B.threat = [...t.targetPos]; B.threatAt = now; }
-  if (B.threat && (now - B.threatAt > BRAIN.huntFor || Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < 5)) B.threat = null;
+  if (t?.visible) { seenMoving(B, t.targetPos, now); B.threat = [...t.targetPos]; B.threatAt = now; }
+  else guessWhereHeWent(bot, B, now);
+  const huntFor = BRAIN.huntFor * traitsOf(bot).hunt;
+  if (B.threat && (now - B.threatAt > huntFor || Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < 5)) B.threat = null;
   // ...never into the enemy's base: the hunt took the Germans on Berlin to
   // the door of the Soviet spawn, and the Soviets could not get out of it.
-  const hunt = !!B.threat && now - B.threatAt < BRAIN.huntFor && Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < BRAIN.huntRange
+  const hunt = !!B.threat && now - B.threatAt < huntFor && Math.hypot(B.threat[0] - bx, B.threat[2] - bz) < BRAIN.huntRange
     && !nearEnemyBase(bot, B.threat, BRAIN.baseKeep);
 
   // The medic's work, and the hurt man's way to it.
@@ -273,6 +277,8 @@ export function tickSoldier(bot, now, dt) {
   else if (seen && dT < BRAIN.closeRange && !(o.assault && dGoal < BRAIN.assaultRange)) mode = 'close';
   else if (depot) mode = 'resupply';
   else if (medic) mode = 'seekMedic';
+  // Local mod (features/bot-imperfections): settled at a firing spot, he fights from it.
+  else if (B.stop?.settle && now < B.stop.until && seen && dT < engage && role !== 'sniper') mode = 'settle';
   else if (role === 'sniper' && seen && dT < R.tooClose && !egress) mode = 'backoff';
   else if (role === 'sniper' && t?.visible && dT < engage && !egress) mode = 'snipe';
   // The sniper's own way: to a vantage point on the enemy's flank, there flat.
@@ -298,6 +304,7 @@ export function tickSoldier(bot, now, dt) {
   if (mode !== B.lastMode) {
     // Never resume a half-finished run to a previous opponent's cover.
     B.phase = B.cover = B.coverFor = B.scout = null;
+    if (!B.stop?.settle) B.stop = null;
     B.lastMode = mode; bot.onBrainMode?.(mode);
   }
 
@@ -307,6 +314,8 @@ export function tickSoldier(bot, now, dt) {
   let behaviour = 'MoveTo';
   switch (mode) {
     case 'advance': {
+      // Local mod (features/bot-imperfections): a stop on the way, to look round or peek a corner.
+      if (!fight && !egress && !capturing && pauses(bot, B, B.threat ?? null, now, fresh || !!o.push, dt, true)) { stance = B.stop?.spot && !B.stop.there ? 'stand' : B.stop?.stance ?? 'crouch'; behaviour = 'Scout'; break; }
       // There (a follow slot, a post): he waits, crouched, the gun out.
       // An area to be in (a radius of `scoutArea` m or more) and he is in
       // it: he works through it, a fresh spot every `scoutEvery` s, the
@@ -396,7 +405,7 @@ export function tickSoldier(bot, now, dt) {
       }
       if (!P.there) {
         P.there = true;
-        P.rotateAt = now + (role === 'sniper' ? 30 : 13) + bot.random() * 9;
+        P.rotateAt = now + ((role === 'sniper' ? 30 : 13) + bot.random() * 9) * traitsOf(bot).patience;
         BRAIN_STATS.postReached++;
       }
       // Ask for another angle once the window is quiet or compromised.
@@ -409,7 +418,7 @@ export function tickSoldier(bot, now, dt) {
       if (!fight && role === 'sniper' && glass(bot, B, now, false)) { stance = 'stand'; behaviour = 'Scout'; break; }
       if (fight) {
         if (bot.isUnderFire && now >= (P.peekUntil ?? 0)) {
-          P.duckUntil = now + 0.8 + bot.random() * 0.7;
+          P.duckUntil = now + (0.8 + bot.random() * 0.7) * traitsOf(bot).patience;
           P.peekUntil = P.duckUntil + 1.5 + bot.random() * 2;
         }
         if (now < P.duckUntil) {
@@ -511,14 +520,26 @@ export function tickSoldier(bot, now, dt) {
       behaviour = 'Fire';
       break;
     }
+    case 'settle': {
+      shoot(bot, B, fight, now);
+      bot.moveForward = 0;
+      bot.moveStrafe = 0;
+      stance = B.stop.stance;
+      behaviour = 'Fire';
+      break;
+    }
     case 'hunt': {
       // At his assault point with nobody in sight: after the enemy he saw
       // last (a player does not wait at a point for them to come).
+      // Local mod (features/bot-imperfections): round a corner he peeks first.
+      if (pauses(bot, B, B.threat, now, true)) { stance = 'crouch'; behaviour = 'Scout'; break; }
       legsTo(bot, B, B.threat, dt);
       behaviour = 'Scout';
       break;
     }
     case 'rush': {
+      // Local mod (features/bot-imperfections): on the run in, a corner is peeked first.
+      if (!fight && !egress && !(capturing && inArea) && pauses(bot, B, B.threat ?? null, now, true, dt, SETTLE.runIn)) { stance = B.stop?.spot && !B.stop.there ? 'stand' : B.stop?.stance ?? 'crouch'; behaviour = 'Scout'; break; }
       legsTo(bot, B, goal, dt);
       if (fight) fireOnTheMove(bot, B, fight, now);
       break;
@@ -583,6 +604,8 @@ export function tickSoldier(bot, now, dt) {
       break;
     }
     case 'hold': {
+      // Local mod (features/bot-imperfections): holding an area, he settles where players fought.
+      if (!fight && !capturing && pauses(bot, B, B.threat ?? null, now, true, dt, true)) { stance = B.stop?.spot && !B.stop.there ? 'stand' : B.stop?.stance ?? 'crouch'; behaviour = 'Scout'; break; }
       if (fight) {
         if (B.coverFor !== o || B.coverEnemy !== fight.targetId || now >= (B.coverNext ?? 0)) {
           B.cover = coverToward(bot, goal, fight.targetPos, o.radius ?? 6);
@@ -618,7 +641,7 @@ export function tickSoldier(bot, now, dt) {
     }
   }
   if (!fight && !bot._dbgSteer && !bot.isFiring && !bot.moveForward && !bot.moveStrafe &&
-      !B.glass && !['heal', 'post'].includes(mode) && now - (B.threatAt ?? -Infinity) > 2) {
+      !B.glass && !B.stop?.side && !['heal', 'post'].includes(mode) && now - (B.threatAt ?? -Infinity) > 2) {
     if (!B.scan || now >= B.scan.until) {
       const at = B.threat ?? bot._nearestEnemyFlag?.()?.position;
       const centre = at ? Math.atan2(at[0]-bx, at[2]-bz) : bot.yaw;
@@ -633,6 +656,144 @@ export function tickSoldier(bot, now, dt) {
 }
 
 // ---------------------------------------------------------------------------
+
+/** Local mod (features/bot-imperfections), INVENTION: the stops a player makes on the move
+ *  with nobody in sight. A look stop every `every` s (/ his patience), crouched for `look` s
+ *  (x patience) looking round, once an enemy or an enemy flag is within `near` m. A corner
+ *  stop where the way to a known enemy (or enemy flag) within `cornerRange` m is blocked here
+ *  but open from `lean` m to one side: `corner` s (x patience), stepping out to look and back
+ *  (`peekOut` s each way, `peekIn` s between). No two corner stops within `cornerGap` s. */
+export const STOP = { every: [14, 28], look: [1.2, 3], near: 120, corner: [2, 4.5], cornerGap: 8,
+  cornerRange: 70, lean: 1.6, peekOut: [0.45, 0.8], peekIn: [0.9, 2.2] };
+
+const between = (bot, [a, b]) => a + bot.random() * (b - a);
+
+/** True while he is stopped (this tick's legs and aim are set). `threat`: where he knows an
+ *  enemy is; else the nearest enemy flag. `cornersOnly`: no stop just to look (a fresh
+ *  spawn, a push, the run in to a flag, the hunt). `settleOk`: he may settle at a firing
+ *  spot (on the walk, push or not, holding an area, and shorter on the run in to a flag, where
+ *  it is `SETTLE.runIn`; not on the flag he is taking, or on the hunt). */
+function pauses(bot, B, threat, now, cornersOnly = false, dt = 0, settleOk = false) {
+  if (!humanlike(bot)) return false;
+  const T = traitsOf(bot);
+  if (B.stop) {
+    if (now < B.stop.until && (B.stop.settle || !bot.isUnderFire)) { holdStop(bot, B, now, dt); return true; }
+    if (B.stop.settle) B.settleNext = now + between(bot, SETTLE.gap) / T.patience;
+    B.stop = null;
+    B.stopEnd = now;
+    B.nextStop = now + between(bot, STOP.every) / T.patience;
+    return false;
+  }
+  B.nextStop ??= now + between(bot, STOP.every) / T.patience;
+  if (now < (B.stopCheck ?? 0)) return false;
+  B.stopCheck = now + 0.5;
+  const [bx, , bz] = bot.position;
+  const at = threat ?? bot._nearestEnemyFlag?.()?.position;
+  if (!at) return false;
+  const d = Math.hypot(at[0] - bx, at[2] - bz);
+  if (settleOk && now >= (B.settleNext ?? 0) && settles(bot, B, at, now, settleOk === true ? 1 : settleOk)) return true;
+  const side = now - (B.stopEnd ?? -Infinity) > STOP.cornerGap ? cornerAt(bot, at, d) : 0;
+  if (!side && (cornersOnly || now < B.nextStop || d > STOP.near)) return false;
+  B.stop = { at: [at[0], at[1] ?? bot.position[1], at[2]], side,
+    until: now + between(bot, side ? STOP.corner : STOP.look) * T.patience,
+    phase: 'in', next: now + between(bot, [0.3, 0.9]) };
+  HUMAN_STATS[side ? 'cornerStops' : 'lookStops']++;
+  holdStop(bot, B, now);
+  return true;
+}
+
+/** The side (1 or -1, his strafe) from which `at` is in view though it is not from where he
+ *  stands: a corner. 0 in the open, behind solid cover, or too near or far. */
+function cornerAt(bot, at, d) {
+  const nav = bot._nav?.();
+  if (!nav || d > STOP.cornerRange || d < 8) return 0;
+  const [bx, , bz] = bot.position;
+  if (traceClear(nav, bx, bz, at[0], at[2], bot.obstacles)) return 0;
+  const yaw = Math.atan2(at[0] - bx, at[2] - bz);
+  for (const s of bot.random() < 0.5 ? [1, -1] : [-1, 1]) {
+    const px = bx - Math.cos(yaw) * s * STOP.lean, pz = bz + Math.sin(yaw) * s * STOP.lean;
+    if (traceClear(nav, bx, bz, px, pz, bot.obstacles) && traceClear(nav, px, pz, at[0], at[2], bot.obstacles)) return s;
+  }
+  return 0;
+}
+
+/** Local mod (features/bot-imperfections), INVENTION: a man settles for a spell where the
+ *  level's players fought (the human atlas's `fight` layer, human-atlas.js). In a 16 m block
+ *  whose fight use is `min` or more, each look (every 0.5 s) settles him with chance `chance`:
+ *  he walks to the 4 m cell within `reach` m the players fired from most and holds it for
+ *  `seconds` s x his patience, crouched (a camper prone, a cautious man half the time),
+ *  fighting from it what comes. The next settle waits `gap` s / patience. On the run in to a
+ *  flag a settle lasts `runIn` x as long: full spells there cost the side half its flags. */
+export const SETTLE = { min: 0.25, chance: 0.2, reach: 12, seconds: [12, 35], gap: [20, 40], runIn: 0.4 };
+
+function settles(bot, B, at, now, scale = 1) {
+  const atlas = bot.world?.extras?.humanAtlas;
+  const [bx, by, bz] = bot.position;
+  const use = humanUseOf(atlas, bot.team, 'fight');
+  if (!use || use(bx, bz) < SETTLE.min || bot.random() >= SETTLE.chance) return false;
+  const nav = bot._nav?.();
+  const spot = humanFightSpot(atlas, bot.team, bx, bz, SETTLE.reach,
+    (x, z) => !nav || (isWalkable(nav, x, z) && traceClear(nav, bx, bz, x, z, bot.obstacles)));
+  if (!spot) return false;
+  const T = traitsOf(bot);
+  B.stop = { settle: true, at: [at[0], at[1] ?? by, at[2]], side: 0, spot: [spot[0], by, spot[1]],
+    stance: T.archetype === 'camper' || (T.archetype === 'cautious' && bot.random() < 0.5) ? 'prone' : 'crouch',
+    until: now + between(bot, SETTLE.seconds) * T.patience * scale };
+  HUMAN_STATS.settles++;
+  return true;
+}
+
+/** Stopped: still, or at a corner the peek, out to `side` and back, eyes on the corner; a
+ *  settle first walks to its spot. */
+function holdStop(bot, B, now, dt = 0) {
+  const S = B.stop;
+  if (S.spot && !S.there) {
+    if (!legsTo(bot, B, S.spot, dt) && now < S.until) return;
+    S.there = true;
+  }
+  bot.moveForward = 0;
+  bot.moveStrafe = 0;
+  if (S.side) {
+    aimOnly(bot, { targetPos: S.at });
+    if (now >= S.next) {
+      if (S.phase === 'in') { S.phase = 'out'; S.next = now + (S.leg = between(bot, STOP.peekOut)); HUMAN_STATS.peeks++; }
+      else if (S.phase === 'out') { S.phase = 'back'; S.next = now + S.leg; }
+      else { S.phase = 'in'; S.next = now + between(bot, STOP.peekIn); }
+    }
+    bot.moveStrafe = S.phase === 'out' ? S.side : S.phase === 'back' ? -S.side : 0;
+  }
+}
+
+/** Local mod (features/bot-imperfections), INVENTION: how far ahead of where he lost a man he
+ *  looks for him, `seconds` of the man's last pace, at most `max` m. */
+export const GUESS = { seconds: 3, max: 18, minSpeed: 1 };
+
+/** The pace of the man he is watching, smoothed over the last half second of sight. */
+function seenMoving(B, p, now) {
+  const dt = now - (B.seenAt ?? -Infinity);
+  if (dt > 0 && dt < 0.5 && B.seenPos) {
+    const k = Math.min(1, dt / 0.4);
+    const vx = (p[0] - B.seenPos[0]) / dt, vz = (p[2] - B.seenPos[2]) / dt;
+    B.seenVel = [B.seenVel[0] + (vx - B.seenVel[0]) * k, B.seenVel[1] + (vz - B.seenVel[1]) * k];
+  } else B.seenVel = [0, 0];
+  B.seenPos = [p[0], p[1], p[2]]; B.seenAt = now; B.guessed = false;
+}
+
+/** Once he has lost sight of a man who was moving, the hunt goes where the man was heading
+ *  (on walkable ground), not to the spot he was last seen. */
+function guessWhereHeWent(bot, B, now) {
+  if (B.guessed || !B.threat || B.threatAt !== B.seenAt || now - B.seenAt < 0.3 || !humanlike(bot)) return;
+  B.guessed = true;
+  const [vx, vz] = B.seenVel ?? [0, 0];
+  const v = Math.hypot(vx, vz);
+  if (v < GUESS.minSpeed) return;
+  const s = Math.min(GUESS.seconds * v, GUESS.max) / v;
+  const x = B.threat[0] + vx * s, z = B.threat[2] + vz * s;
+  const nav = bot._nav?.();
+  if (nav && !isWalkable(nav, x, z)) return;
+  B.threat = [x, B.threat[1], z];
+  HUMAN_STATS.huntProjected++;
+}
 
 /** The engine's target choice (`chooseFiringTarget`), with the fields the
  *  plans read and the moment's pause on a new target (`TACTICAL.react*`). */
@@ -656,9 +817,10 @@ function chooseTarget(bot, now) {
     return null;
   }
   if (changed) {
-    bot._noticeAt = now + 0.09 + bot.random() * 0.13;
+    const react = traitsOf(bot).react;
+    bot._noticeAt = now + (0.09 + bot.random() * 0.13) * react;
     bot.firingTargetTime = now;
-    bot._reactUntil = now + TACTICAL.reactMin + bot.random() * (TACTICAL.reactMax - TACTICAL.reactMin);
+    bot._reactUntil = now + (TACTICAL.reactMin + bot.random() * (TACTICAL.reactMax - TACTICAL.reactMin)) * react;
   }
   bot.firingTarget = t.targetId;
   bot.targetPosition = t.targetPos;

@@ -110,7 +110,7 @@ async function runMatch(a) {
   const levelName = a.level ?? 'synthetic';
   const level = levelName === 'synthetic'
     ? syntheticLevel(M, { vehicles: a.vehicles })
-    : await realLevel(M, { maps: a.maps ?? path.join(viewer, 'maps'), models: a.models ?? path.join(viewer, 'models'), map: levelName });
+    : await realLevel(M, { maps: a.maps ?? path.join(viewer, 'maps'), models: a.models ?? path.join(viewer, 'models'), map: levelName, viewer });
   // Re-seed after the level load so a real level's load order cannot move
   // the match's first draw.
   seedMathRandom(a.seed);
@@ -149,6 +149,8 @@ async function runMatch(a) {
   match.emit({ k: 'summary', ...summary, trace: undefined, runtime: undefined, level_info: undefined, doctrine: undefined });
   flush();
   if (fd !== null) closeSync(fd);
+  // features/bot-imperfections: each imperfection's count, to see it working (not in the trace).
+  summary.human = { ...(await import(pathToFileURL(path.join(viewer, 'bot-traits.js')).href)).HUMAN_STATS };
   writeFileSync(path.join(outDir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n');
   const m = summary.metrics;
   const lines = [
@@ -164,6 +166,7 @@ async function runMatch(a) {
     `route failures ${m.routeFailures.total}, redeploys ${m.redeploys}, strategy changes ${m.strategyChanges}`
       + `${m.botErrors ? `, BOT ERRORS ${m.botErrors} (see the bot_error events)` : ''}`,
     `doctrine Axis ${summary.doctrine.sides[1]} / Allies ${summary.doctrine.sides[2]}`,
+    `human-like ${JSON.stringify(summary.human)}`,
     `out: ${outDir}`,
   ];
   process.stdout.write(lines.join('\n') + '\n');

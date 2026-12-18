@@ -25,6 +25,9 @@ const DT = 1 / 30;
 
 function run(path) {
   const level = syntheticLevel(M, { vehicles: false });
+  // The respawn clock is under test, not the fight: the old, identical bots (features/bot-imperfections),
+  // so no quicker enemy kills ours before the scripted death.
+  level.extras.humanlike = false;
   const world = new M.World({ collider: level.collider, extras: level.extras });
   const referee = M.createBotReferee({
     world: () => world, units: null, groundAt: () => 0,

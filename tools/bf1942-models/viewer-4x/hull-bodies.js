@@ -29,7 +29,7 @@ import { classifyRoot } from './seat-survey.js';
  * reassigns is read live):
  * `bust`, `collider`, `damageTables`, `damageVisuals`,
  * `DEFAULT_SURFACE_FRICTION`, `drawsHull`, `dropEntryPoints`, `effects`, `extras`,
- * `forgetEntryPoints`, `MAPS_BASE`, `materialFrictionById`, `spawnSeat`,
+ * `forgetNearEntry`, `MAPS_BASE`, `materialFrictionById`, `spawnSeat`,
  * `vehicleDamage`, `vehicles`, `vehicleSpawnActive`, `world`.
  */
 export function createHullBodies(page) {
@@ -877,7 +877,7 @@ export function createHullBodies(page) {
         publishMovedHull(owner, scene, rec.node, _holdAt);
         scene.moved = true;
       }
-      page.forgetEntryPoints?.();
+      page.forgetNearEntry?.();
     }
   }
 
@@ -2085,7 +2085,7 @@ export function createHullBodies(page) {
     publishMovedHull(owner, scene, scene.node, [position.x, position.y, position.z]);
     scene.moved = true;
     page.world.addParkedBody(owner, scene.spec, bodyPoseOf(scene.node));
-    page.forgetEntryPoints();
+    page.forgetNearEntry();
     return true;
   }
 
@@ -2093,10 +2093,10 @@ export function createHullBodies(page) {
   function syncBodyNode(owner, scene, body) {
     writeBodyPose(scene.node, body);
     publishMovedHull(owner, scene, scene.node, body.pos);
-    // EntryPoint world positions are cached between proximity scans. A released
-    // vehicle carries those points with it, so discard the cache as soon as its
-    // parked body moves rather than leaving an enter prompt at the exit spot.
-    page.forgetEntryPoints();
+    // A released vehicle carries its doors with it: drop the door on offer as
+    // soon as its parked body moves rather than leaving an enter prompt at the
+    // exit spot. The door list reads each door where it stands, so it stays.
+    page.forgetNearEntry();
   }
 
   /** A body's world pose, written onto a scene node (which may be frozen). */
@@ -2221,7 +2221,7 @@ export function createHullBodies(page) {
     page.collider.setMovedOwner?.(owner, _bodyFwd.elements, _bodyInv.elements,
       _standPos.x, _standPos.y, _standPos.z,
       scene?.spec?.boundingRadius ?? node.userData?.cullRadius ?? 5);
-    page.forgetEntryPoints?.();
+    page.forgetNearEntry?.();
     return true;
   }
 

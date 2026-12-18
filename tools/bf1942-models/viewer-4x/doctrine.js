@@ -381,13 +381,17 @@ export class StrategicCommand {
    */
   constructor(sai, { doctrine = null, random = Math.random, isWalkable = null, unitOf = null, healthOf = null,
                      enemyTablesOf = null, candidatesOf = null, actuators = null, radio = null, killLog = null, clock = null,
-                     roleOf = null, heightAt = null, floors = null, viewDistance = null } = {}) {
+                     roleOf = null, heightAt = null, floors = null, viewDistance = null, humanAtlas = null, humanlike = null } = {}) {
     this.sai = sai;
     /** Local mod: the ground's height on the infantry map (lanes cost slopes). */
     this.heightAt = heightAt;
     /** Local mod: `floors()` the buildings' storeys and window posts (nav-floors.js), or null. */
     this.floorsOf = floors ?? (() => null);
     this.viewDistanceOf = viewDistance ?? (() => null);
+    /** Local mod: `humanAtlas()` where the level's real players went (human-atlas.js), or null. */
+    this.humanAtlasOf = humanAtlas ?? (() => null);
+    /** features/bot-imperfections: is the human-like layer on (`?humanlike=0` turns it off)? */
+    this.humanlikeOf = humanlike ?? (() => false);
     this.layer = sai.layer;
     this.random = random;
     this.isWalkable = isWalkable;
@@ -519,6 +523,8 @@ export class StrategicCommand {
       isWalkable: this.isWalkable,
       heightAt: this.heightAt,
       get floors() { return cmd.floorsOf(); },
+      get humanAtlas() { return cmd.humanAtlasOf(); },
+      get humanlike() { return cmd.humanlikeOf(); },
       get viewDistance() { return cmd.viewDistanceOf(); },
       get roster() { return [...cmd.roster].filter(([, s]) => s === side).map(([id]) => id); },
       get vehicles() { return (cands ??= cmd.candidatesOf() ?? []); },

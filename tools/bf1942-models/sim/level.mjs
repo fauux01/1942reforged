@@ -330,7 +330,7 @@ function stripTextures({ json, bin }) {
  *  statics' freeze. The collider, the bodies and the vehicles are built by
  *  the stage (`stage.mjs`) once the World exists, in the page's order; this
  *  returns what they are built from (`level.stage`). */
-export async function realLevel(M, { maps, models, map }) {
+export async function realLevel(M, { maps, models, map, viewer = path.dirname(maps) }) {
   const dir = path.join(maps, map);
   const sceneJson = path.join(dir, 'scene.json');
   const sceneGlb = path.join(dir, 'scene.glb');
@@ -492,6 +492,13 @@ export async function realLevel(M, { maps, models, map }) {
     value: M.readSearchMaps(dir, f => (existsSync(f) ? readFileSync(f) : null)),
     configurable: true, writable: true, enumerable: false,
   });
+
+  // Where real players went on the level (features/human-play-atlas), as the page loads it;
+  // `HUMAN_ATLAS=0` leaves it out, for an A/B.
+  const atlasFile = path.join(viewer, 'human-atlas', `${map}.json`);
+  if (process.env.HUMAN_ATLAS !== '0' && existsSync(atlasFile)) extras.humanAtlas = JSON.parse(readFileSync(atlasFile, 'utf8'));
+  // features/bot-imperfections: `HUMANLIKE=0` gives every bot the same hands and temper again.
+  extras.humanlike = process.env.HUMANLIKE !== '0';
 
   const vehicleFile = path.join(maps, '_shared', 'vehicle-ai.json');
   const vehicleJson = existsSync(vehicleFile) ? JSON.parse(readFileSync(vehicleFile, 'utf8')) : null;

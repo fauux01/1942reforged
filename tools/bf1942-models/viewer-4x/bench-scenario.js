@@ -37,6 +37,9 @@ export const POSES = {
   // the same way: past the church, over the river and the stone bridge. Up
   // there the grass (grass.js) is out of reach and would go unmeasured.
   bocage: [757.04, 35.8, -1159.39, 3.142, 0],
+  // Midway: 3 m over the airfield, between the hangars and the beach, with
+  // the fleet off the shore (features/benchmark-63-bots, 2026-12-18).
+  midway: [2079, 28, -2090, 0, -5],
 };
 
 function parsePose(text) {

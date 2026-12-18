@@ -42,6 +42,11 @@ export function createVehicleEntry(page) {
     vehicleEntry.entryPoints = null;
     vehicleEntry.nearEntry = null;
   };
+  /** A hull moved: the door on offer may be behind it now. The list itself holds
+   *  nodes, read where they stand at each query, so it stays. Dropping it here
+   *  re-walked the whole scene (~13,000 nodes) for every carried boat on a moving
+   *  ship, nearly every frame on Midway (features/benchmark-63-bots, 2026-12-18). */
+  vehicleEntry.forgetNearEntry = () => { vehicleEntry.nearEntry = null; };
 
   /**
    * Index every walkable seat once per level — every `EntryPoint` of every

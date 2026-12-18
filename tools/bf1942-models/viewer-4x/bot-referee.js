@@ -88,6 +88,10 @@ export const BOT_WEAPON_DATA_WAIT = 3;
  * grenade out of the rifle he held (the owner's play test).
  */
 export const BOT_HANDS = { seconds: 0.6 };
+/** Local mod (features/bot-imperfections): when a bot reloads before his magazine is empty
+ *  (`reloadsEarly`): `quiet` s since his last shot with nobody in sight, or `lastRounds` left
+ *  with his man past `far` m. */
+export const RELOAD_LULL = { quiet: 2.5, lastRounds: 3, far: 60 };
 /** A soldier body's stand-in radius and origin height (INVENTION). The height
  *  is physics.js `CHARACTER_HEIGHT`. */
 export const BOT_BODY_RADIUS = 0.6;
@@ -130,6 +134,7 @@ import { captureRadius, controlPointStep } from './control-point-law.js';
 import { BAIL_OUT_HEIGHT, BAIL_OUT_HULL_GRACE } from './bail-out.js';
 import { packCanUse, packClock, packSpend, packStep, packWords } from './pack-budget.js';
 import { DEFAULT_SPAWN_DELAY, DEFAULT_SPAWN_TIME, timeToSpawn } from './spawn-timer.js';
+import { traitsOf, HUMAN_STATS } from './bot-traits.js';
 
 /**
  * The cover objects the TakeCover behaviour chooses among: every collider
@@ -464,6 +469,9 @@ export function createBotReferee(env) {
         isWalkable: (x, z) => isWalkable(referee.navGrid, x, z),
         heightAt: (x, z) => (referee.navGrid ? navHeight(referee.navGrid, x, z) : NaN),
         floors: () => referee.floors ?? null,
+        // ...and where the level's real players went (human-atlas.js), for the lanes.
+        humanAtlas: () => w.extras?.humanAtlas ?? null,
+        humanlike: () => w.extras?.humanlike !== false,
         // ...and how far a man on foot sees (the level's fog), for the posts.
         viewDistance: () => referee.bots?.find(b => b.senses)?.senses?.viewDistance ?? null,
         unitOf: id => referee.strategicUnit(id),
@@ -1098,7 +1106,7 @@ export function createBotReferee(env) {
       mag.clipIn = false;
       mag.ejectLeft = mag.ejectClipTime;
       env.onEject?.(bot, bot.weaponAi?.name ?? null);
-    } else if (mag.rounds <= 0 && mag.spare > 0 && !(bot._fireCooldown > 0)) {
+    } else if (mag.spare > 0 && !(bot._fireCooldown > 0) && (mag.rounds <= 0 || reloadsEarly(bot, mag))) {
       // Not before the last round's fire cycle has run out: the engine's
       // reload message (`FireArms::handleMessage` 9, 0x082895c0), whoever
       // sends it, starts `Reload` only once `timeToFireFinished` is spent,
@@ -1116,6 +1124,22 @@ export function createBotReferee(env) {
     bot.magazineEndsPlan = !mag.autoReload && (mag.spare > 0 || !!mag.throwaway);
     mag.canFire = canFire;
     return mag;
+  };
+
+  /** Local mod (features/bot-imperfections), INVENTION: a player tops up in a lull, and
+   *  under `reloadAt` of a magazine he would rather reload than shoot his last rounds at a
+   *  man far off. The rounds left in the old magazine go with it, as the engine's count of
+   *  magazines has it. A bot whose `reloadAt` is low runs dry mid-fight instead. */
+  const reloadsEarly = (bot, mag) => {
+    if (mag.autoReload || mag.throwaway || mag.ejectClipTime > 0 || !(mag.size >= 5) || mag.rounds >= mag.size) return false;
+    const T = traitsOf(bot);
+    if (!(mag.rounds < mag.size * T.reloadAt)) return false;
+    const lull = !bot.targetVisible && (bot._now ?? 0) - (bot.senses?.lastOwnFire ?? -Infinity) > RELOAD_LULL.quiet;
+    const far = bot.targetVisible && bot.targetPosition && bot.position && mag.rounds <= RELOAD_LULL.lastRounds
+      && Math.hypot(bot.targetPosition[0] - bot.position[0], bot.targetPosition[2] - bot.position[2]) > RELOAD_LULL.far;
+    if (!lull && !far) return false;
+    if (far) HUMAN_STATS.heldLastRounds++; else HUMAN_STATS.earlyReloads++;
+    return true;
   };
 
   referee.magazineShot = (bot, mag) => {

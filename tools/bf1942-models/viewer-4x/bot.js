@@ -151,6 +151,7 @@ export class BotController {
 
     // --- Senses (bot-sense.js) ---
     this.senses = new BotSenses({ viewDistance: this.viewDistance, random });
+    this.senses.owner = this;
     /** `BotMain+0x1f0`: seconds since each sensing quadrant was last covered. */
     this.quadInertia = new Float32Array(QUADRANTS);
     /** The current firing target's playerId and position, or null. */
@@ -478,6 +479,7 @@ export class BotController {
     this._hullStuck = null;
     this._hullBackUntil = null;
     this.senses = new BotSenses({ viewDistance: this.viewDistance, random: this.random });
+    this.senses.owner = this;
     this.memory = this.senses.memory;
     this.firingTarget = null; this.targetPosition = null; this.targetScore = 0;
     this.currentPlan = []; this.currentBehaviour = null; this.planBehaviour = null;

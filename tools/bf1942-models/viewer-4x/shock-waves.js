@@ -25,9 +25,12 @@ export const SHOCK_WAVES = {
   minRadius: 3,
   /** Effects that never make one: grenades of every kind, gas. */
   skip: /gran|gren|gas/i,
-  airReach: 2.4, airTime: 0.3, airOpacity: 0.2,
-  groundReach: 3.2, groundTime: 0.75, groundOpacity: 0.65, groundHeight: 0.35,
-  groundGap: 4,
+  // The front outruns the smoke by far: the owner's photos of real blasts (2026-12-18) put its arc at two or three
+  // times the dust's width while the fireball is still rising. The dust is thick, tall and slow when the blast is on
+  // the ground, and thins to nothing at `groundGap` m up (`dust`, 0..1).
+  airReach: 7, airTime: 0.6, airOpacity: 1,
+  groundReach: 3.6, groundTime: 1.8, groundOpacity: 0.9, groundHeight: 1,
+  groundGap: 8,
   /** Nothing farther from the camera than this is started (m). */
   range: 400,
   max: 8,
@@ -51,7 +54,7 @@ varying vec3 vN;
 varying vec3 vView;
 void main() {
   float rim = 1.0 - abs( dot( normalize( vN ), normalize( vView ) ) );
-  float a = pow( rim, 5.0 ) * uAlpha;
+  float a = pow( rim, 10.0 ) * uAlpha;
   if ( a < 0.003 ) discard;
   gl_FragColor = vec4( uColor, a );
 }`;
@@ -101,7 +104,8 @@ export function createShockWaves(page) {
 
   function geometry() {
     if (airGeo) return;
-    airGeo = new THREE.SphereGeometry(1, 32, 16);
+    // Fine enough that its outermost faces stand nearly edge-on: the rim is a hairline (`pow(rim, 10)`).
+    airGeo = new THREE.SphereGeometry(1, 96, 48);
     // An open cylinder of radius 1 and height 1, its foot at y = 0.
     skirtGeo = new THREE.CylinderGeometry(1, 1.04, 1, 64, 1, true);
     skirtGeo.translate(0, 0.5, 0);
@@ -163,7 +167,9 @@ export function createShockWaves(page) {
       skirt.renderOrder = 3;
       scene.add(skirt);
     }
-    live.push({ air, skirt, radius, age: 0 });
+    // 1 on the ground, 0.2 at `groundGap` m up.
+    const dust = skirt ? 1 - 0.8 * Math.min(1, Math.max(0, y - Math.max(floor, sea)) / SHOCK_WAVES.groundGap) : 0;
+    live.push({ air, skirt, radius, dust, age: 0 });
   }
 
   // The materials are kept for the next blast, never disposed: three drops a
@@ -218,9 +224,9 @@ export function createShockWaves(page) {
           const e = 1 - (1 - tg) ** 2.4;
           const r = Math.max(0.3, w.radius * SHOCK_WAVES.groundReach * e);
           // It flattens as it spreads.
-          const hgt = w.radius * SHOCK_WAVES.groundHeight * (1.2 - 0.6 * tg);
+          const hgt = w.radius * SHOCK_WAVES.groundHeight * w.dust * (1.2 - 0.6 * tg);
           drape(w.skirt, r, hgt);
-          w.skirt.material.uniforms.uAlpha.value = SHOCK_WAVES.groundOpacity * (1 - tg) ** 1.5 * Math.min(1, tg * 10);
+          w.skirt.material.uniforms.uAlpha.value = SHOCK_WAVES.groundOpacity * w.dust * (1 - tg) ** 1.5 * Math.min(1, tg * 10);
         } else if (w.skirt) w.skirt.visible = false;
       }
     },

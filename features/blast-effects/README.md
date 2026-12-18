@@ -579,3 +579,43 @@ Checked in the pane on El Alamein: a wreck fire at 14 m and a bomb's front at
 40 m both bend what is behind them, and the gate holds against the ground in
 front of the front. GPU cost not measured (the pane's frame times varied by
 15 ms either way). WebGL has none of this.
+
+## Finer shimmer, flames and smoke left sharp (2026-12-18)
+
+The owner found the heat shimmer too large and too wavy, and saw it bend the
+flames and the smoke themselves, which made the fire look unreal.
+
+- The shimmer's push was scaled with the column's height on screen, and its
+  ripples with the column: a near fire's air rolled in waves metres long.
+  Now the push is fixed on screen (`HEAT_WARP.heat` 0.0022 uv, about 2 px at
+  1080 lines) and the ripples are fixed in screen pixels (`ripples` 110 across
+  the screen's height, square pixels), rising and broken up across. A column
+  small on screen (far off) shimmers less.
+- The warp ran after `drawLateFx`, so it bent the late effects too. It now
+  runs before them (map.html): the flames, the battle smoke and the plumes are
+  drawn over the bent world and stay sharp. The fences and wire drawn in the
+  same late pass are not bent either.
+- Checked on Midway's airfield with a burning point 12 m ahead (`__burnAt`):
+  with the push raised to 0.012 for the check, the palms behind the fire broke
+  up while the flame and smoke edges stayed sharp; no console errors.
+
+## The shock front as a thin shell, farther out; more dust on the ground (2026-12-18)
+
+The owner sent photos of real blasts: the front shows as a hairline arc well
+outside the smoke, not a band, and a blast on the ground throws up a wide
+dust curtain.
+
+- `heat-warp-tsl.js`: the shock's bend is a thin rim (`shockWidth` 0.02 of the
+  radius, never under `shockMinWidth` 0.0025 uv on screen) with a push of
+  about 6 px (`shock` 0.006). It was 12 % of the radius wide and pushed 8 % of
+  the screen, which read as a lens rolling out.
+- `shock-waves.js`: the front races to 7 splash radii in 0.6 s (was 2.4 in
+  0.3 s). Its sphere is drawn only at the limb, as a hairline
+  (`pow(rim, 10)` on a 96x48 sphere, `airOpacity` 1). That is the arc in
+  the photos. Checked on Midway's airfield with a `heavyBomb` frozen
+  mid-flight: a clear thin dome stands around the fireball.
+- The ground skirt is thicker, taller and longer-lived (`groundOpacity` 0.9,
+  `groundHeight` 1, `groundTime` 1.8 s) and scaled by `dust`: 1 on the
+  ground, 0.2 at `groundGap` (now 8 m) up.
+- Open: the dust still reads as a low band, not the photos' rolling
+  curtain. That needs a dust volume, not this skirt.

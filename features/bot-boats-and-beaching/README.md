@@ -177,3 +177,28 @@ its stern stood up to 3 m over the sand. The draft is now the floats' closed for
   the hull's col0 underside is what the settle uses.
 - Whether retail ever lets a bot take a carrier's helm at all was not read;
   with `maxSpeed 0` it would hold station there too.
+
+## Landing craft see-through at a distance (2026-12-18)
+
+The owner saw a beached LCVP with its near wall missing (the floor and the far
+wall's ribs seen through it, riding high), and men standing in the sea with no
+boat, on Midway in third person.
+
+- Cause, for the see-through boat: past the far-rung swap (`vehicle-detail.js`,
+  100 m x `farScale` 2.5, farther when zoomed) the page drew retail's simple
+  alternative. `LcvpSimple` is `Lcvp_Hull_m1` and `DaihatsuSimple`
+  `Daihatsu_m1`: the bare hull, with no ramp. Retail does the same past 100 m
+  (vanilla `Objects/Vehicles/Sea/Lcvp/Objects.con`). From the bow, that open
+  hull is the picture the owner sent. Of vanilla's LodObjects only these two,
+  Gato and Sub7C have a simple alternative that is one of their own near parts,
+  and the two subs are over `farMaxSize` anyway.
+- Fix: `farIsOwnPart` keeps such a hull on its near model at every distance,
+  about 10 draws an LCVP and 14 a Daihatsu. On Midway with 24 bots, after the
+  change: 0 of 32 LCVPs and 0 of 32 Daihatsus on the far rung, and every tank
+  and plane still on it.
+- Ruled out along the way: the cockpit interior swap (entering, seat switches,
+  death and the chase view all give the exterior back; a fleet watcher over
+  every in-play boat found none stuck inside), the nose cam's hull hide
+  (aircraft only), and bots in undrawn boats.
+- Not reproduced: the men in the sea with no boat. It may be the same far rung
+  seen from the bow at the waterline. It is not confirmed.

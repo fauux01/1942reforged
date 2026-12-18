@@ -12,7 +12,8 @@ export function createAirWaveMaterial(u) {
   const m = billboardMaterial(u);
   m.fragmentNode = Fn(() => {
     const rim = float(1).sub(abs(dot(normalize(normalWorld), normalize(cam.camPos.sub(positionWorld)))));
-    const a = pow(rim, 5.0).mul(uAlpha);
+    // A hairline at the limb, where the eye looks through the most of the shell (the arc in photos of real blasts).
+    const a = pow(rim, 10.0).mul(uAlpha);
     If(a.lessThan(0.003), () => { Discard(); });
     return vec4(uColor, a);
   })();

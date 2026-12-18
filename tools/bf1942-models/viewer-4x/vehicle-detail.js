@@ -176,6 +176,20 @@ export function createVehicleDetail(page) {
     return job;
   }
 
+  /** Whether the far rung is only one of the hull's own near parts. Retail's `LcvpSimple` is `Lcvp_Hull_m1` and
+   *  `DaihatsuSimple` `Daihatsu_m1`, the bare hull: past the swap the ramp was gone and the bow stood open, the floor
+   *  and the far wall seen through it (Midway, 2026-12-18). Such a hull keeps its near parts at every distance. */
+  function farIsOwnPart(farScene, root) {
+    // A multi-material geometry is split into meshes under the node that names it (`Dai-hatsu_m1` and its `_1`..`_6`).
+    const geometryOf = o => (!o.isMesh || o.userData?.collision || /_collision/i.test(o.name) || o.userData?.effect) ? null
+      : String(o.userData?.geometry ?? o.parent?.userData?.geometry ?? '').toLowerCase() || null;
+    const near = new Set();
+    root.traverse(o => { const g = geometryOf(o); if (g) near.add(g); });
+    let own = false;
+    farScene.traverse(o => { const g = geometryOf(o); if (g && near.has(g)) own = true; });
+    return own;
+  }
+
   /** The far rung in, the near parts out (on `farLayer`): or back. */
   function setFar(h, on) {
     if (on === !!h.far) return;
@@ -223,7 +237,7 @@ export function createVehicleDetail(page) {
       if (h.farModel === undefined) {
         h.farModel = null;
         farModel(templateOf(h.root)).then(m => {
-          if (!m || !h.root.parent) return;
+          if (!m || !h.root.parent || farIsOwnPart(m.scene, h.root)) return;
           const group = m.scene.clone(true);
           group.name = 'far-rung';
           // The far glb carries the hull's collision hulls (both rungs', every

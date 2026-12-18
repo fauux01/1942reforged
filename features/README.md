@@ -187,6 +187,8 @@ folder answers.
 | [bot-doctrines](bot-doctrines/README.md) | build | How do bots get orders, and how do I add or compare a doctrine? |
 | [bot-garrison](bot-garrison/README.md) | build | Why do bots post one guard per flag, and where is it tuned? |
 | [bot-fireteams](bot-fireteams/README.md) | build | How do the local copy's bots form teams, flank, take cover and escort armour? |
+| [bot-imperfections](bot-imperfections/README.md) | build | How do the local copy's bots differ from each other in reaction, aim, spotting, reloads and temper, and what do they remember? |
+| [human-play-atlas](human-play-atlas/README.md) | build | What do shared recordings of real rounds say about where players go, and how do the bots' lanes lean on it? |
 | [lighting-passes](lighting-passes/README.md) | build | What do the play page's bloom, tone map, grade and height fog do, and how are they switched? |
 | [ragdoll-deaths](ragdoll-deaths/README.md) | build | When does a dying bot fall as a ragdoll instead of playing the death clip, and what does it cost? |
 | [gore](gore/README.md) | build | Where do bots bleed, which hits take off a limb or burst a head, and how are lost limbs drawn? |

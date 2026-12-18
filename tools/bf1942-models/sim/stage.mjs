@@ -150,7 +150,8 @@ export function createStage(M, level, { vehicles = true, kinds = STAGE_KINDS, se
     get damageVisuals() { return wrecks.damageVisuals; },
     get DEFAULT_SURFACE_FRICTION() { return terrain.DEFAULT_SURFACE_FRICTION; },
     dropEntryPoints: () => entry.dropEntryPoints(), get effects() { return effects; },
-    get extras() { return extras; }, forgetEntryPoints: () => entry.forgetEntryPoints(), MAPS_BASE: '',
+    get extras() { return extras; }, forgetEntryPoints: () => entry.forgetEntryPoints(),
+    forgetNearEntry: () => entry.forgetNearEntry(), MAPS_BASE: '',
     get materialFrictionById() { return terrain.materialFrictionById; },
     get vehicleDamage() { return world?.vehicleDamage; },
     // The page's render interpolation draws every occupied hull (local-look.js

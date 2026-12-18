@@ -34,6 +34,7 @@ import { playerPosition, SOLDIER_RADIUS } from './bot-sense.js';
 import { TAKE_COVER, MEDIC } from './bot-behaviours.js';
 import { airAvoid, friendlyHulls } from './bot-pilot.js';
 import { isArtilleryDriver } from './bot-perception.js';
+import { traitsOf, HUMAN_STATS } from './bot-traits.js';
 
 /**
  * Behaviour names matching AIbehaviours.con §4.1, in registration order.
@@ -383,7 +384,7 @@ export function urgencyFire(bot, mod, now) {
     // must not hold the trigger for good.
     if (changed && bot.waypoints?.tactical && now - (bot._reactAt ?? -Infinity) > TACTICAL.reactEvery) {
       bot._reactAt = now;
-      bot._reactUntil = now + TACTICAL.reactMin + Math.random() * (TACTICAL.reactMax - TACTICAL.reactMin);
+      bot._reactUntil = now + (TACTICAL.reactMin + Math.random() * (TACTICAL.reactMax - TACTICAL.reactMin)) * traitsOf(bot).react;
     }
     bot.firingTarget = t.targetId;
     bot.targetPosition = t.targetPos;

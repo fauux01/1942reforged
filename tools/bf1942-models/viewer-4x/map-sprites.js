@@ -27,9 +27,16 @@ export function createMapSprites(page) {
     // 4x copy: tinted at the picture's full pixels (hud-4x.js).
     c.width = img.naturalWidth || img.width;
     c.height = img.naturalHeight || img.height;
+    // Read on a CPU canvas: `getImageData` off the GPU-backed one stalled the frame. A capture ring is a new frame
+    // (Objective000..100) for every step of its progress, so a fight missed this cache a few times a second, and
+    // its readbacks were 2.6 % of Midway's main thread with 63 bots (features/benchmark-63-bots, 2026-12-18).
+    const work = document.createElement('canvas');
+    work.width = c.width;
+    work.height = c.height;
+    const wctx = work.getContext('2d', { willReadFrequently: true });
+    wctx.drawImage(img, 0, 0, c.width, c.height);
+    const data = wctx.getImageData(0, 0, c.width, c.height);
     const ctx = c.getContext('2d');
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    const data = ctx.getImageData(0, 0, c.width, c.height);
     const px = data.data;
     for (let i = 0; i < px.length; i += 4) {
       if (!px[i + 3]) continue;

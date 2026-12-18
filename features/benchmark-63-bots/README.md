@@ -318,3 +318,61 @@ culls own their `visible`).
   a load-time change to every worn item. Not worth the risk now.
 - **Anything that changes the look.** Nothing here changes what is drawn,
   except the one frame when the sea comes into view without its reflection.
+
+## Midway, and two costs every level pays (2026-12-18)
+
+The owner: Midway with 63 bots struggles to reach 30 fps, on gaming PCs as
+well, and other levels too. Fixes had to help every level.
+
+Profiled with `bench_63.mjs --map midway --profile` (WebGPU, headless,
+this Mac), then split into frames (each `mainLoop` run) to see what the slow
+ones held:
+
+- **The minimap's capture rings read pixels back from the GPU.**
+  `map-sprites.js` `tintedSprite` tints each ring frame once and caches it.
+  But a ring has a frame for every step of its progress (Objective000..100),
+  so a fight misses the cache a few times a second. Each miss called
+  `getImageData` on a GPU-backed canvas, a synchronous readback. These misses
+  were 790 of the 1,174 ms spent in frames over 40 ms, including the worst
+  frame (708 ms), and 2.6 % of the main thread. The tint is now worked out on a
+  `willReadFrequently` (CPU) canvas and copied once to the canvas that is drawn.
+  Same pixels.
+- **The door index was rebuilt nearly every frame.** Every move of a carried
+  or parked hull (`hull-bodies.js`: a held craft presented on a moving ship,
+  a parked body moving, a hull placed) called `forgetEntryPoints`. That threw
+  away the list of every door on the level, and the next spawn-point query
+  (`berthNow` -> `spawnSeat`) walked the whole scene again (~13,000 nodes)
+  and surveyed every vehicle: about 4.5 % of the main thread on Midway. The
+  list holds the door nodes, and the queries read each one where it stands, so
+  a move does not stale it. Those sites now call `forgetNearEntry`, which drops
+  only the door on offer, as before. The list is still dropped when a hull's
+  pad goes live or dark, a deployable is built or removed, the room changes it,
+  or the level changes.
+- A Midway pose for the benchmark: `POSES.midway` (bench-scenario.js), 3 m over
+  the airfield, with the fleet off the shore.
+
+Before -> after, interleaved pairs at the Midway pose, 1512x945 at DPR 2, 63
+bots, 40 s warm-up, 30 s measured. The "before" copy was the same tree with
+only these edits undone:
+
+| Pair | fps | p99 frame ms | 1% low fps | frames over 40 ms |
+|---|---|---|---|---|
+| 1 | 117.5 -> 123.1 | 15.5 -> 13.1 | 47.7 -> 63.1 | 1 -> 0 |
+| 2 | 108.2 -> 116.4 | 17.4 -> 15.4 | 37.7 -> 45.5 | 1 -> 1 |
+| 3 | 112.2 -> 138.3 | 16.8 -> 12.1 | 40.1 -> 68.2 | 2 -> 1 |
+
+The new version won every pair, and the gain is mostly in the slow frames.
+
+Open:
+- **This benchmark does not reproduce "under 30".** Its free camera, with no
+  soldier, no viewmodel and the sound muted, runs at 55-75 fps at the
+  default camera and over 100 at the airfield pose, on the same Mac where the
+  owner sees under 30 in play. The next step is the diagnostics report
+  (`?diag=1`, Copy report) taken during a slow stretch of real play: it says
+  which parts and which draws take the frame.
+- `gpuMs` is null on WebGPU (no timer query), so GPU-bound frames at high
+  resolutions are not measured here.
+- Measured, not changed: about 3,700 of the ~4,200 matrix updates a frame are
+  under hidden nodes (mostly boats held on ships, ~1 %). The spawn finder
+  reads door matrices directly, so skipping them needs that changed first.
+  The per-frame buffer uploads are 33 calls and ~230 KB, not worth chasing.

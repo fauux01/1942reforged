@@ -103,6 +103,7 @@
 
 import { smokeBlocks } from './smoke-screens.js';
 import { POSE_EYE } from './bot-pose.js';
+import { traitsOf, HUMAN_STATS } from './bot-traits.js';
 
 const DEG = Math.PI / 180;
 
@@ -530,6 +531,9 @@ export function inFrustum(basis, yaw, dx, dy, dz, halfFov) {
   return Math.abs(dx * r[0] + dy * r[1] + dz * r[2]) <= t && Math.abs(dx * u[0] + dy * u[1] + dz * u[2]) <= t;
 }
 
+/** Local mod (features/bot-imperfections): who is easy to overlook (`_overlooks`). */
+export const STILL_SPOT = { near: 25, speed: 0.6 };
+
 export class BotSenses {
   constructor({ viewDistance = 600, isMobile = false, random = Math.random } = {}) {
     this.viewDistance = viewDistance;
@@ -640,6 +644,7 @@ export class BotSenses {
       this.knowledge?.contact(id, now);                     // getInformation(own side), before the rays
       if (this.memory.has(id)) continue;                    // updateMemory re-tests those
       const ray = this._rays(world.collider, eye, player, pos, d);
+      if (ray && this._overlooks(id, pos, d, now)) continue;
       if (ray) {
         // The record also carries the per-weapon shots fired at this target
         // and hits on it (+0x34 / +0x54), the Fire behaviour's miss penalty,
@@ -653,6 +658,23 @@ export class BotSenses {
     }
     this.lastCandidates = candidates;
     this.substate = (sub + 1) % 3;
+  }
+
+  /** Local mod (features/bot-imperfections), INVENTION: a man who holds still far off is easy
+   *  to miss. In sight, past `STILL_SPOT.near` m and moving under `STILL_SPOT.speed` m/s, he is
+   *  noticed on each look with chance `(near / d) ^ 1.5 x` the bot's `spot` trait; the next
+   *  look at his band tries again. The engine sees him on the first clear ray. */
+  _overlooks(id, pos, d, now) {
+    const spot = this.owner ? traitsOf(this.owner).spot : null;
+    const last = (this._lastSeenAt ??= new Map()).get(id);
+    this._lastSeenAt.set(id, [pos[0], pos[2], now]);
+    if (spot == null || d <= STILL_SPOT.near) return false;
+    if (!last || now - last[2] > 1) return true;   // one look to judge whether he moves
+    const speed = Math.hypot(pos[0] - last[0], pos[2] - last[1]) / Math.max(1e-3, now - last[2]);
+    if (speed >= STILL_SPOT.speed) return false;
+    if (this.random() < Math.min(1, (STILL_SPOT.near / d) ** 1.5 * spot)) return false;
+    HUMAN_STATS.stillMissed++;
+    return true;
   }
 
   /** The collision owner of the hull a seated player sits in, when the
