@@ -79,7 +79,7 @@ import { bufferInput } from './world-input.js';
 import * as roster from './world-players.js';
 import * as reads from './world-snapshot.js';
 import * as hulls from './world-bodies.js';
-import { soldierTick } from './world-soldier-tick.js';
+import { soldierTick, finishHullRides } from './world-soldier-tick.js';
 import { assignIntegrators, stepFallingWrecks, stepCoastingHulls, vehicleTick } from './world-vehicle-tick.js';
 import { combatTick, supplyFieldTick, supplyTarget } from './world-fields.js';
 import { damageTick } from './world-damage.js';
@@ -547,6 +547,8 @@ export class World {
     lap('w:guns');
     if (this.bodyWorld) this.bodyWorld.step(dt);
     lap('w:bodyWorld');
+    // Local mod: men on a moving deck end the tick where it ended.
+    finishHullRides(this);
     damageTick(this, dt);
     lap('w:damage');
     // Last, so the snapshot a renderer takes here is this tick's FINAL state:

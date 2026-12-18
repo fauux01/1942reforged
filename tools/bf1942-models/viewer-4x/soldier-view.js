@@ -280,6 +280,12 @@ export function createSoldierView(page) {
     const lead = soldierYawStep(page.soldier.twist ?? 0, page.footPending.x, !!page.soldier.lookMoving,
       undefined, undefined, _lead);
     page.soldier.lookPreview(-lead.view * page.DEG_TO_RAD, -per.pitch * page.DEG_TO_RAD, page.footView);
+    // Local mod: on a turning deck the yaw holds the whole of the last tick's
+    // turn while the deck is drawn part way into it (`presentAlpha`): drawn
+    // turned only as far as the deck, or the view stepped against it 30 times
+    // a second (world-soldier-tick.js `carryOnHull`).
+    const deckTurn = page.soldier._deckTurn;
+    if (deckTurn && page.soldier._hullRide) page.footView.yaw -= (1 - page.presentAlpha) * deckTurn;
     if (!page.soldierDead) corpseShot.yaw = null;
     // The killer shot's zoom given back on the first frame alive again.
     if (!page.soldierDead && corpseShot.zoomed) {

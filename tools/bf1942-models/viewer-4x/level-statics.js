@@ -1426,12 +1426,18 @@ export function createLevelStatics(page) {
    *  took the static list onto `cullFlat`: that list's membership moves during
    *  play (a driven vehicle leaves `spawnersRoot` and comes back), and 32 tests a
    *  frame do not pay for keeping a parallel array in step with it. */
-  function inRange(obj, cam, limit) {
-    const c = obj.userData.cullCenter;
+  /**
+   * Local mod: a vehicle by where it is now. `cullCenter` is where it stood when
+   * the level was indexed, its pad: a landing craft sailed off its ship toward
+   * the island was hidden wherever it went once that ship was out of range, and
+   * stayed hidden when someone climbed in (Midway). Its origin lies within its
+   * radius of its centre, so the reach takes the radius twice.
+   */
+  function vehicleInRange(obj, cam, limit) {
+    const e = obj.matrixWorld.elements;
     const r = obj.userData.cullRadius || 0;
-    if (!c) return true;
-    const dx = c.x - cam.x, dy = c.y - cam.y, dz = c.z - cam.z;
-    const reach = limit + r;
+    const dx = e[12] - cam.x, dy = e[13] - cam.y, dz = e[14] - cam.z;
+    const reach = limit + 2 * r;
     return dx * dx + dy * dy + dz * dz <= reach * reach;
   }
 
@@ -1442,7 +1448,7 @@ export function createLevelStatics(page) {
     // The static half runs off `cullFlat` (see `flattenCull`): no `userData`
     // lookup, no `Vector3`, and `.visible` written only when it flips, which on
     // a walking frame is a handful of the 814 rather than all of them. The test
-    // itself is the old `inRange` arithmetic unchanged, in doubles.
+    // itself is the old per-object arithmetic unchanged, in doubles.
     // `indexScene` is the only writer of either, and it rebuilds both together;
     // this is the assertion that says so out loud rather than reading `undefined`
     // out of a short array and hiding half a level.
@@ -1474,7 +1480,7 @@ export function createLevelStatics(page) {
     const serverOwns = !!statics.serverOwnsVehicles;
     for (const vehicle of statics.spawnersRoot.children) {
       vehicle.visible = !serverOwns && vehicleSpawnActive(vehicle)
-        && (entire || inRange(vehicle, cam, limit));
+        && (entire || vehicleInRange(vehicle, cam, limit));
     }
   }
 

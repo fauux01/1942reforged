@@ -40,10 +40,14 @@ export function stepDeckRide(ride, obj, doll, dt) {
   node.updateWorldMatrix(true, false);
   const now = node.matrixWorld;
   if (now.equals(ride.last)) { ride.moving += dt; return true; }
+  // The deck's own origin's move, not the delta's translation: that holds the
+  // turn about the world's origin too, and a ship 4 km out turning 0.07 deg
+  // in a frame read as a 5 m jump and dropped every body (Midway).
+  const a = now.elements, b = ride.last.elements;
+  const jump = Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]);
   _delta.multiplyMatrices(now, _inv.copy(ride.last).invert());
   ride.last.copy(now);
-  const e = _delta.elements;
-  if (!(Math.hypot(e[12], e[13], e[14]) < DECK_JUMP)) return false;
+  if (!(jump < DECK_JUMP)) return false;
   ride.moving = 0;
   obj.updateWorldMatrix(true, false);
   _world.multiplyMatrices(_delta, obj.matrixWorld);

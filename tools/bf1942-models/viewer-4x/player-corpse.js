@@ -101,6 +101,8 @@ export function createPlayerCorpse(page) {
       }
     },
     get count() { return corpses.length; },
+    /** Each body's place and deck (`?shots`). */
+    list() { return corpses.map(c => ({ age: c.age, at: c.root.position.toArray(), deck: c.deck?.node?.name ?? null, asleep: c.doll.asleep })); },
     /** The corpse the death cam frames: this death's copy, while he is dead. */
     get current() { return page.soldierDead && corpses.length ? corpses[corpses.length - 1].root : null; },
   };

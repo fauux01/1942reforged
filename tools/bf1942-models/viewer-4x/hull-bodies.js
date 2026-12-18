@@ -812,7 +812,8 @@ export function createHullBodies(page) {
    */
   function holdSpawnedCraft() {
     for (const rec of heldCraft) {
-      if (rec.released || heldAbsent(rec)) continue;
+      if (heldAbsent(rec)) continue;
+      if (rec.released) { if (rec.deck) carryOffDeck(rec); continue; }
       const owner = cachedOwner(rec, rec.node);
       const visual = owner >= 0 ? page.damageVisuals?.get(owner) : null;
       if (page.vehicleDamage?.get(owner)?.destroyed || visual?.wrecked || visual?.removed) {
@@ -837,6 +838,12 @@ export function createHullBodies(page) {
           setReleased(rec, true);
           drive.held = false;
           s.velocity.set(_holdVel[0], _holdVel[1], _holdVel[2]);
+          // Local mod: off a ship, the take-off roll rides her deck
+          // (`carryOffDeck`): its speed from here is the deck's, not the sea's.
+          if (shipHost(rec.host)) {
+            s.velocity.set(0, 0, 0);
+            rec.deck = { last: hostMatrix(rec.host).clone(), y: rec.local.elements[13] };
+          }
           continue;
         }
         // The drive is told it is pinned: an aircraft on the server's law
@@ -1075,6 +1082,49 @@ export function createHullBodies(page) {
     // parked craft is drawn between the ticks that hold it (`held-arm.js`).
     if (heldCraft.length && page.world) poseHeldArms(heldCraft, page.world.tickTime + page.world.alpha / 30);
     if (heldCraft.length) presentHeldCraft();
+  }
+
+  /** Whether a held craft's host is a ship (floats or is driven), not an arm or a hangar. */
+  function shipHost(host) {
+    return !!page.vehicles?.instanceOf?.(host)?.drive || floatHosts.some(h => h.node === host);
+  }
+
+  /**
+   * Local mod (features/carrier-sinking-and-crews): a craft let go on a
+   * ship's deck rides it, as a man standing on it does (world-soldier-tick.js
+   * `carryOnHull`), until it is off the deck. Its wheels' friction held it to
+   * the sea's frame while the deck sailed on under it, and a take-off from a
+   * carrier under way fought the ship (Midway). Each tick its state takes the
+   * deck's move since the last; its own speed is the deck-relative one, and
+   * the ship's is added to it once it is 3 m over or under the height it was
+   * parked at (airborne, or off the bow).
+   */
+  const _deckMove = new THREE.Matrix4(), _deckInv = new THREE.Matrix4();
+  const _deckAt = new THREE.Vector3(), _deckTurn = new THREE.Quaternion();
+  function carryOffDeck(rec) {
+    const ride = rec.deck;
+    const drive = page.vehicles?.instanceOf?.(rec.node)?.drive ?? null;
+    const s = drive?.state;
+    if (!s?.position || !s.orientation || !s.velocity) { rec.deck = null; return; }
+    const now = hostMatrix(rec.host);
+    const a = now.elements, b = ride.last.elements;
+    // A ship put back on her pad: the ride is over, nothing carried.
+    if (!(Math.hypot(a[12] - b[12], a[13] - b[13], a[14] - b[14]) < 20)) { rec.deck = null; return; }
+    _deckAt.copy(s.position).applyMatrix4(_deckInv.copy(ride.last).invert());
+    if (Math.abs(_deckAt.y - ride.y) > 3) {
+      _holdAt[0] = s.position.x; _holdAt[1] = s.position.y; _holdAt[2] = s.position.z;
+      hostPointVelocity(rec.host, _holdAt, _holdVel);
+      s.velocity.x += _holdVel[0]; s.velocity.y += _holdVel[1]; s.velocity.z += _holdVel[2];
+      rec.deck = null;
+      return;
+    }
+    _deckMove.multiplyMatrices(now, _deckInv);
+    ride.last.copy(now);
+    s.position.applyMatrix4(_deckMove);
+    _deckTurn.setFromRotationMatrix(_deckMove);
+    s.orientation.premultiply(_deckTurn);
+    s.velocity.applyQuaternion(_deckTurn);
+    if (!page.drawsHull?.(drive)) drive.applyTransform?.();
   }
 
   /**
@@ -1408,6 +1458,8 @@ export function createHullBodies(page) {
     };
     tick.holdsSpawnedCraft = true;
     world.onTick = tick;
+    // A deck under a man about to step: its collision where its node is now (world-soldier-tick.js `carryOnHull`).
+    world.deckMoved = republishHull;
   }
 
   /** Rebuild the body world for the level `buildCollider` just indexed. */
@@ -2080,6 +2132,14 @@ export function createHullBodies(page) {
     return true;
   }
 
+  /** The node's world matrix at its drive's tick pose, whatever the frame has drawn it at. */
+  const _tickPose = { matrixWorld: new THREE.Matrix4() };
+  function tickPoseOf(node, state) {
+    _tickPose.matrixWorld.compose(state.position, state.orientation, node.scale);
+    if (node.parent) _tickPose.matrixWorld.premultiply(node.parent.matrixWorld);
+    return _tickPose;
+  }
+
   function publishMovedHull(owner, scene, node, p) {
     _bodyFwd.multiplyMatrices(node.matrixWorld, scene.spawnInverse);
     _bodyInv.copy(_bodyFwd).invert();
@@ -2105,8 +2165,12 @@ export function createHullBodies(page) {
         if (!page.drawsHull(entry.driven.vehicle)) {
           entry.driven.vehicle.applyTransform();
         }
-        const s = entry.driven.vehicle.state.position;
-        publishMovedHull(owner, scene, scene.node, [s.x, s.y, s.z]);
+        const st = entry.driven.vehicle.state, s = st.position;
+        // From the tick's state, not the node: this runs after `localLook.present` has drawn the node part way
+        // between ticks, and the collision followed that frame's pose. A man on her deck stood each tick on a deck
+        // a varying share of a tick behind (Midway's Fletcher: 1-8 cm up and down, every tick).
+        const node = page.drawsHull(entry.driven.vehicle) ? tickPoseOf(scene.node, st) : scene.node;
+        publishMovedHull(owner, scene, node, [s.x, s.y, s.z]);
         continue;
       }
       const body = entry.parked.body;

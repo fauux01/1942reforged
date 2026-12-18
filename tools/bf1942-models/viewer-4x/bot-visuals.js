@@ -1133,6 +1133,10 @@ export function createBotVisuals(page) {
    *  how old the ones baked were when they were: the diagnostics report. */
   const batchedAges = [];
   const batchCost = { mergeMax: 0, max: 0, n: 0 };
+  /** Each body: where it lies, its deck ride and state (`?shots`). */
+  botBodies.corpseList = () => corpses.map(c => ({ name: c.name, age: c.age, at: c.scene?.position.toArray(),
+    deck: c.deck === undefined ? 'unasked' : c.deck ? c.deck.node.name : null, moving: c.deck?.moving,
+    batched: !!c.batched, doll: c.doll ? (c.doll.asleep ? 'asleep' : 'awake') : null, falling: !!(c.falling && !c.falling.done) }));
   botBodies.corpseStates = () => {
     const out = { total: corpses.length, batched: 0, seated: 0, noBody: 0, young: 0, awake: 0, moving: 0, retry: 0, ready: 0 };
     for (const c of corpses) {

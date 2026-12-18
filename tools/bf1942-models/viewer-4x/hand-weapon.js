@@ -1009,6 +1009,7 @@ export function createHandWeapon(page) {
     // Local mod (viewmodel-sway.js `MISALIGN`): the sights knocked out of
     // line by turns, blasts and the eye's movement, by how far he is aimed in.
     sway.aim = soldierKit.handWeapon?.adsShare ?? (soldierKit.handWeapon?.ads ? 1 : 0);
+    sway.deck = page.soldier?._hullRide?.node ?? null;
     sway.apply(page.camera.matrixWorld, soldierKit.vmCamera.matrixWorld);
     const tunerView = soldierKit.prepareViewmodelCamera();
     if (tunerView) {

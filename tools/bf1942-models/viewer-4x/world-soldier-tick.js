@@ -54,8 +54,37 @@ function carryOnHull(world, soldier) {
   // travel is a teleport (a respawn, a hull put back on its pad) and left alone.
   if (!(dx * dx + dy * dy + dz * dz < 25)) return;
   p.x += dx; p.y += dy; p.z += dz;
+  // Her collision was published once a frame, and her captain may have moved her since: he stood on her deck a
+  // tick behind where he was carried to (Midway's Fletcher). Again whenever she has moved since the last publish,
+  // not once a tick: a man ticked before her captain would have published her old pose for everyone after.
+  if (ride.owner >= 0 && world.deckMoved && !node.__deckPublished?.equals(node.matrixWorld)) {
+    (node.__deckPublished ??= node.matrixWorld.clone()).copy(node.matrixWorld);
+    world.deckMoved(ride.owner);
+  }
   const turn = hullYaw(node.matrixWorld.elements) - ride.yaw;
-  if (Number.isFinite(turn) && turn !== 0) soldier.yaw += Math.atan2(Math.sin(turn), Math.cos(turn));
+  if (Number.isFinite(turn) && turn !== 0) {
+    const t = Math.atan2(Math.sin(turn), Math.cos(turn));
+    soldier.yaw += t;
+    // This tick's share of the deck's turn, for the drawn view (soldier-view.js).
+    soldier._deckTurn = (soldier._deckTurn ?? 0) + t;
+  }
+}
+
+/**
+ * Local mod: the second half of the ride, at the end of the world tick. The
+ * deck can still move after his own tick (its captain ticking later, the
+ * float and contact passes of the body world), and the first half only
+ * caught what had moved before it: he lagged the drawn deck by a varying
+ * share of a tick, which showed as a shudder. Carried the rest of the way
+ * here, every tick ends with him where the deck put him.
+ */
+export function finishHullRides(world) {
+  for (const player of world.players.values()) {
+    const soldier = player.soldier;
+    if (!soldier?._hullRide || player.occupancy) continue;
+    carryOnHull(world, soldier);
+    noteHullRide(world, soldier);
+  }
 }
 
 function noteHullRide(world, soldier) {
@@ -67,7 +96,7 @@ function noteHullRide(world, soldier) {
   node.updateWorldMatrix(true, false);
   _rideInv.copy(node.matrixWorld).invert();
   _ride.set(body.position.x, body.position.y, body.position.z).applyMatrix4(_rideInv);
-  soldier._hullRide = { node, lx: _ride.x, ly: _ride.y, lz: _ride.z, yaw: hullYaw(node.matrixWorld.elements) };
+  soldier._hullRide = { node, owner, lx: _ride.x, ly: _ride.y, lz: _ride.z, yaw: hullYaw(node.matrixWorld.elements) };
 }
 
 export function soldierTick(world, player, dt) {
@@ -147,6 +176,7 @@ export function soldierTick(world, player, dt) {
   }
   soldier.collider = world.collider;
   // Local mod: a man standing on a ship's deck rides it (`carryOnHull`).
+  soldier._deckTurn = 0;
   carryOnHull(world, soldier);
   // The run row is the facing before this look, the strafe row the turned
   // one (`walking-body.js`): the body reads `turn` for the second.

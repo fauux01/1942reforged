@@ -80,6 +80,11 @@ export function createViewmodelSway() {
   const target = new THREE.Vector3(), err = new THREE.Vector3();
   const axis = new THREE.Vector3(), Z = new THREE.Vector3(0, 0, 1);
   let started = false, lastT = 0;
+  // Local mod: the moving deck he stands on (a carrier's), whose own drift and
+  // turn are not his: the view's turn and the eye's movement are measured in
+  // its frame, so riding a ship at 6 m/s does not tip the sights.
+  const qDeck = new THREE.Quaternion(), deckInv = new THREE.Matrix4(), _dp = new THREE.Vector3(), _ds = new THREE.Vector3();
+  let lastDeck = null;
   const maxRad = SWAY.maxDeg * Math.PI / 180;
   // The sights' misalignment: its spring (rotation vectors, rad), the eye's
   // last place, and the tip drawn this frame about the pivot, in the view's
@@ -119,6 +124,8 @@ export function createViewmodelSway() {
   }
 
   return {
+    /** The deck node he stands on, or null (set by the page before `apply`). */
+    deck: null,
     /** How far he is aimed in (0 hip .. 1 down the sights): the share of
      *  the sights' misalignment drawn. Set by the page before `apply`. */
     aim: 0,
@@ -137,6 +144,14 @@ export function createViewmodelSway() {
       const dt = started ? Math.min(0.05, Math.max(0, t - lastT)) : 0;
       lastT = t;
       camWorld.decompose(pos, qCam, scl);
+      const deck = this.deck?.matrixWorld ? this.deck : null;
+      if (deck) {
+        deck.matrixWorld.decompose(_dp, qDeck, _ds);
+        qCam.premultiply(qDeck.invert());
+        pos.applyMatrix4(deckInv.copy(deck.matrixWorld).invert());
+      }
+      // Stepping on or off a deck changes the frame: a cut for the deltas only.
+      if (deck !== lastDeck) { lastDeck = deck; qPrev.copy(qCam); lastPos.copy(pos); }
       if (!started) { qPrev.copy(qCam); lastPos.copy(pos); started = true; return out; }
       // The eye's own movement this frame, in the view's frame (m/s).
       if (dt > 0) {

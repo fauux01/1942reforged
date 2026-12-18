@@ -8,6 +8,7 @@
 import * as THREE from './vendor/three.module.js';
 import { casts, GFX, startQuality, VM_EYE_SHIFT } from './gfx-lab.js';
 import { terrainLit, groundNormal } from './terrain-shadow-tsl.js';
+import { spawnHoldOf } from './spawned-craft.js';
 
 const Q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('gpushadow');
 export const SUN_SHADOW = { on: Q !== '0' && typeof THREE.uniform === 'function', rt: null, radius: GFX.radius, shade: 0.55, size: 4096, far: 2 * GFX.depth };
@@ -305,7 +306,11 @@ function splitCasters(scene) {
       // Interpolated hulls install their own matrix-walk shortcut too.
       // Their pose changes each frame even when the renderer skips that walk.
       const sort = k => {
-        if (Object.hasOwn(k, 'updateMatrixWorld') && !k.updateMatrixWorld.__walkSkip) {
+        // A craft held on a ship someone drives (a carrier's parked planes, a destroyer's boat; the hull carries the
+        // interpolation's walk shortcut) moves with her: in the cache its shadow lagged the deck by up to
+        // `staticMaxAge` and jumped, a flicker under way (Midway).
+        if (Object.hasOwn(k, 'updateMatrixWorld') && !k.updateMatrixWorld.__walkSkip
+          && !spawnHoldOf(k)?.host?.updateMatrixWorld?.__walkSkip) {
           n++;
           sig = (sig * 31 + k.id) | 0;
         } else dyn.push(k);

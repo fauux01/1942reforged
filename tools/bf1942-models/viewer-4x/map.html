@@ -4222,7 +4222,7 @@ const sparks = createImpactSparks({
   tracers, flash: (kind, at, scale) => combatLight.flash(kind, at, scale),
 });
 if (params.has('shots')) window.__attackedBy = (id, weapon = 'K98') => comms.noteAttack(LOCAL_PLAYER, speakerOf(id), { weapon, stamped: true }, id);
-if (params.has('shots')) window.__playerCorpse = () => ({ corpses: playerCorpse.count, taken: footBodies.corpseTaken, fov: camera.fov });
+if (params.has('shots')) window.__playerCorpse = () => ({ list: playerCorpse.list(), corpses: playerCorpse.count, taken: footBodies.corpseTaken, fov: camera.fov });
 if (params.has('shots')) window.__shrapnel = (at, radius, normal, family) => sparks.blast(at, radius, normal, family);
 if (params.has('shots')) window.__muzzle = (at, dir) => sparks.muzzle(at, dir);
 if (params.has('shots')) window.__sparks = (point, normal, dir, family) => (point ? sparks.hit(point, normal, dir, family) : sparks.count);
@@ -7270,7 +7270,7 @@ if (params.has('shots')) { window.__gfxSettings = gfxSettings; window.__postFxCh
 // Local mod (draw-count.js): the frame's draw calls by what they draw.
 const drawCount = (params.has('diag') || params.has('bench')) ? createDrawCount(renderer, { scene, camera: () => camera }) : null;
 if (drawCount && params.has('shots')) window.__drawsBy = () => drawCount.summary();
-if (params.has('shots')) { window.__corpseStates = () => botBodies.corpseStates?.(); window.__perfMean = () => ({ ...perfMean }); }
+if (params.has('shots')) { window.__corpseStates = () => botBodies.corpseStates?.(); window.__corpses = () => botBodies.corpseList?.(); window.__perfMean = () => ({ ...perfMean }); }
 // Local mod (features/benchmark-63-bots): `?bench` shows the panel too.
 const makeDiagnostics = () => installDiagnostics({
     bench,

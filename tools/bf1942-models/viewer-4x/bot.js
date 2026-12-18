@@ -40,7 +40,7 @@ import * as deciding from './bot-decision.js';
 import * as planning from './bot-plans.js';
 import * as mounting from './bot-mount.js';
 import * as piloting from './bot-pilot.js';
-import { captainsCarrier, carrierPatrol } from './carrier-helm.js';
+import { captainsCarrier, captainsWarship, carrierPatrol, WARSHIP_HELM } from './carrier-helm.js';
 
 export { PI } from './bot-aim.js';
 export { BEHAVIOUR, STANDARD_WEIGHTS, URGENCY_CURVE, IDLE_FLOOR } from './bot-decision.js';
@@ -379,6 +379,10 @@ export class BotController {
       // whatever the plan asked of the hull.
       if (captainsCarrier(this)) {
         const leg = carrierPatrol(this, now, this._nav());
+        planning.steerBoat(this, leg.x, leg.z, 1, { maxSpeed: leg.speed });
+      } else if (captainsWarship(this)) {
+        // A destroyer's helm takes station off the island (carrier-helm.js `WARSHIP_HELM`).
+        const leg = carrierPatrol(this, now, this._nav(), WARSHIP_HELM);
         planning.steerBoat(this, leg.x, leg.z, 1, { maxSpeed: leg.speed });
       }
       // `pollRequestedSoldierPose`, the last step of `planExecution`.

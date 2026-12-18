@@ -16,7 +16,7 @@
 //    ahead closes in. He steams at `speed`, not the hold the template asks for.
 import { nearestOnHull } from './hull-repair.js';
 import { isWalkable, freeLevel } from './nav-search.js';
-import { combatAreaRect } from './combat-area.js';
+import { combatAreaRect, terrainRect } from './combat-area.js';
 
 export const CARRIER_CREW = {
   /** A drivable carrier's helm, while nobody of his side holds it. Above a landing craft
@@ -47,6 +47,43 @@ export const CARRIER_HELM = {
   lookAhead: 260,
   tries: 24,
 };
+
+/**
+ * Local mod (INVENTION): a warship's captain (a destroyer, a battleship, a submarine on the
+ * surface) takes station off the nearest flag his side does not hold, inside the range of his
+ * guns, where his gunners give the island fire and meet the other side's ships doing the
+ * same. Stock, the hull went where the plan sent it, and on Midway both destroyers sailed out
+ * of the combat area and were lost there. The carrier's patrol (`carrierPatrol`) with these.
+ */
+export const WARSHIP_HELM = {
+  ...CARRIER_HELM,
+  speed: 10,
+  /** m: legs end this far round the flag at most... */
+  stationRadius: 900,
+  /** m: ...and no nearer than this to it, so she stays afloat off its beach. */
+  standOff: 350,
+  enemyFlagClear: 0,
+  closeIn: true,
+};
+
+/** Whether the bot holds a warship's helm (not a carrier's, not a landing craft's). */
+export function captainsWarship(bot) {
+  const m = bot.vehicle;
+  return !!(m?.naval && m.drives && m.kind === 'ship' && !m.carrier && !m.landingCraft
+    && !LANDING_CRAFT.test(m.template ?? ''));
+}
+
+/** Where a warship takes station: the nearest flag his side does not hold, else where he is. */
+function warshipStation(bot) {
+  const [px, pz] = [bot.position[0], bot.position[2]];
+  let best = null, bestD = Infinity;
+  for (const f of bot.world?.flags ?? []) {
+    if (!f?.position || f.team === bot.team) continue;
+    const d = Math.hypot(f.position[0] - px, f.position[2] - pz);
+    if (d < bestD) { bestD = d; best = [f.position[0], f.position[2]]; }
+  }
+  return best ?? [px, pz];
+}
 
 const LANDING_CRAFT = /lcvp|daihatsu|landing|higgins/i;
 
@@ -102,7 +139,8 @@ function legOk(bot, nav, rect, x, z, spec) {
  * a few tried; the station itself when none does.
  */
 export function pickLeg(bot, state, nav, rand = Math.random, spec = CARRIER_HELM) {
-  const rect = combatAreaRect(bot.world?.extras);
+  // A level that declares no rectangle is bounded by its terrain (combat-area.js `bounds`): Midway.
+  const rect = combatAreaRect(bot.world?.extras) ?? terrainRect(bot.world?.extras);
   const [hx, hz] = state.home;
   const [px, pz] = [bot.position[0], bot.position[2]];
   let best = null, bestScore = -Infinity;
@@ -111,12 +149,16 @@ export function pickLeg(bot, state, nav, rand = Math.random, spec = CARRIER_HELM
     const r = spec.stationRadius * (0.35 + 0.65 * Math.sqrt(rand()));
     const x = hx + Math.cos(a) * r, z = hz + Math.sin(a) * r;
     if (Math.hypot(x - px, z - pz) < spec.arrive * 2) continue;
+    if (spec.standOff && Math.hypot(x - hx, z - hz) < spec.standOff) continue;
     if (!legOk(bot, nav, rect, x, z, spec)) continue;
     if (!lineOpen(nav, px, pz, x, z, spec.clearLevel - 1)) continue;
-    const score = Math.min(enemyFlagDistance(bot, x, z), 3000) + rand() * 400;
+    // A warship closes on her station; a carrier keeps as far from the enemy as she may.
+    const score = spec.closeIn ? -Math.hypot(x - hx, z - hz) + rand() * 300
+      : Math.min(enemyFlagDistance(bot, x, z), 3000) + rand() * 400;
     if (score > bestScore) { bestScore = score; best = [x, z]; }
   }
-  return best ?? [hx, hz];
+  // A warship's station is a flag ashore: with no water round it that passes, she holds where she is.
+  return best ?? (spec.closeIn ? [px, pz] : [hx, hz]);
 }
 
 /**
@@ -137,6 +179,7 @@ export function carrierPatrol(bot, now, nav, spec = CARRIER_HELM) {
     || now - state.since > spec.legSeconds;
   // Turning off a closing shore asks again at most every few seconds, so a turn has time to bite.
   if (done || (closing && now - state.since > 6)) {
+    if (spec.closeIn) state.home = warshipStation(bot);
     state.target = pickLeg(bot, state, nav, Math.random, spec);
     state.since = now;
   }

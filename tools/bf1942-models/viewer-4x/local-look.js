@@ -638,6 +638,9 @@ export function createLocalLook(page) {
   const _still = new THREE.Vector3();
   function hullHoldsStill(rec) {
     if (!HULL_STILL_ON || !rec.vehicle || rec === localHullInterp()) return false;
+    // Nor the deck he stands on: it toggled between held and drawn as his
+    // distance to its middle crossed the line, a jump under his feet.
+    for (let n = page.soldier?._hullRide?.node; n; n = n.parent) if (n === rec.root) return false;
     const cam = page.camera;
     if (!cam) return false;
     const d = _still.copy(rec.posCur).sub(cam.position).length();
