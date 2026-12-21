@@ -1,0 +1,78 @@
+rem *** Create Strategies ***
+rem *** Gavutu-Tanambogo (written for 1942 Reforged, the Philippines' with the sides swapped) ***
+rem *** Object types: Base (Hill 148, the caves), Beach, Inland, ControlPoint.
+
+rem ============================ USA (lands) ============================
+
+rem * From the boats: a flag on the shore *
+aiStrategy.createStrategy beachhead
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 0
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite beachheadPrereq
+aiStrategy.setStrategicObjectsModifier Beach        10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Beach        10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Inland        1.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base          0.2 Hostile
+
+rem * Ashore: Tanambogo's hill and the rest of the shore *
+aiStrategy.createStrategy inland
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite inlandPrereq
+aiStrategy.setStrategicObjectsModifier Inland       10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Inland       10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Beach         6.0 Hostile
+aiStrategy.setStrategicObjectsModifier Beach         6.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint  3.0 Owned
+aiStrategy.setStrategicObjectsModifier Base          1.0 Hostile
+
+rem * Four flags: the caves under Hill 148 *
+aiStrategy.createStrategy finalAssault
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 2
+aiStrategy.NumberOfDefences 1
+aiStrategy.setPrerequisite finalAssaultPrereq
+aiStrategy.setStrategicObjectsModifier Base         10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base         10.0 Neutral
+aiStrategy.setStrategicObjectsModifier ControlPoint  6.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint  6.0 Neutral
+
+rem ============================ Japan (holds) ==========================
+
+rem * Every flag held: no attacks, the men spread over the beaches, then the hills *
+aiStrategy.createStrategy holdTheIsland
+aiStrategy.Aggression 0.4
+aiStrategy.NumberOfAttacks 0
+aiStrategy.NumberOfDefences 6
+aiStrategy.setPrerequisite holdTheIslandPrereq
+aiStrategy.setStrategicObjectsModifier Beach         8.0 Owned
+aiStrategy.setStrategicObjectsModifier Inland        4.0 Owned
+aiStrategy.setStrategicObjectsModifier Base          4.0 Owned
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Neutral
+
+rem * Flags lost: take them back, holding the rest *
+aiStrategy.createStrategy counterAttack
+aiStrategy.Aggression 0.8
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 3
+aiStrategy.TimeLimit 300
+aiStrategy.setPrerequisite counterAttackPrereq
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Hostile
+aiStrategy.setStrategicObjectsModifier ControlPoint 10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Base          5.0 Owned
+
+rem * One flag or none: the caves *
+aiStrategy.createStrategy lastStand
+aiStrategy.Aggression 1.0
+aiStrategy.NumberOfAttacks 1
+aiStrategy.NumberOfDefences 1
+aiStrategy.setPrerequisite lastStandPrereq
+aiStrategy.setStrategicObjectsModifier Base         10.0 Hostile
+aiStrategy.setStrategicObjectsModifier Base         10.0 Neutral
+aiStrategy.setStrategicObjectsModifier Base          5.0 Owned
+aiStrategy.setStrategicObjectsModifier ControlPoint  4.0 Hostile

@@ -97,6 +97,14 @@ class StaticBatchTests(unittest.TestCase):
         self.assertEqual(after["depth"], 2 * CUBE)
         self.assertEqual(after["piece"], {"layer": DEFAULT, "cast": True, "merged": False})
 
+    def test_the_original_material_back_rejoins(self) -> None:
+        after = self.out["afterRestore"]
+        self.assertEqual((after["colour"], after["depth"]), (2 * CUBE, 3 * CUBE))
+        self.assertNotEqual(after["layer"], DEFAULT)
+
+    def test_one_picture_is_one_material_whatever_the_texture_object(self) -> None:
+        self.assertEqual(self.out["keys"], {"samePicture": True, "otherPicture": False})
+
     def test_dispose_gives_every_piece_back(self) -> None:
         for piece in self.out["afterDispose"]:
             self.assertEqual(piece["layer"], DEFAULT)

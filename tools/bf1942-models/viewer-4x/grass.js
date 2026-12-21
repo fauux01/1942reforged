@@ -131,6 +131,16 @@ export const LEVELS = {
     density: 'terrain/grass.png', colour: [0.630, 0.362, 0.132], ground: 0.8, gain: 1.15, blur: 1.0, height: 0.7, dry: 0.6, live: true,
     scatter: 'terrain/scatter.png', scatterLive: true,
   },
+  // The Gavutu-Tanambogo test level (maps-test.json): its red painted by the
+  // owner (`gavutu/grass_mask.png`, bake_gavutu.py), Guadalcanal's look.
+  gavutu: { // tropical; Guadalcanal's height again (the owner, 2026-12-19)
+    density: 'terrain/grass.png', colour: [0.279, 0.287, 0.070], ground: 0.8, gain: 1.15, blur: 1.0, height: 1.5, dry: -0.2, amount: 1.2, variation: 0.35, width: 1.25, live: true,
+    scatter: 'terrain/scatter.png', scatterLive: true,
+  },
+  gavutu_night: { // the same island at dusk (bake_gavutu.py --night)
+    density: 'terrain/grass.png', colour: [0.279, 0.287, 0.070], ground: 0.8, gain: 1.15, blur: 1.0, height: 1.5, dry: -0.2, amount: 1.2, variation: 0.35, width: 1.25, live: true,
+    scatter: 'terrain/scatter.png', scatterLive: true,
+  },
   guadalcanal: { // tropical
     density: 'terrain/grass.png', colour: [0.279, 0.287, 0.070], ground: 0.8, gain: 1.15, blur: 1.0, height: 1.5, dry: -0.2, amount: 1.2, variation: 0.35, width: 1.25, live: true,
     scatter: 'terrain/scatter.png', scatterLive: true,

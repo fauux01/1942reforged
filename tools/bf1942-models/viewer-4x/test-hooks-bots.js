@@ -96,6 +96,8 @@ export function installBotHooks(page) {
       vehicle: size(u.navVehicle),
       water: Object.fromEntries([...u.navWater].map(([name, nav]) => [name, size(nav)])),
       candidatesAt: u.candidateCache.at,
+      /** The vehicles' map itself, for a cell-by-cell look. */
+      vehicleMap: () => u.navVehicle,
     };
   };
   window.__navProbe = (fx, fz, tx, tz) => {

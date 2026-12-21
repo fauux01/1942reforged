@@ -13,6 +13,7 @@ import * as THREE from './vendor/three.module.js';
 import { GRADES, gradeFor, isBerlin } from './post-fx.js';
 import { groundFogNode } from './ground-fog-tsl.js';
 import { flashLightNode } from './combat-light-tsl.js';
+import { lampLightNode } from './lamp-light-tsl.js';
 
 const T = THREE;
 let U = null;
@@ -94,9 +95,12 @@ export function installGpuFog(scene, { sceneFog = true } = {}) {
   if (node) { node.getCacheKey = () => 0x1f09; scene.fogNode = node; }
   // The combat light (combat-light.js), on the lit colour before the fog, as the GLSL fog chunk adds it: every material
   // ends `vec4(fogNode.mix(rgb, fogNode.colorNode), a)`, and an own `mix` wins over the chained one. `?flash=0` leaves it out.
-  if (node && new URLSearchParams(location.search).get('flash') !== '0') {
-    const light = flashLightNode();
-    node.mix = (out, fogColor) => mix(out.mul(light), fogColor, node);
+  // The night lamps (lamp-light-tsl.js) add theirs to it, with or without the flashes.
+  const flashOn = new URLSearchParams(location.search).get('flash') !== '0';
+  const lamps = node ? lampLightNode() : null;
+  if (node && (flashOn || lamps)) {
+    const light = flashOn ? flashLightNode() : THREE.vec3(1);
+    node.mix = (out, fogColor) => mix(lamps ? out.mul(light).add(lamps.add(out)) : out.mul(light), fogColor, node);
   }
   return {
     node, color, density, baseY, cover,

@@ -43,6 +43,8 @@ export class Heightfield {
     // at the border's own depth instead of the lattice repeating.
     this.clampOutside = false;
     this.materials = null;     // Uint8Array(matDim * matDim), or null
+    // Local mod (features/gavutu-tanambogo, caves): `setHoles`.
+    this.holes = null;
     this.materialDim = 0;
     this.materialSpacing = spacing;
   }
@@ -62,11 +64,32 @@ export class Heightfield {
   }
 
   /**
+   * Local mod (features/gavutu-tanambogo, "Caves"): where a cave passes under
+   * the ground. `holes` is { x0, zn0, res, w, h, data, roof }: a raster over a
+   * box from world (x0, -zn0), `res` m a texel, row-major from -z = zn0 up;
+   * 2 is a hole (no ground at any height: a cave mouth, the drawn terrain
+   * discards it too), 1 a roof (ground only for a body at or over `roof` m
+   * under it: whoever is on the hill stands on it, whoever is in the tunnel
+   * under it does not). Asked with a height through `height` and
+   * `engineSurface`'s last argument; without one the roof is solid.
+   */
+  setHoles(holes) { this.holes = holes || null; }
+
+  /** Whether the terrain at (x, z) is no ground for something at height y, its ground being h there. */
+  voidAt(x, z, y, h) {
+    const H = this.holes;
+    const i = Math.floor((x - H.x0) / H.res), j = Math.floor((-z - H.zn0) / H.res);
+    if (i < 0 || j < 0 || i >= H.w || j >= H.h) return false;
+    const v = H.data[j * H.w + i];
+    return v === 2 || (v === 1 && y < h - H.roof);
+  }
+
+  /**
    * Height at a world (x, z), bilinear over the four surrounding samples, the
    * lattice repeating with period `worldSize` in both axes (TERR-6). NaN only
    * where a sample is a hole, or for a non-finite input.
    */
-  height(x, z) {
+  height(x, z, y = Infinity) {
     const dim = this.dim;
     let u = x / this.spacing;
     let v = -z / this.spacing;
@@ -89,7 +112,8 @@ export class Heightfield {
     const b = h[j0 * n + i0 + 1];
     const c = h[(j0 + 1) * n + i0];
     const d = h[(j0 + 1) * n + i0 + 1];
-    return (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
+    const out = (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
+    return this.holes && this.voidAt(x, z, y, out) ? NaN : out;
   }
 
   /**
@@ -141,8 +165,9 @@ export class Heightfield {
    * 1.5 mm without). The walking soldier stands on this (`soldier-resolve.js`
    * `settleFeet`); every other consumer still reads `height`.
    */
-  engineSurface(x, z, out) {
+  engineSurface(x, z, out, y = Infinity) {
     const dim = this.dim;
+    out.hole = false;
     const s = this.spacing;
     const u = x / s;
     const v = -z / s;    // the engine's z is the page's -z
@@ -178,6 +203,7 @@ export class Heightfield {
     const gx = dhdx * k / s, gz = dhdz * k / s;
     const len = Math.sqrt(gx * gx + 1 + gz * gz);
     out.y = h * k;
+    if (this.holes && this.voidAt(x, z, y, out.y)) { out.y = NaN; out.hole = true; return out; }
     out.nx = -gx / len;
     out.ny = 1 / len;
     out.nz = gz / len;   // the engine's -gz/len, with z flipped

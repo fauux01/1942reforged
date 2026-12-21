@@ -1,0 +1,30 @@
+rem ************** LEVEL SPECIFIC AI SETTINGS ***************************
+rem *** Gavutu-Tanambogo, a level of 1942 Reforged's own (tools/bf1942-models/gavutu), so it ships no AI. Written
+rem *** in the engine's own commands, after Invasion of the Philippines' with the sides swapped: Japan holds both
+rem *** islands and dug in for the landings, the US Marines come ashore from the destroyers' boats
+rem *** (features/gavutu-tanambogo, "Bots"). The day level only; the night one keeps its donor's for now.
+
+aiSettings.setWorldMapSize 2048 2048
+
+ai.init 2
+ai.saiMapXDimension 64
+ai.saiMapYDimension 64
+ai.createSAI
+ai.saiEnable 1
+
+rem *** No AIPathFinding.con: the page paints the infantry and vehicle maps from the level (nav-grid.js).
+
+run AI/StrategicAreas.con
+run AI/conditions.con
+run AI/prerequisites.con
+run AI/Strategies.con
+
+rem *** 1 Japan: hold the shore and the hills, take back what falls, the last stand in the caves ***
+ai.addSAIStrategy 1 holdTheIsland
+ai.addSAIStrategy 1 counterAttack
+ai.addSAIStrategy 1 lastStand
+
+rem *** 2 USA: a beachhead, then inland, then Hill 148 ***
+ai.addSAIStrategy 2 beachhead
+ai.addSAIStrategy 2 inland
+ai.addSAIStrategy 2 finalAssault

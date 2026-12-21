@@ -311,6 +311,15 @@ export const GFX = {
     state: { exposure: 1, target: 1, average: 0 },
   },
 };
+// The Gavutu-Tanambogo test level (maps-test.json) takes Coral Sea's look (the owner, 2026-12-18).
+GFX.sunByLevel.gavutu = GFX.sunByLevel.coral_sea;
+// Its night variant (bake_gavutu.py --night, the evening of 7 August 1942): Telemark's
+// sky and moonlight (the photographed qwantani_night is exported bright as day),
+// embers drifting off the burning fuel.
+GFX.sunByLevel.gavutu_night = {
+  ...GFX.sunByLevel.telemark,
+  air: {...GFX.sunByLevel.midway.air, embers: true, emberRate: 0.25, emberSize: 1, emberRise: 0.35, emberLife: 7},
+};
 
 /** The lab's look is on: WebGL with ENHANCED GRAPHICS (`GFX.on`), or WebGPU, whose ports of it are on by default.
  *  `GFX.on` stays false there (map.html BF_GFX_DEFAULT): it also gates the GLSL chunk patches and the WebGL targets,

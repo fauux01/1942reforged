@@ -4,6 +4,7 @@
 // (no depth stop at walls: no depth texture here).
 import * as THREE from './vendor/three.module.js';
 import { fogAt } from './fog-tsl.js';
+import { lampSmokeAt, lampFrontPix } from './lamp-light-tsl.js';
 import { cameraNodes, liveNum, liveVal } from './fx-camera-tsl.js';
 
 const {
@@ -87,6 +88,7 @@ export function createVolumeNode(U, inside) {
     const grow = float(1).sub(pow(float(1).sub(uT), 3));
     const r = uRadius.mul(grow.mul(0.5).add(0.38));
     const c = uCenter.add(vec3(0, uRadius.mul(0.28).mul(uT), 0));
+    const lamp = lampSmokeAt(uCenter).toVar();            // the night's lamps on the cloud (lamp-light-tsl.js)
     const fade = float(1).sub(smoothstep(0.72, 1.0, uT));
     const cool = pow(float(1).sub(uT), float(1).add(float(1.2).div(uHeat)));
     const k = L.density.div(uRadius);
@@ -126,7 +128,7 @@ export function createVolumeNode(U, inside) {
       const direct = sun.mul(L.sun).mul(float(1).add(slope.mul(L.form)));
       // Warm from the fire inside it, only while that burns (it left a red smudge in the cold smoke).
       const inner = fireRamp(clamp(cool.mul(1.05).sub(l.mul(0.55)), 0, 1)).mul(uGlow).mul(0.4).mul(cool).mul(smoothstep(0.35, 0.6, cool));
-      const sm = uLight.mul(direct.add(L.ambient)).add(inner).add(uFlash.mul(0.45)).mul(float(1).sub(smoothstep(0.2, 0.5, heat)));
+      const sm = uLight.mul(direct.add(L.ambient)).add(lamp.mul(direct.mul(0.5).add(0.5))).add(inner).add(uFlash.mul(0.45)).mul(float(1).sub(smoothstep(0.2, 0.5, heat)));
       const a = float(1).sub(exp(k.negate().mul(d).mul(dt)));
       col.addAssign(sm.add(e).mul(a).mul(T));
       T.mulAssign(float(1).sub(a));
@@ -134,7 +136,8 @@ export function createVolumeNode(U, inside) {
     });
     const alpha = float(1).sub(T);
     If(alpha.lessThan(0.003), () => { Discard(); });
-    return fogged(col, alpha, uCenter, camPos);
+    const out = fogged(col, alpha, uCenter, camPos);
+    return vec4(out.rgb.add(lampFrontPix(uCenter, camPos).mul(alpha)), out.a);   // the cones between it and the eye
   })();
   return m;
 }

@@ -35,7 +35,7 @@ const LOOKS = {
   river: { deep: [28, 42, 42], mid: [44, 60, 54], shallow: [84, 92, 74], swell: 0.22, glitter: 0.55, foam: 0.25 },
 };
 
-const TROPICAL = /wake|midway|coral|guadal|iwo|philippines|truk|pacific/i;
+const TROPICAL = /wake|midway|coral|guadal|iwo|philippines|truk|pacific|gavutu/i;
 const COLD = /omaha|market|bocage|britain|bulge|normandy|caen|dieppe|narvik|telemark/i;
 const DESERT = /alamein|tobruk|gazala|battleaxe|aberdeen|kasserine|sicily|anzio|salerno/i;
 

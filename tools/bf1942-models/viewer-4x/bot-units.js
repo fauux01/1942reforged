@@ -485,14 +485,26 @@ export function createBotUnits(env) {
     await units.loadAi();
     if (world !== env.world()) return;
     const types = new Set();
+    const builds = new Map();
     for (const { vehicle } of doors) {
-      if (!['ground', 'tank', 'ship'].includes(units.kindOf(vehicle))) continue;
+      const kind = units.kindOf(vehicle);
+      if (!['ground', 'tank', 'ship'].includes(kind)) continue;
       const type = units.aiOf(vehicle)?.vehicleNumber;
-      if (Number.isInteger(type)) types.add(type);
+      if (Number.isInteger(type)) { types.add(type); continue; }
+      // The untyped fallbacks (mountRecord, the referee's enterVehicle): built
+      // lazily they were a ~500 ms freeze on the first bot to board mid-fight.
+      const water = /lcvp|daihatsu|landing/i.test(units.aiOf(vehicle)?.name ?? '') ? 'LandingCraft' : 'Boat';
+      if (kind !== 'ship') builds.set('land', () => units.vehicleNav());
+      else builds.set(water, () => units.waterNav(water));
     }
-    for (const type of types) {
+    for (const type of types) builds.set(type, () => units.typeNav(type));
+    // Land hulls can spawn later in the round (none stand at Gavutu's start),
+    // so a level with a Tank search map gets its land map now. After the typed
+    // ones, so a typed map on the same search map is reused, not rebuilt.
+    if ((world?.extras?.ai?.searchMaps ?? []).some(m => /^Tank/i.test(m.name))) builds.set('land', () => units.vehicleNav());
+    for (const build of builds.values()) {
       if (world !== env.world()) return;
-      units.typeNav(type);
+      build();
       await new Promise(resolve => setTimeout(resolve, 0));
     }
   };

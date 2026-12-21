@@ -514,6 +514,7 @@ import { createPostFx, postFxOptions } from './post-fx.js';
 import { GPU, createRenderer, backendName } from './gpu-renderer.js';
 import { createGpuPost } from './gpu-post.js';
 import { SUN_SHADOW, updateSunShadow } from './sun-shadow-tsl.js';
+import { updateLamps } from './lamp-light-tsl.js';
 import { updateTerrainShadow } from './terrain-shadow-tsl.js';
 import { createColorTuner } from './color-tuner.js';
 import { mountMg42Tuner } from './mg42-hold.js';
@@ -4735,6 +4736,7 @@ const craters = createCraters({ scene, texLoader,
   collider: () => level.world?.collider ?? null,
   waterLevel: () => level.extras?.waterLevel,
   levelDir: () => level.currentDir,
+  preset: () => level.extras?.craters,
   inRoom: params.has('room') || params.has('sidecar') });
 if (params.has('shots')) { window.__craters = craters; window.__impact = record => guns.onImpact(record); }
 // One hull-contact hook for both (body-statics.js, through the collider).
@@ -4753,6 +4755,36 @@ const smokePlumes = createSmokePlumes({
   wind: () => ambientAir.wind,
 });
 if (params.has('shots')) window.__plumes = () => smokePlumes.stats;
+// Local mod: a level's craters that burn all round (scene.json `fires`, bake_gavutu.py FIRES): a burning tank's fire
+// (blast-fx.js `burn`, the wrecks' own flames and smoke, not the retail e_PanzFire), held for the round and lit again
+// when something clears the fires (a new round).
+const LEVEL_FIRE_LIFE = 1e7;   // s: for the round
+// A man who walks into one burns as in any wreck's fire (`fireContacts`, FIRE_DAMAGE): `burningAt` finds these too.
+const levelFires = { key: null, handles: [], at: [], check: 0 };
+function tickLevelFires(dt) {
+  const list = level.extras?.fires;
+  const key = list?.length ? `${level.extras?.level}|${list.length}` : null;
+  let relight = key !== levelFires.key;
+  if (!relight && levelFires.handles.length && (levelFires.check += dt) > 2) {
+    levelFires.check = 0;
+    const f = levelFires.at[0];
+    relight = !blastFx.burningAt(f[0], f[1] + 0.5, f[2]);
+  }
+  if (relight) {
+    for (const h of levelFires.handles) h?.kill?.();
+    levelFires.handles = [];
+    levelFires.at = [];
+    levelFires.key = key;
+  }
+  if (!key || levelFires.handles.length) return;
+  const ys = list.map(f => level.groundHeight?.(f.x, f.z));
+  if (!ys.every(Number.isFinite)) return;
+  const spec = { ...BLAST_TIERS.vehicleTank.burn, life: LEVEL_FIRE_LIFE, offsetY: 0.2 };
+  levelFires.at = list.map((f, k) => [f.x, ys[k], f.z]);
+  levelFires.handles = levelFires.at.map(at => blastFx.burn(null, at, spec)).filter(Boolean);
+  if (levelFires.handles.length < list.length) { for (const h of levelFires.handles) h.kill(); levelFires.handles = []; }
+}
+if (params.has('shots')) window.__levelFires = () => levelFires;
 if (params.has('shots')) window.__sunDir = () => sun.position.clone().sub(sun.target.position).normalize().toArray();
 // Local mod (pip-scope.js): the picture-in-picture sniper scope's view.
 const pipScope = createPipScope({
@@ -4760,7 +4792,7 @@ const pipScope = createPipScope({
   handWeapon: () => { try { return soldierKit?.handWeapon ?? null; } catch { return null; } },
   firstPerson: () => { try { return !!guns.firstPerson; } catch { return true; } },
   dead: () => { try { return !!localPlayer.soldierDead; } catch { return false; } },
-  postFx: () => { try { return postFx ?? null; } catch { return null; } },
+  postFx: () => { try { return postFx ?? gpuPost?.fx ?? null; } catch { return null; } },
   vmCamera: () => { try { return soldierKit?.vmCamera ?? null; } catch { return null; } },
   // The glass's reflections: the level's own cube, and the sun.
   envCube: () => { try { return level.levelSky?.levelEnvCube ?? null; } catch { return null; } },
@@ -4768,7 +4800,7 @@ const pipScope = createPipScope({
   sunColor: () => new THREE.Vector3(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sun.intensity / 2.4),
   // Local mod: the late effects after the scope's fog, as the main view has
   // them (`hideLateFx`, `drawLateFx`).
-  hideLate: () => (postFx?.active && gfxLab ? hideLateFx() : null),
+  hideLate: () => ((postFx?.active && gfxLab) || gpuPost ? hideLateFx() : null),
   drawLate: (late, cam) => drawLateFx(late, cam),
 });
 if (params.has('shots')) window.__pipScope = pipScope;
@@ -6460,6 +6492,7 @@ function simulate(dt, input, look, wire) {
   fenceBreak.tick(dt);
   sandbags.tick(dt);
   craters.tick(dt);
+  tickLevelFires(dt);
   { const c = level.world?.collider; if (c && c.breakThrough !== breakThrough) c.breakThrough = breakThrough; }
   motionSmoke.tick(dt);
   boatWakes.tick(dt);
@@ -6909,6 +6942,7 @@ function draw3d(dt) {
           // The hills' long shadow (terrain-shadow-tsl.js): traced again only when the level or the sun changes.
           updateTerrainShadow(renderer, level.collider?.heightfield, toSun);
         }
+    updateLamps(renderer, scene, camera);
     gpuPost.render();
   }
     else renderer.render(scene, camera);

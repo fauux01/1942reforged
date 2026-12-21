@@ -338,7 +338,7 @@ export function refuseSteepGround(walker) {
 
 /** Is the ground at (x, z) both above `y` and steeper than a body may climb? */
 function tooSteep(walker, x, z, y) {
-  const ground = walker.world.surfaceHeight(x, z);
+  const ground = walker.world.surfaceHeight(x, z, NaN, y);
   // Level or downhill is always allowed, and so is a step small enough that
   // it is the lattice's own bilinear wobble rather than a face.
   if (!Number.isFinite(ground) || ground <= y + SKIN) return false;
@@ -388,7 +388,7 @@ function groundUnder(walker, x, y, z, g) {
   const field = world?.heightfield;
   const level = world?.waterLevel;
   if (field && field.engineSurface) {
-    field.engineSurface(x, z, _surface);
+    field.engineSurface(x, z, _surface, y);
     if (Number.isFinite(_surface.y)) {
       ground = _surface.y;
       groundNx = _surface.nx; groundNy = _surface.ny; groundNz = _surface.nz;
@@ -400,8 +400,8 @@ function groundUnder(walker, x, y, z, g) {
         // is still refused there.
         if (!(ground < level)) groundMaterial = MATERIAL_WATER;
       }
-    } else if (Number.isFinite(level)) {
-      g.sea = level;   // a hole in the lattice under the sea
+    } else if (Number.isFinite(level) && !_surface.hole) {
+      g.sea = level;   // a hole in the lattice under the sea (a cave's is dry: heightfield.js `setHoles`)
     }
   } else if (world && world.surfaceHeight) {
     // A world with no engine sampler: `surfaceHeight` answers
@@ -590,7 +590,7 @@ export function settleFeet(walker) {
     let nx = groundNx, ny = groundNy, nz = groundNz, mat = groundMaterial;
     const up = walker.up;
     if (up && up.y < 1 && world?.heightfield?.engineSurface) {
-      world.heightfield.engineSurface(p.x - up.x, p.z - up.z, _surface);
+      world.heightfield.engineSurface(p.x - up.x, p.z - up.z, _surface, p.y);
       if (Number.isFinite(_surface.y)) {
         depth = p.y + 1 - up.y - _surface.y;
         nx = _surface.nx; ny = _surface.ny; nz = _surface.nz;

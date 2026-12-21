@@ -35,6 +35,7 @@ export function createLevelSky(page) {
   sky.ownCube = null;
   sky.customSky = null;
   sky.skyRoot = null;       // the level's SkyBox mesh, reparented to the scene
+  sky.backdrop = null;      // the land past the map's square (`setupBackdrop`)
   sky.cloudMesh = null;
   sky.cloudUniforms = null;
   sky.waterUniforms = null;
@@ -48,6 +49,14 @@ export function createLevelSky(page) {
 
   function disposeSky() {
     disposeSkyOnly();
+    if (sky.backdrop) {
+      sky.backdrop.geometry.dispose();
+      sky.backdrop.material.dispose();
+      page.scene.remove(sky.backdrop);
+      const depth = sky.backdrop.userData.depth;
+      if (depth) { depth.material.dispose(); page.scene.remove(depth); }
+      sky.backdrop = null;
+    }
     for (const tex of sky.waterAssets) tex.dispose();
     sky.waterAssets = [];
     sky.waterUniforms = null;
@@ -102,9 +111,12 @@ export function createLevelSky(page) {
   // (`lighting false` in every Sky_*.rs). Reparent it out of the level root so
   // distance culling never touches it, and swap its lit materials for unlit ones.
   function setupSky(root, dir) {
+    let land = null;
     root.traverse(obj => {
       if (obj.userData?.kind === 'sky') sky.skyRoot = obj;
+      else if (obj.userData?.kind === 'backdrop' && obj.isMesh) land = obj;
     });
+    if (land) setupBackdrop(land);
     if (!sky.skyRoot) return;
     sky.skyRoot.parent.remove(sky.skyRoot);
     page.scene.add(sky.skyRoot);
@@ -127,6 +139,73 @@ export function createLevelSky(page) {
       obj.material = Array.isArray(obj.material) ? mats : mats[0];
     });
     setupClouds(dir);
+  }
+
+  // Local mod (features/gavutu-tanambogo, "The horizon"): the land past the map's square, from 1.3 km out to
+  // kilometres past the far plane. Its alpha is the coast, cut at a half. On WebGPU it is drawn with depth where it
+  // stands, and what lies past 96% of the far plane is pulled in along its line of sight to just inside it: the sea
+  // plane reaches the far plane, so land drawn under it without depth was hidden wherever it was nearer (2026-12-20).
+  // Pulled in, a point stays in front of the sea along its ray and behind anything inside the square.
+  // Elsewhere (WebGL) it is drawn shrunk round the camera, after the sky, without depth: its triangles run far to near.
+  function setupBackdrop(land) {
+    land.parent.remove(land);
+    const baked = land.geometry.getAttribute('color');
+    land.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(baked.count * 4), 4));
+    if (GPU) {
+      // Two passes over one geometry. The colour without depth, in the triangles' far-to-near order: pulled into the
+      // last 4% before the far plane, the hills' depths sit closer together than the depth buffer can tell apart, and
+      // depth-tested they flickered (2026-12-20). Then the depth alone, which the sea and everything after test against.
+      const { Fn, float, positionLocal, cameraPosition, cameraFar, length, min, max, exp, MeshBasicNodeMaterial } = THREE;
+      const pulled = Fn(() => {
+        const v = positionLocal.sub(cameraPosition), d = length(v);
+        const k = cameraFar.mul(0.96), span = cameraFar.mul(0.035);
+        // min, not a branch (r169's conditional fails in a vertex node): equal to d below k, then easing into k + span
+        const f = min(d, k.add(span.mul(float(1).sub(exp(max(d.sub(k), 0).div(span).negate())))));
+        return cameraPosition.add(v.mul(f.div(d)));
+      })();
+      const pass = (props) => {
+        const m = new MeshBasicNodeMaterial({ vertexColors: true, alphaTest: 0.5, fog: false, ...props });
+        m.positionNode = pulled;
+        return m;
+      };
+      land.material = pass({ depthTest: false, depthWrite: false });
+      const depth = new THREE.Mesh(land.geometry, pass({ colorWrite: false }));
+      for (const [mesh, order] of [[land, -50], [depth, -49]]) {
+        mesh.matrixAutoUpdate = mesh.matrixWorldAutoUpdate = false;    // world = its own frame
+        mesh.matrixWorld.identity();
+        mesh.frustumCulled = false;
+        mesh.renderOrder = order;
+        page.scene.add(mesh);
+      }
+      land.userData.baked = baked;
+      land.userData.depth = depth;
+      sky.backdrop = land;
+      return;
+    }
+    land.material = new THREE.MeshBasicMaterial({ vertexColors: true, alphaTest: 0.5, fog: false, depthTest: false, depthWrite: false });
+    land.userData.baked = baked;
+    land.frustumCulled = false;
+    // Hung round the eye that is drawing, as it draws (the player's, the water's mirrored one, a scope's): shrunk this
+    // far, a plane's one frame of travel would swing it by degrees.
+    land.matrixAutoUpdate = land.matrixWorldAutoUpdate = false;
+    land.onBeforeRender = (_renderer, _scene, camera) => {
+      const s = camera.far * 0.95 / (land.userData.reach * 1.1), eye = camera.matrixWorld.elements;
+      land.matrixWorld.makeScale(s, s, s).setPosition(eye[12] * (1 - s), eye[13] * (1 - s), eye[14] * (1 - s));
+    };
+    land.renderOrder = -50;
+    page.scene.add(land);
+    sky.backdrop = land;
+  }
+
+  function hazeBackdrop(fog) {
+    if (!sky.backdrop) return;
+    const { baked, centre } = sky.backdrop.userData;
+    const color = sky.backdrop.geometry.getAttribute('color'), at = sky.backdrop.geometry.getAttribute('position');
+    for (let i = 0; i < baked.count; i++) {
+      const h = 1 - 0.8 * Math.exp(-Math.hypot(at.getX(i) - centre[0], at.getZ(i) - centre[1]) / 24000);
+      color.setXYZW(i, baked.getX(i) * (1 - h) + fog.r * h, baked.getY(i) * (1 - h) + fog.g * h, baked.getZ(i) * (1 - h) + fog.b * h, baked.getW(i));
+    }
+    color.needsUpdate = true;
   }
 
   // `Sky.addCloud`: one alpha-blended layer scrolling at Cloud.setSpeed,
@@ -274,6 +353,8 @@ export function createLevelSky(page) {
       uShallowAlpha: { value: w.shallowAlpha ?? 0.5 },
       uAlphaDepth: { value: w.alphaDepth || 1.5 },
       uColorDepth: { value: w.colorDepth || 10 },
+      // A level's own water clearness (m over which the floor fades out), 0 for the stock curve: Gavutu's lagoon.
+      uClarity: { value: w.clarity || 0 },
       uEnvColor: { value: envColor ? srgb(envColor, [1, 1, 1]) : null },
       uWaveHeight: { value: waveHeight },
       fogColor: { value: new THREE.Color(0x808080) },
@@ -678,6 +759,7 @@ export function createLevelSky(page) {
     // program the first drawn frame then replaces.
     page.vmScene.fog = page.scene.fog;
     page.scene.background = sky.skybox ? (GPU ? skyCubeNode(sky.skybox, page.scene) : sky.skybox) : fogColor;
+    hazeBackdrop(fogColor);
     applySkyYaw();
     syncWaterFog();
     // The tuner's FOG section shows the level's range and colour just read.

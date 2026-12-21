@@ -41,6 +41,7 @@ import { noteBoarders } from './air-tasking.js';
 import { roleOf } from './soldier-brain.js';
 import { buildNavMap, isWalkable, navHeight } from './nav-grid.js';
 import { buildFloorGraph } from './nav-floors.js';
+import { buildCaveRoutes } from './nav-caves.js';
 import { spawnBots } from './bot.js';
 import { botSpawnSide, flagSide, spawnOffered } from './spawn-flags.js';
 import { wantsSeat, SPAWN_STANDS } from './spawn-seat.js';
@@ -376,6 +377,7 @@ export function createBotReferee(env) {
     for (const bot of referee.bots) {
       bot.lives = 0;
       bot.floors = referee.floors ?? null;
+      bot.caves = referee.caves ?? null;
       leaveDeadEndSpawn(bot, w.player(bot.playerId)?.flag ?? null, null);
       bot.inputIndex = footInputIndex(bot.playerId, 0);
     }
@@ -453,6 +455,8 @@ export function createBotReferee(env) {
     referee.floors = tacticalNav && env.floors !== false
       ? buildFloorGraph(w.collider, (x, z) => isWalkable(referee.navGrid, x, z), w.flags) : null;
     referee.tactical = tacticalNav;
+    // ...and the level's caves, under the map's one height a cell (nav-caves.js; Gavutu's Hill 148).
+    referee.caves = buildCaveRoutes(w.extras?.caves);
     const navMs = performance.now() - navStarted;
     return navMs;
   }
@@ -522,6 +526,7 @@ export function createBotReferee(env) {
     for (const bot of referee.bots) {
       bot.lives ??= 0;
       bot.floors = referee.floors ?? null;
+      bot.caves = referee.caves ?? null;
     }
     thinkingFor(w);
     for (const bot of referee.bots) thinkingOf(bot);

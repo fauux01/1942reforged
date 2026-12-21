@@ -844,10 +844,13 @@ export function createPipScope(page) {
       // smoke (the owner, 2026-11-22: "the smoke from bombs and whatnot
       // isn't visible, so you can use the scope to see through smoke").
       const late = PIP.lateAfterFog ? page.hideLate?.() ?? null : null;
+      const post = PIP.fog ? page.postFx?.() : null;
+      const held = post?.holdWorldFog?.(true);
       try {
         renderer.setRenderTarget(target);
         renderer.render(page.scene, cam);
       } finally {
+        if (held) post.holdWorldFog(false);
         if (late) for (const root of late) root.visible = true;
         renderer.setRenderTarget(was);
         renderer.shadowMap.autoUpdate = shadows;
@@ -855,8 +858,10 @@ export function createPipScope(page) {
       }
       // The ground fog and the light shafts, as the main view has them (a
       // post pass there, so not in the world's own draw).
-      let fog = PIP.fog && !!page.postFx?.()?.fogInto?.(cam, target, fogged);
-      stats.fog = fog;
+      // WebGPU's (gpu-post.js) fogs the target itself ('inPlace'): nothing to copy back, the view is the target.
+      const fogged_ = PIP.fog && page.postFx?.()?.fogInto?.(cam, target, fogged);
+      let fog = !!fogged_ && fogged_ !== 'inPlace';
+      stats.fog = !!fogged_;
       stats.lateAfterFog = !!late;
       if (late) {
         const autoClear = renderer.autoClear;

@@ -1,0 +1,74 @@
+{
+ "world": 2048.0,
+ "heightmap": {
+  "file": "heightmap16.png",
+  "pixels": 512,
+  "metresPerPixel": 4.0,
+  "heightUnits": 153.6,
+  "northUp": true
+ },
+ "colormap": {
+  "file": "colormap.png",
+  "pixels": 2048,
+  "metresPerPixel": 1.0,
+  "northUp": true,
+  "classes": {
+   "land": [
+    62,
+    92,
+    44
+   ],
+   "beach": [
+    196,
+    184,
+    140
+   ],
+   "reef": [
+    170,
+    190,
+    170
+   ],
+   "shallow": [
+    90,
+    150,
+    150
+   ],
+   "deep": [
+    40,
+    70,
+    90
+   ]
+  }
+ },
+ "waterLevel": 40.0,
+ "corners": {
+  "nw": [
+   -9.106007,
+   160.178635
+  ],
+  "se": [
+   -9.124404,
+   160.197267
+  ]
+ },
+ "cropRegistration": {
+  "metresPerPixel": 1.2148,
+  "rotationDeg": -0.39
+ },
+ "islands": {
+  "Gavutu": {
+   "dsmPeak": 46.5,
+   "peakUsed": 34.6,
+   "scale": 0.76
+  },
+  "Tanambogo": {
+   "dsmPeak": 16.7,
+   "peakUsed": 15.0,
+   "scale": 0.93
+  }
+ },
+ "sources": {
+  "land": "FABDEM V1-2 bare earth (S10E160, Univ. of Bristol, CC BY-NC-SA 4.0) on Copernicus GLO-30 (ESA / Airbus); Copernicus also registers the crop",
+  "reefs": "classified from a satellite crop's colours; not measured"
+ }
+}

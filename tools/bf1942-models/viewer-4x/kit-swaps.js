@@ -128,7 +128,7 @@ export const KIT_SWAPS = {
         ...(params.get('carbine') === '0' ? [] : [{ id: 'carbine', base: rifle[1], label: 'M1 Carbine', swaps: { [rifle[0]]: 'M1Carbine' },
           kitIcon: 'Kits/Icon_engineer_m1carbine.tga', botShare: 0.4, levels: ['omaha_beach', 'battle_of_the_bulge', 'market_garden', 'anzio', 'salerno', 'gothic_line', 'coral_sea', 'midway'] }]),
         ...(params.get('shotgun') === '0' ? [] : [{ id: 'shotgun', base: rifle[1], label: 'Shotgun', swaps: { [rifle[0]]: 'Shotgun' },
-          kitIcon: SHOTGUN_KIT_ICON, botShare: 0.3, levels: ['guadalcanal', 'iwo_jima', 'wake', 'invasion_of_the_philippines', 'bocage', 'eagles_nest', 'mimoyecques', 'peenemunde'] }]),
+          kitIcon: SHOTGUN_KIT_ICON, botShare: 0.3, levels: ['guadalcanal', 'iwo_jima', 'wake', 'invasion_of_the_philippines', 'bocage', 'eagles_nest', 'mimoyecques', 'peenemunde', 'gavutu', 'gavutu_night'] }]),
       ]];
     })),
     // The British engineer's only second kit, on every map: the shotgun for
@@ -157,7 +157,7 @@ export const KIT_SWAPS = {
     ...(params.get('m2') === '0' ? {} : Object.fromEntries(['Us_Assault', 'UsMarine_Assault'].map(base => [base, {
       id: 'm2', base: 'BAR', label: 'M2 Flamethrower', swaps: { Bar1918: 'M2Flamethrower' },
       kitIcon: 'Kits/Icon_assault_m2flamethrower.tga', botShare: 0.2,
-      levels: ['guadalcanal', 'iwo_jima', 'wake', 'midway', 'coral_sea', 'invasion_of_the_philippines'],
+      levels: ['guadalcanal', 'iwo_jima', 'wake', 'midway', 'coral_sea', 'invasion_of_the_philippines', 'gavutu', 'gavutu_night'],
     }]))),
   },
   /** A stand-in whose bots handle it as another weapon than the one it

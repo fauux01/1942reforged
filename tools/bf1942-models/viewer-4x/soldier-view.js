@@ -193,9 +193,9 @@ export function createSoldierView(page) {
     if (!col?.surfaceHeight) return eye.y;
     const from = eye.y + 0.1;
     const r = EYE_CLEAR.around;
-    let floor = col.surfaceHeight(eye.x, eye.z, from);
+    let floor = col.surfaceHeight(eye.x, eye.z, from, eye.y);
     for (const [dx, dz] of [[r, 0], [-r, 0], [0, r], [0, -r]]) {
-      const h = col.surfaceHeight(eye.x + dx, eye.z + dz, from);
+      const h = col.surfaceHeight(eye.x + dx, eye.z + dz, from, eye.y);
       if (h > floor) floor = h;
     }
     // A sea under him is no floor to clear: a swimmer's eye is at the surface.
@@ -348,7 +348,7 @@ export function createSoldierView(page) {
       foot3pAnchor[1] = span > 0 ? footBodyFeetY() + span / 2 : footEye.y;
       foot3pAnchor[2] = footEye.z;
       const floorY = page.collider?.surfaceHeight
-        ? page.collider.surfaceHeight(footEye.x + foot3pRel[0], footEye.z + foot3pRel[2])
+        ? page.collider.surfaceHeight(footEye.x + foot3pRel[0], footEye.z + foot3pRel[2], NaN, footEye.y)
         : -Infinity;
       chaseEye(foot3pAnchor, foot3pRel, floorY, foot3pEye);
       page.camera.position.set(foot3pEye[0], foot3pEye[1], foot3pEye[2]);

@@ -207,3 +207,16 @@ when the level root is hidden. After the fix: 0 uploads in 30 frames
 standing still, and 300 far palms drawn in their batches. WebGL never ran
 the hook for its shadow pass, which is why only the new engine flickered.
 
+
+## Leaves solid where their depth is written (2026-12-19)
+
+Reported on Gavutu: a jungle bush (`Jungle_tree15c`, made only of `sprite_0` cards from Invasion of
+the Philippines) drew close up as a grey-white mass that hid what was behind it, and the jungle
+trees' crowns did the same. The bug was in the shared sprite path, not the level, and Philippines
+showed it too. The depth-only copy (`TREE_DEPTH`) writes depth wherever a leaf's alpha is at least
+0.5, but the leaf itself was drawn blended at that same alpha. So a leaf at 0.6 hid the trunk behind
+it and blended 60% over the cleared sky instead. That sprite's texture is mostly mid alpha, so it
+showed worst. On WebGPU, `createSpriteNode` now draws a leaf fully solid wherever its alpha reaches
+`TREE_DEPTH.alpha` (`leaf.solid`). Leaf and depth now always agree. Below the cut the leaf stays
+soft, and the mip boost and sharpening are unchanged. Checked on WebGPU: Philippines at 3 m and 9 m,
+Gavutu's bush, and a Bocage birch at about 15 m. The WebGL path is untouched.

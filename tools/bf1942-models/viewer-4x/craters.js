@@ -61,7 +61,7 @@ function groundHeight(hf, x, z) {
  * `opts`: `scene`, `texLoader`, `collider()` (the level's WorldCollider),
  * `waterLevel()`, `levelDir()` (sand or earth dirt), `inRoom` (a net room or the sidecar: no digging).
  */
-export function createCraters({ scene, texLoader, collider, waterLevel, levelDir, inRoom = false }) {
+export function createCraters({ scene, texLoader, collider, waterLevel, levelDir, preset = null, inRoom = false }) {
   const geo = new THREE.BufferGeometry();
   const attr = (name, size) => {
     const a = new THREE.BufferAttribute(new Float32Array(MAX * VERTS * size), size);
@@ -179,7 +179,7 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
   });
 
   const list = []; // { x, z, r, rot, slot }
-  let written = 0, field = null, digTried = false, hfSeen = null, flushIn = 0, grassDirty = false;
+  let written = 0, field = null, digTried = false, presetDone = false, hfSeen = null, flushIn = 0, grassDirty = false;
   const sample = {};
   const stats = { blasts: 0, dug: 0, kept: 0, decals: 0, skipped: 0 };
 
@@ -188,6 +188,7 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     written = 0;
     field = null;
     digTried = false;
+    presetDone = false;
     geo.setDrawRange(0, 0);
     for (const m of meshes) m.visible = false;
   }
@@ -399,6 +400,12 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     }
     if (scarDirty) { scarDirty = false; TERRAIN_SCAR.tex.needsUpdate = true; }
     if (hf && !field && !digTried) { digTried = true; digField(hf); }
+    // The level's own craters (scene.json `craters`, [{x, z, tier}] in world
+    // metres): an earlier bombing, laid once the ground stands, as a blast lays one.
+    if (hf && !presetDone) {
+      presetDone = true;
+      for (const c of preset?.() ?? []) blast([c.x, NaN, c.z], c.tier);   // NaN: on the ground, whatever its height
+    }
     if (!grassDirty) return;
     flushIn -= dt;
     if (flushIn > 0) return;

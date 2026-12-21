@@ -538,8 +538,13 @@ export class WorldCollider {
    * triangle, which is why walking over one has always worked and why lifting
    * the shared surface instead put anyone standing *under* a bridge on top of it.
    */
-  surfaceHeight(x, z, fromY = NaN) {
-    let ground = this.heightfield ? this.heightfield.height(x, z) : NaN;
+  surfaceHeight(x, z, fromY = NaN, atY = Infinity) {
+    let ground = this.heightfield ? this.heightfield.height(x, z, atY) : NaN;
+    // Local mod (caves, heightfield.js `setHoles`): a cave mouth, or the hill
+    // over a tunnel for someone in it, is no ground and no sea.
+    if (Number.isNaN(ground) && this.heightfield?.holes && this.heightfield.voidAt(x, z, atY, Infinity)) {
+      return -Infinity;
+    }
     if (this.waterLevel !== null) {
       ground = Number.isNaN(ground) ? this.waterLevel : Math.max(ground, this.waterLevel);
     }
@@ -838,18 +843,20 @@ export class WorldCollider {
     const spacing = sight ? field.spacing * 0.5 : field.spacing;
     const step = horizontal > 1e-6 ? Math.min(maxDist, spacing / horizontal) : maxDist;
     let tPrev = 0;
-    const clearance = oy - field.height(ox, oz);
+    // The ray's own height goes in (caves: a hill's roof is no ground to a round in the tunnel under it), and a
+    // start over a cave mouth (NaN) is clear, not underground.
+    const clearance = oy - field.height(ox, oz, oy);
     if (sight && clearance <= 0) return 0;
-    if (!(clearance > 0) && !sight) return -1;
+    if (clearance <= 0 && !sight) return -1;
     const limit = sight ? Math.ceil(maxDist / step) : 64;
     for (let i = 1; i <= limit; i++) {
       const t = Math.min(step * i, maxDist);
-      const f = (oy + dy * t) - field.height(ox + dx * t, oz + dz * t);
+      const f = (oy + dy * t) - field.height(ox + dx * t, oz + dz * t, oy + dy * t);
       if (f <= 0) {
         let lo = tPrev, hi = t;
         for (let k = 0; k < 8; k++) {
           const mid = (lo + hi) / 2;
-          const fm = (oy + dy * mid) - field.height(ox + dx * mid, oz + dz * mid);
+          const fm = (oy + dy * mid) - field.height(ox + dx * mid, oz + dz * mid, oy + dy * mid);
           if (fm > 0) lo = mid; else hi = mid;
         }
         return hi;

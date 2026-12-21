@@ -768,7 +768,7 @@ export class Soldier {
     // being wedged under something with the ground under your boots is not the
     // same as being wedged under something inside a ship.
     const onStatic = Number.isFinite(best);
-    const ground = collider.surfaceHeight ? collider.surfaceHeight(this.x, this.z) : NaN;
+    const ground = collider.surfaceHeight ? collider.surfaceHeight(this.x, this.z, NaN, from) : NaN;
     if (Number.isFinite(ground) && ground <= from && ground > best) best = ground;
     if (Number.isFinite(best)) {
       if (onStatic && best !== ground) best = this.#escapeUp(collider, best);

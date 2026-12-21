@@ -6,6 +6,7 @@
 // fog (blast-fog.js), through fog-tsl.js `fogAt`.
 import * as THREE from './vendor/three.module.js';
 import { fogAt } from './fog-tsl.js';
+import { lampSmokeAt, lampFrontPix } from './lamp-light-tsl.js';
 
 /** The materials for one blast system.
  *  `u`: its uniforms ({ map, flip, flameTex, uTime, uWind, uLight, uGlow }, by reference).
@@ -119,6 +120,7 @@ export function createBlastMaterials(u, modes, flipFrames) {
         t: varying(t, 'bT'), mode: varying(mode, 'bMode'), tint: varying(tint, 'bTint'), emit: varying(aF.x, 'bEmit'),
         seed: varying(aF.y, 'bSeed'), quad: varying(q, 'bQuad'),
         depth: varying(dot(rel, camBack.negate()), 'bDepth'), world: varying(world, 'bWorld'),
+        lamp: varying(lampSmokeAt(pos), 'bLamp'),   // the night's lamps on the sprite (lamp-light-tsl.js)
       },
     };
   };
@@ -197,13 +199,14 @@ export function createBlastMaterials(u, modes, flipFrames) {
         const aSmoke = tx.r.mul(smoothstep(thr, thr.add(0.3), tx.b)).mul(v.alpha);
         const aDebris = smoothstep(0.3, 0.6, tx.r).mul(v.alpha);
         const a = select(isDebris, aDebris, aSmoke);
-        const lit = v.tint.rgb.mul(uLight);
+        const lit = v.tint.rgb.mul(uLight.add(v.lamp));
         const colDebris = lit.mul(float(0.35).add(tx.g.mul(0.9)));
         const colSmoke = lit.mul(float(0.55).add(tx.g.mul(0.75)))
           .add(vec3(1.0, 0.38, 0.08).mul(0.5).mul(v.emit).mul(exp(v.t.mul(-9.0))).mul(float(1).sub(tx.g.mul(0.5))).mul(uGlow));
         const col = select(isDebris, colDebris, colSmoke);
         If(a.lessThan(0.004), () => { Discard(); });
-        return fogged(col.mul(a), a, v.depth, v.world);
+        const out = fogged(col.mul(a), a, v.depth, v.world);
+        return vec4(out.rgb.add(lampFrontPix(v.world, camPos).mul(a)), out.a);   // the cones between it and the eye
       })();
     }
     return m;

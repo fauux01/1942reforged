@@ -1,0 +1,234 @@
+rem *** Create strategic areas ***
+rem *** Gavutu-Tanambogo (1942 Reforged): one area a flag, at the flag, named for it; the two US destroyers' sea.
+rem *** Written by gen_areas.py beside this folder from the bake's flag positions (features/gavutu-tanambogo/README.md, "Bots").
+rem *** Landing zones on the beaches the landing craft made for on 7-8 August 1942, as the owner marked them on the
+rem *** wartime maps: Gavutu's basin and dock-side beaches and the beach under the fuel tanks, Tanambogo's north
+rem *** shore either side of the boathouse and the jetty. Each box runs from just ashore (its beach edge) out to sea,
+rem *** so a craft is sent to its sea edge and then runs straight in (doctrine-landing.js). Engine x/z.
+
+aiStrategicArea.create gav_village 956.5/908.5 971.5/923.5 30
+aiStrategicArea.create gav_wharf 1095.5/1137.5 1110.5/1152.5 30
+aiStrategicArea.create gav_hill148 1054.5/746.5 1069.5/761.5 30
+aiStrategicArea.create gav_caves 1014.5/800.5 1029.5/815.5 30
+aiStrategicArea.create tan_causeway 812.5/1383.5 827.5/1398.5 30
+aiStrategicArea.create tan_hill 593.5/1417.5 608.5/1432.5 30
+aiStrategicArea.create tan_caves 625.5/1468.5 640.5/1483.5 30
+aiStrategicArea.create tan_raaf 692.5/1478.5 707.5/1493.5 30
+aiStrategicArea.create tan_beach 602.5/1542.5 617.5/1557.5 30
+aiStrategicArea.create USFleetEast 1450/1378 1510/1438 10
+aiStrategicArea.create USFleetNorth 770/1808 830/1868 10
+
+AILandingZone.createLandingZone GavBasinBeach 1105/1048 1175/1086 LZXMin
+AILandingZone.createLandingZone GavDockBeach 1150/970 1250/1026 LZXMin
+AILandingZone.createLandingZone GavTankBeach 1078/1176 1128/1268 LZZMin
+AILandingZone.createLandingZone TanWestBeach 580/1558 640/1668 LZZMin
+AILandingZone.createLandingZone TanRampBeach 660/1543 740/1638 LZZMin
+AILandingZone.createLandingZone TanJettyBeach 778/1528 800/1608 LZZMin
+
+aiStrategicArea.setActive gav_village
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour gav_hill148
+AIStrategicArea.addNeighbour gav_caves
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone GavDockBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 964/916
+AIStrategicArea.setOrderPosition Car 964/916
+AIStrategicArea.setOrderPosition Infantery 964/916
+AIStrategicArea.setOrderPosition Boat 1240/998
+AIStrategicArea.setOrderPosition LandingCraft 1240/998
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive gav_wharf
+AIStrategicArea.addNeighbour gav_village
+AIStrategicArea.addNeighbour gav_hill148
+AIStrategicArea.addNeighbour gav_caves
+AIStrategicArea.addNeighbour tan_causeway
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone GavTankBeach
+AIStrategicArea.attachLandingZone GavBasinBeach
+AIStrategicArea.attachLandingZone GavDockBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1090/1113
+AIStrategicArea.setOrderPosition Car 1090/1113
+AIStrategicArea.setOrderPosition Infantery 1103/1145
+AIStrategicArea.setOrderPosition Boat 1103/1258
+AIStrategicArea.setOrderPosition LandingCraft 1103/1258
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive gav_hill148
+AIStrategicArea.addNeighbour gav_caves
+AIStrategicArea.addNeighbour gav_village
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone GavDockBeach
+AIStrategicArea.attachLandingZone GavBasinBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1062/754
+AIStrategicArea.setOrderPosition Car 1062/754
+AIStrategicArea.setOrderPosition Infantery 1062/754
+AIStrategicArea.setOrderPosition Boat 1240/998
+AIStrategicArea.setOrderPosition LandingCraft 1240/998
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive gav_caves
+AIStrategicArea.addNeighbour gav_hill148
+AIStrategicArea.addNeighbour gav_village
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone GavDockBeach
+AIStrategicArea.attachLandingZone GavBasinBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 1110/822
+AIStrategicArea.setOrderPosition Car 1110/822
+AIStrategicArea.setOrderPosition Infantery 1022/808
+AIStrategicArea.setOrderPosition Boat 1240/998
+AIStrategicArea.setOrderPosition LandingCraft 1240/998
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive tan_causeway
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone TanJettyBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 814/1376
+AIStrategicArea.setOrderPosition Car 814/1376
+AIStrategicArea.setOrderPosition Infantery 820/1391
+AIStrategicArea.setOrderPosition Boat 789/1598
+AIStrategicArea.setOrderPosition LandingCraft 789/1598
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive tan_hill
+AIStrategicArea.addNeighbour tan_caves
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_beach
+AIStrategicArea.addNeighbour tan_causeway
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone TanWestBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 601/1425
+AIStrategicArea.setOrderPosition Car 601/1425
+AIStrategicArea.setOrderPosition Infantery 601/1425
+AIStrategicArea.setOrderPosition Boat 610/1658
+AIStrategicArea.setOrderPosition LandingCraft 610/1658
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive tan_caves
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_beach
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone TanWestBeach
+aiStrategicArea.addObjectTypeFlag Inland
+aiStrategicArea.addObjectTypeFlag Base
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 601/1425
+AIStrategicArea.setOrderPosition Car 601/1425
+AIStrategicArea.setOrderPosition Infantery 633/1476
+AIStrategicArea.setOrderPosition Boat 610/1658
+AIStrategicArea.setOrderPosition LandingCraft 610/1658
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive tan_raaf
+AIStrategicArea.addNeighbour tan_beach
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour tan_caves
+AIStrategicArea.addNeighbour tan_causeway
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone TanRampBeach
+AIStrategicArea.attachLandingZone TanJettyBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 700/1486
+AIStrategicArea.setOrderPosition Car 700/1486
+AIStrategicArea.setOrderPosition Infantery 700/1486
+AIStrategicArea.setOrderPosition Boat 700/1628
+AIStrategicArea.setOrderPosition LandingCraft 700/1628
+aiStrategicArea.setSide 1
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive tan_beach
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour tan_caves
+AIStrategicArea.addNeighbour USFleetEast
+AIStrategicArea.addNeighbour USFleetNorth
+AIStrategicArea.addLandingZoneUnit LandingCraft
+AIStrategicArea.attachLandingZone TanWestBeach
+AIStrategicArea.attachLandingZone TanRampBeach
+aiStrategicArea.addObjectTypeFlag Beach
+aiStrategicArea.addObjectTypeFlag ControlPoint
+AIStrategicArea.setOrderPosition Tank 610/1550
+AIStrategicArea.setOrderPosition Car 610/1550
+AIStrategicArea.setOrderPosition Infantery 610/1550
+AIStrategicArea.setOrderPosition Boat 610/1658
+AIStrategicArea.setOrderPosition LandingCraft 610/1658
+aiStrategicArea.vehicleSearchRadius 70.0
+
+aiStrategicArea.setActive USFleetEast
+AIStrategicArea.addNeighbour gav_village
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour gav_hill148
+AIStrategicArea.addNeighbour gav_caves
+AIStrategicArea.addNeighbour tan_causeway
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour tan_caves
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_beach
+aiStrategicArea.addObjectTypeFlag Sea
+AIStrategicArea.setOrderPosition Tank 1480/1408
+AIStrategicArea.setOrderPosition Car 1480/1408
+AIStrategicArea.setOrderPosition Infantery 1480/1408
+AIStrategicArea.setOrderPosition Boat 1480/1408
+AIStrategicArea.setOrderPosition LandingCraft 1480/1408
+aiStrategicArea.setSide 2
+aiStrategicArea.setTakeable 1 0
+
+aiStrategicArea.setActive USFleetNorth
+AIStrategicArea.addNeighbour gav_village
+AIStrategicArea.addNeighbour gav_wharf
+AIStrategicArea.addNeighbour gav_hill148
+AIStrategicArea.addNeighbour gav_caves
+AIStrategicArea.addNeighbour tan_causeway
+AIStrategicArea.addNeighbour tan_hill
+AIStrategicArea.addNeighbour tan_caves
+AIStrategicArea.addNeighbour tan_raaf
+AIStrategicArea.addNeighbour tan_beach
+aiStrategicArea.addObjectTypeFlag Sea
+AIStrategicArea.setOrderPosition Tank 800/1838
+AIStrategicArea.setOrderPosition Car 800/1838
+AIStrategicArea.setOrderPosition Infantery 800/1838
+AIStrategicArea.setOrderPosition Boat 800/1838
+AIStrategicArea.setOrderPosition LandingCraft 800/1838
+aiStrategicArea.setSide 2
+aiStrategicArea.setTakeable 1 0

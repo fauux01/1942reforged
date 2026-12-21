@@ -229,28 +229,46 @@ fn finiteRGB(c: vec3f) -> vec3f {
   const eyeA = uniform(new THREE.Vector4()), eyeB = uniform(new THREE.Vector4()), eyeC = uniform(new THREE.Vector4());
   // The uv given at creation, not by `.uv()`, which clones the node: these two swap their texture each frame.
   const prevTex = texture(eyeRT[0].texture, vec2(0.5)), eyeTex = texture(eyeRT[1].texture, vec2(0.5));
-  const adaptMat = new NodeMaterial();
-  adaptMat.fragmentNode = Fn(() => {
-    const { Loop, If, floor, exp, sign, abs, select } = THREE;
+  // The histogram, one bin a pixel (r its weight, g its weighted log luminance, b the far share of the whole grid).
+  // Local mod (features/bot-fight-performance, 2026-12-21): the 1x1 pass used to do all 48 x 256 reads itself, one
+  // GPU thread through 12,500 dependent texture reads, about 4 ms a frame on Gavutu at night. Here they run side by
+  // side and the 1x1 pass reads 48 texels.
+  const binRT = new THREE.RenderTarget(BINS, 1, { type: THREE.FloatType, magFilter: THREE.NearestFilter, minFilter: THREE.NearestFilter });
+  const binMat = new NodeMaterial();
+  binMat.fragmentNode = Fn(() => {
+    const { Loop, If, floor, select } = THREE;
     const cells = EYE * EYE, span = LMAX - LMIN;
     const cellUv = j => vec2(float(j).mod(EYE).add(0.5), floor(float(j).div(EYE)).add(0.5)).div(EYE);
+    const bin = floor(THREE.uv().x.mul(BINS));
     // How much of the view is past the near cut: enough, and each cell weighs by its far share and reads its far
     // luminance; too little, and every cell counts whole.
     const farTotal = float(0).toVar();
     Loop({ start: 0, end: cells, type: 'int', name: 'fcell' }, ({ fcell }) => { farTotal.addAssign(texture(meterRT.texture, cellUv(fcell)).g); });
     const byFar = farTotal.greaterThanEqual(EYE_FAR_MIN * cells).toVar();
+    const n = float(0).toVar(), sm = float(0).toVar();
+    Loop({ start: 0, end: cells, type: 'int', name: 'cell' }, ({ cell: j }) => {
+      const m = texture(meterRT.texture, cellUv(j));
+      const w = select(byFar, m.g, float(1));
+      const l = clamp(select(byFar, m.r, m.b), LMIN, LMAX);
+      const b = clamp(floor(l.sub(LMIN).div(span).mul(BINS)), 0, BINS - 1);
+      If(b.equal(bin), () => { n.addAssign(w); sm.addAssign(l.mul(w)); });
+    });
+    return vec4(n, sm, farTotal, 1);
+  })();
+  const binQuad = new QuadMesh(binMat);
+  const adaptMat = new NodeMaterial();
+  adaptMat.fragmentNode = Fn(() => {
+    const { Loop, If, exp, sign, abs, select } = THREE;
+    const cells = EYE * EYE;
+    const binUv = i => vec2(float(i).add(0.5).div(BINS), 0.5);
+    const farTotal = texture(binRT.texture, binUv(0)).b;
+    const byFar = farTotal.greaterThanEqual(EYE_FAR_MIN * cells).toVar();
     const total = select(byFar, farTotal, float(cells));
     const lo = eyeC.x.mul(total), hi = eyeC.y.mul(total);
     const seen = float(0).toVar(), acc = float(0).toVar(), taken = float(0).toVar();
     Loop({ start: 0, end: BINS, type: 'int', name: 'bin' }, ({ bin }) => {
-      const n = float(0).toVar(), sm = float(0).toVar();
-      Loop({ start: 0, end: cells, type: 'int', name: 'cell' }, ({ cell: j }) => {
-        const m = texture(meterRT.texture, cellUv(j));
-        const w = select(byFar, m.g, float(1));
-        const l = clamp(select(byFar, m.r, m.b), LMIN, LMAX);
-        const b = clamp(floor(l.sub(LMIN).div(span).mul(BINS)), 0, BINS - 1);
-        If(b.equal(float(bin)), () => { n.addAssign(w); sm.addAssign(l.mul(w)); });
-      });
+      const h = texture(binRT.texture, binUv(bin));
+      const n = h.r, sm = h.g;
       If(n.greaterThan(0), () => {
         const part = THREE.max(0, THREE.min(seen.add(n), hi).sub(THREE.max(seen, lo)));
         acc.addAssign(part.mul(sm).div(n));
@@ -283,6 +301,8 @@ fn finiteRGB(c: vec3f) -> vec3f {
     eyeNear.value = fx.eyeNear > 0 ? fx.eyeNear : 0;
     renderer.setRenderTarget(meterRT);
     meterQuad.render(renderer);
+    renderer.setRenderTarget(binRT);
+    binQuad.render(renderer);
     prevTex.value = eyeRT[eyeIndex].texture;
     eyeIndex ^= 1;
     eyeA.value.set(Math.log(e.key * tunedLightLevel()), e.strength, dt, eye.reset ? 1 : 0);
@@ -637,6 +657,42 @@ fn finiteRGB(c: vec3f) -> vec3f {
       renderer.setRenderTarget(target); copyQuad.render(renderer);
     } finally { renderer.autoClear = autoClear; renderer.setRenderTarget(target); }
   }
+
+  // Local mod (pip-scope.js): the sniper scope's view under the volume fog, post-fx.js `fogInto`'s twin. A march of its
+  // own (the fog binds its camera and target when built), laid back into the scope's target in place, over its depth,
+  // so the late effects drawn after it still meet the world's depth. Without it the scope saw through the haze, the
+  // lamps' light in it and the night's fog on the far islands (2026-12-21).
+  let scopeFog = null;
+  // The scope's world drawn without the ground fog its materials take, as the main view's is (`render`): the march lays
+  // it after, and with both the scope saw twice the fog the eye did. True when it took the hold.
+  fx.holdWorldFog = on => holdGroundFog(!!on && volFog.on());
+  fx.fogInto = (cam, src) => {
+    if (!volFog.on() || !src?.depthTexture) return false;
+    if (scopeFog?.src !== src) {
+      scopeFog?.tmp.dispose();
+      const vf = createVolumeFog(renderer, src, cam);
+      // With a depth buffer: one without (depthBuffer: false) takes no quad draw in this three build, and the
+      // scope showed black (2026-12-21).
+      const tmp = new THREE.RenderTarget(src.width, src.height, { type: THREE.HalfFloatType });
+      const fogMat = new NodeMaterial();
+      fogMat.fragmentNode = vec4(vf.apply(texture(src.texture, THREE.uv()).rgb, THREE.uv()), 1);
+      const backMat = new NodeMaterial();
+      backMat.fragmentNode = vec4(texture(tmp.texture).rgb, 1);
+      backMat.depthTest = false; backMat.depthWrite = false;
+      scopeFog = { src, vf, tmp, fog: new QuadMesh(fogMat), back: new QuadMesh(backMat) };
+    }
+    const { vf, tmp, fog, back } = scopeFog;
+    vf.setOn(1);
+    const was = renderer.getRenderTarget(), autoClear = renderer.autoClear;
+    try {
+      vf.run(levelName(), api.groundBase ?? 0, api.heightfield);
+      renderer.setRenderTarget(tmp); fog.render(renderer);
+      renderer.autoClear = false;
+      renderer.setRenderTarget(src); back.render(renderer);
+    } finally { renderer.autoClear = autoClear; renderer.setRenderTarget(was); }
+    return 'inPlace';
+  };
+  if (new URLSearchParams(location.search).has('shots')) window.__scopeFog = () => scopeFog;
 
   const api = {
     motionStats: { frames: 0, runs: 0, cuts: 0, turn: 0 },

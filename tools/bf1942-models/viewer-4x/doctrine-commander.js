@@ -1179,9 +1179,18 @@ class CommanderDoctrine extends FireteamDoctrine {
     // (One team in `frontPushEvery` pushes; the rest hold the flags from
     // their windows: two in three in the open on the push line was a crowd
     // in the street, and the buildings round the flags stood empty.)
-    const pushing = team.index % COMMAND.frontPushEvery === 0;
-    // The front flag's windows, or (every third team) the next flag's.
-    const pick = front[(team.index % COMMAND.frontPushEvery === 2 && front.length > 1) ? 1 : 0].f;
+    // Local mod (features/gavutu-tanambogo, "Bots"): an enemy that comes from the sea (Gavutu's US, from its
+    // destroyers) has no front on land to push out to: the push point was in the water, a route nobody found. Then
+    // nobody pushes, and the teams spread over every flag the side holds, the beaches and the hills alike, to meet
+    // the landings where they come ashore.
+    const nearest = theirs.map(e => ({ e, d: dist2d(e.position, front[0].f.position) })).sort((a, b) => a.d - b.d)[0].e;
+    const ashore = !nearest.uncapturable || !!walkableNear(view.isWalkable,
+      front[0].f.position[0] + (nearest.position[0] - front[0].f.position[0]) * COMMAND.frontPush,
+      front[0].f.position[2] + (nearest.position[2] - front[0].f.position[2]) * COMMAND.frontPush, 15);
+    const pushing = ashore && team.index % COMMAND.frontPushEvery === 0;
+    // The front flag's windows, or (every third team) the next flag's; from the sea, the flags in turn.
+    const pick = !ashore ? front[team.index % front.length].f
+      : front[(team.index % COMMAND.frontPushEvery === 2 && front.length > 1) ? 1 : 0].f;
     const key = `${flagKey(pick)}:${pushing}`;
     if (team.frontHold?.name !== key) {
       let at = [pick.position[0], pick.position[1], pick.position[2]];

@@ -49,6 +49,7 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
 
   const uTime = live(u, 'uTime'), uSwell = live(u, 'uSwell'), uGlitter = live(u, 'uGlitter'), uFoam = live(u, 'uFoam');
   const uWorldSize = live(u, 'uWorldSize'), uMaxDepth = live(u, 'uMaxDepth'), uIslandSea = live(u, 'uIslandSea');
+  const uClarity = u.uClarity ? live(u, 'uClarity') : float(0);
   const uShallowAlpha = live(u, 'uShallowAlpha'), uAlphaDepth = live(u, 'uAlphaDepth'), uColorDepth = live(u, 'uColorDepth');
   const uWind = uniform(u.uWind.value);
   const uBodyDeep = uniform(u.uBodyDeep.value), uBodyMid = uniform(u.uBodyMid.value), uBodyShallow = uniform(u.uBodyShallow.value);
@@ -470,11 +471,17 @@ export function createWaterLookNode(u, w, levelName, sunColor, has, assets) {
     const foam = clamp(max(max(cap, shore.mul(uFoam)), wash), 0, 1).toVar();
     col = mix(col, vec3(0.86, 0.9, 0.9), foam).toVar();
 
-    let alpha = mix(uShallowAlpha, float(0.985), smoothstep(0.0, min(uAlphaDepth.mul(1.1), 3.4), depthSoft));
+    // A level with its own clarity (scene.json water.clarity, m) sees its floor fade out as light does in clear
+    // water, 1 - e^(-depth / clarity), from a tint at the waterline: the reef's detail stays down to several metres
+    // (Gavutu's lagoon, 2026-12-19). Without one, the stock curve, opaque by about 3 m.
+    const clearSea = float(uClarity.greaterThan(0.01));
+    const stock = mix(uShallowAlpha, float(0.985), smoothstep(0.0, min(uAlphaDepth.mul(1.1), 3.4), depthSoft));
+    const seen = clamp(float(1).sub(exp(depthSoft.negate().div(max(uClarity, 0.1)))).mul(0.9).add(0.18), 0, 0.985);
+    let alpha = mix(stock, seen, clearSea).toVar();
     alpha = max(alpha, max(foam, clamp(fresnel, 0, 0.9)));
     // The simulated sea's shallows keep most of the water's own colour, waves, caustics and sky, past the first metre:
     // the plain sand under them, seen through almost clear water, read as a still painting.
-    if (ocean) alpha = max(alpha, smoothstep(0.3, 1.6, depthSoft).mul(0.7));
+    if (ocean) alpha = max(alpha, smoothstep(0.3, 1.6, depthSoft).mul(mix(float(0.7), float(0.3), clearSea)));
 
     // Fade the hard intersection with the sand as it becomes subpixel.
     if (has.depth) alpha = max(foam, alpha.mul(mix(smoothstep(0, 0.8, depth), float(1), detail)));

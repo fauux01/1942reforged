@@ -58,7 +58,9 @@ export const STATIC_BATCH = {
   cell: (() => {
     // `?sbcell=96` for the owner's A/B against round 4's 384 (features/bot-performance-plan).
     const v = typeof location === 'undefined' ? NaN : Number(new URLSearchParams(location.search).get('sbcell'));
-    return Number.isFinite(v) && v >= 16 ? v : 384;
+    // 2048 (2026-12-21, features/bot-fight-performance): Gavutu's island straddled the 384 m and 1024 m cells'
+    // edges, so each of its materials drew once a cell. 864 -> 607 draws in one view, 3 % more triangles sent.
+    return Number.isFinite(v) && v >= 16 ? v : 2048;
   })(),
   /** One depth-only mesh per cell for the shadow pass. */
   shadow: typeof location === 'undefined' || new URLSearchParams(location.search).get('shadowmerge') !== '0',
@@ -67,6 +69,7 @@ export const STATIC_BATCH = {
 const SKIP_KINDS = new Set(['spawners', 'terrain', 'water', 'sky', 'controlPoints', 'flagCloth', 'flagClothAlt']);
 const _v = new THREE.Vector3();
 const _n = new THREE.Matrix3();
+const _s = new THREE.Vector3();
 
 function frozenEligible(mesh, root) {
   let frozen = false;
@@ -87,9 +90,20 @@ function shade(m) {
   return v ? `${v.x.toFixed(3)},${v.y.toFixed(3)},${v.z.toFixed(3)},${v.w.toFixed(3)}` : '';
 }
 
+// A texture by the picture it samples and how, not by its object: a baked
+// level hands out one Texture a glTF texture entry, so the same picture on
+// two buildings (Gavutu's `gav_steel_0` .. `_3`) was two keys and never merged.
+const textureKey = t => t ? [t.source?.uuid ?? t.uuid, t.wrapS, t.wrapT, t.repeat.x, t.repeat.y, t.offset.x, t.offset.y,
+  t.rotation, t.center.x, t.center.y, t.flipY, t.colorSpace, t.magFilter, t.minFilter, t.anisotropy, t.channel].join(',') : '-';
+
+/** A tree inside its fade band wears a clone of its material for the opacity
+ *  (tree-foliage.js `bandClone`, `bfBandOf`): merged by the material it comes back to. */
+const own = m => m?.bfBandOf ?? m;
+
 export function materialKey(m) {
   return [
-    m.type, m.name, m.map?.uuid ?? '-', m.lightMap?.uuid ?? '-', m.lightMapIntensity ?? '',
+    // The exporter numbers a material's copies (`gav_rust_0`, `gav_rust_2`): the same material.
+    m.type, m.name?.replace(/_\d+$/, ''), textureKey(m.map), textureKey(m.lightMap), m.lightMapIntensity ?? '',
     m.color?.getHexString?.() ?? '', m.side, m.alphaTest, m.depthWrite, m.depthTest, m.blending,
     m.vertexColors, m.polygonOffset, m.polygonOffsetFactor, m.polygonOffsetUnits,
     m.customProgramCacheKey?.() ?? '', shade(m), JSON.stringify(m.userData?.materialDiffuse ?? null),
@@ -150,6 +164,14 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
         } else if (k === 'normal') {
           _v.fromBufferAttribute(a, i).applyMatrix3(_n).normalize();
           dst[(vo + i) * 3] = _v.x; dst[(vo + i) * 3 + 1] = _v.y; dst[(vo + i) * 3 + 2] = _v.z;
+        } else if (k === 'treeCenter') {
+          // A leaf sprite (tree-foliage.js) is built about its centre, in the mesh's space.
+          _v.fromBufferAttribute(a, i).applyMatrix4(m);
+          dst[(vo + i) * 3] = _v.x; dst[(vo + i) * 3 + 1] = _v.y; dst[(vo + i) * 3 + 2] = _v.z;
+        } else if (k === 'treeOffset') {
+          // ... and its half-size scaled by the node's (`modelScale`, 1 on a merge).
+          dst[(vo + i) * 2] = a.getX(i) * _s.setFromMatrixColumn(m, 0).length();
+          dst[(vo + i) * 2 + 1] = a.getY(i) * _s.setFromMatrixColumn(m, 1).length();
         } else {
           for (let c = 0; c < sz; c++) dst[(vo + i) * sz + c] = a.getComponent(i, c);
         }
@@ -163,7 +185,7 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
     if (m.determinant() < 0) {
       for (let k = start; k + 2 < io; k += 3) { const t = full[k + 1]; full[k + 1] = full[k + 2]; full[k + 2] = t; }
     }
-    members.push({ mesh: o, mat: o.material, start, count: io - start, vis: true });
+    members.push({ mesh: o, mat: own(o.material), start, count: io - start, vis: true });
     vo += P.count;
   }
   const geometry = new THREE.BufferGeometry();
@@ -186,7 +208,7 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
     mesh.userData.shadowMerge = true;
     return { mesh, members, full, index, dirty: false, depthOnly: true };
   }
-  const mesh = new THREE.Mesh(geometry, mergedMaterial(list[0].material));
+  const mesh = new THREE.Mesh(geometry, mergedMaterial(own(list[0].material)));
   mesh.name = name;
   mesh.renderOrder = list[0].renderOrder;
   mesh.layers.mask = list[0].layers.mask;
@@ -256,9 +278,9 @@ export function createStaticBatch(page) {
     root.traverse(o => {
       if (o.isLOD) lods.push(o);
       if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || o.isPoints || o.isLine) return;
-      const m = o.material;
+      const m = own(o.material);
       const g = o.geometry;
-      if (!m || o.userData?.effect || !g?.attributes?.position || g.morphAttributes?.position
+      if (!m || (o.userData?.effect && !o.userData.treeDepth) || !g?.attributes?.position || g.morphAttributes?.position
           || !frozenEligible(o, root)) { stats.skipped++; return; }
       // Cells keep a merged mesh's bounds tight: one spread over the whole
       // level passes the frustum test whichever way the camera looks.
@@ -271,7 +293,11 @@ export function createStaticBatch(page) {
         if (!list) shadowCells.set(cell, list = []);
         list.push(o);
       }
-      const ok = !Array.isArray(m) && m.visible && !m.transparent
+      // A tree's leaves and branch cards (tree-foliage.js) are see-through but
+      // merge: their solid half writes depth in its own copy (TREE_DEPTH), so
+      // only the soft fringe of two trees' leaves can blend out of order.
+      const treeSoft = !!(m.userData?.treeSprite || m.userData?.treeCardSoft);
+      const ok = !Array.isArray(m) && m.visible && (!m.transparent || treeSoft)
         && !m.userData?.textureFade && !m.userData?.additive
         && !/\|envmap/.test(m.customProgramCacheKey?.() ?? '');
       if (!ok) { stats.skipped++; return; }
@@ -287,6 +313,9 @@ export function createStaticBatch(page) {
     for (const list of groups.values()) {
       if (list.length < STATIC_BATCH.min) continue;
       for (const merged of mergeAll(list, STATIC_BATCH.layer, 'static-merge', false)) {
+        // Before every other see-through thing, as the far tree cards (tree-foliage.js `buildBatches`): smoke
+        // in front then blends over the leaves, and smoke behind is cut by their depth copy.
+        if (merged.mesh.material.transparent) merged.mesh.renderOrder = -0.5;
         holder.add(merged.mesh);
         merges.push(merged);
         stats.merges++;
@@ -367,20 +396,25 @@ export function createStaticBatch(page) {
       const cam = page.camera();
       for (const lod of lods) if (lod.autoUpdate !== false) lod.update(cam);
       stamp++;
-      const check = (stamp & 31) === 0;
       let shown = 0;
       for (const g of merges) {
         let changed = false;
         for (const mem of g.members) {
           let v;
-          if (mem.dead) v = false;
-          else if (check && mem.mesh.material !== mem.mat) {
-            // Given another material since (a damage state, a quality pass):
-            // drawn by itself from then on.
-            mem.dead = true;
-            unhide(mem);
+          if (mem.mesh.material !== mem.mat) {
+            // Given another material (a damage state, a quality pass, a tree's
+            // fade band): drawn by itself while it has it.
+            if (!mem.out) { mem.out = true; unhide(mem); }
             v = false;
-          } else v = drawn(mem.mesh);
+          } else {
+            if (mem.out) {
+              // Its own material back: in the merge again.
+              mem.out = false;
+              if (!g.depthOnly) { mem.mask = mem.mesh.layers.mask; mem.mesh.layers.set(STATIC_BATCH.layer); }
+              else { mem.mesh.userData.shadowMerged = true; mem.mesh.castShadow = false; }
+            }
+            v = drawn(mem.mesh);
+          }
           if (v !== mem.vis) { mem.vis = v; changed = true; }
           if (v) shown++;
         }

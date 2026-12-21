@@ -764,7 +764,7 @@ export class SoldierBody {
     // tick he leaves the ground; unknown (no cap) off the heightfield.
     if (this.grounded) { this.airGap = 0; this._gapKnown = true; }
     else {
-      const g = this.world?.surfaceHeight?.(this.body.position.x, this.body.position.z);
+      const g = this.world?.surfaceHeight?.(this.body.position.x, this.body.position.z, NaN, this.body.position.y);
       if (Number.isFinite(g)) this.airGap = Math.max(this.airGap, this.body.position.y - g);
       else this._gapKnown = false;
     }

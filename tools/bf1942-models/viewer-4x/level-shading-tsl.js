@@ -5,7 +5,8 @@
 // lit as a surface by the sun, for a level that carries a detail normal map:
 // Berlin).
 import * as THREE from './vendor/three.module.js';
-import { SUN_SHADOW, sunLit, sunDirNode, gfxLightRatio, groundLit, faceNormalWorld, cutShadow } from './sun-shadow-tsl.js';
+import { SUN_SHADOW, sunLit, sunDirNode, gfxLightRatio, groundLit, faceNormalWorld, cutShadow, depthColour } from './sun-shadow-tsl.js';
+import { TERRAIN_HOLE } from './terrain-holes.js';
 
 /** Local mod (features/terrain-craters): where craters lie, painted by craters.js
  *  over the level's square (row j at -z = j / SIZE * world). The terrain's grain
@@ -33,7 +34,15 @@ export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakO
   mat.side = m.side;
   mat.name = m.name;
   mat.fog = true;
+  // Local mod (terrain-holes.js): a cave's mouth is not drawn, nor does it cast.
+  const holeBox = live(TERRAIN_HOLE.box);
+  const inHole = () => texture(TERRAIN_HOLE.tex, vec2(wpos.x.sub(holeBox.x), wpos.z.negate().sub(holeBox.y))
+    .div(vec2(holeBox.z, holeBox.w))).level(0).r.greaterThan(0.5);
+  if (SUN_SHADOW.on) {
+    mat.shadowNode = Fn(() => { THREE.If(inHole(), () => { THREE.Discard(); }); return depthColour(); })();
+  }
   mat.colorNode = Fn(() => {
+    THREE.If(inHole(), () => { THREE.Discard(); });
     const base = m.map ? texture(m.map).rgb : vec3(1);
     const duv = uv().mul(repeats).toVar();
     const dux = dFdx(duv).mul(Math.pow(2, bias)).toVar();

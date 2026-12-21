@@ -109,7 +109,7 @@ const LEVELS = {
 const ART = new Set([
   'aberdeen', 'anzio', 'battle_of_britain', 'battle_of_the_bulge', 'battleaxe', 'baytown', 'berlin',
   'bocage', 'cassino', 'coral_sea', 'eagles_nest', 'el_alamein', 'essen', 'gazala', 'gothic_line',
-  'guadalcanal', 'hellendoorn', 'husky', 'invasion_of_the_philippines', 'iwo_jima', 'kbely_airfield',
+  'gavutu', 'gavutu_night', 'guadalcanal', 'hellendoorn', 'husky', 'invasion_of_the_philippines', 'iwo_jima', 'kbely_airfield',
   // liberation_of_caen: Bocage's pictures copied in as a placeholder until the owner's own.
   'kharkov', 'kursk', 'liberation_of_caen', 'market_garden', 'midway', 'mimoyecques', 'omaha_beach', 'peenemunde',
   'raid_on_agheila', 'salerno', 'santo_croce', 'stalingrad', 'telemark', 'tobruk', 'wake',

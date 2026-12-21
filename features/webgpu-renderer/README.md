@@ -1367,3 +1367,12 @@ re-slings it. The canopy is built once a level. Worst frame in the 1.5 s after a
 switch back is now 24-32 ms. A gun's first switch still builds its body once
 (the Panzerfaust's: 68 ms). In third person, switching between the Panzerfaust
 and the P38 shows the right gun in hand and the Panzerfaust on his back.
+
+## A dark wedge over the sea from high up: the sun map's far end (2026-12-19)
+
+Seen from 400 m up (a plane, or a menu's sky camera), a straight-edged dark wedge lay over the sea
+behind an island, on Gavutu and on other levels. `sunLit` faded the map out only at its square's
+sides. A point inside the square but deeper along the sun than `SUN_SHADOW.far` fails every
+compare, so it came out shadowed, and from altitude the ground under the square's prism lies
+there. Now `step(z, 1)` lets such a point fall back to lit, as `sunMapAt` already did for the
+air. The WebGL path (`gfx-lab.js gfxMapLit`) was left as it is.

@@ -491,6 +491,8 @@ function bandClone(material) {
   clone.onBeforeCompile = material.onBeforeCompile;
   clone.customProgramCacheKey = material.customProgramCacheKey;
   clone.userData = material.userData;
+  // static-batch.js: the merge a part belongs to is its own material's, which it wears again past the band.
+  clone.bfBandOf = material;
   return clone;
 }
 
@@ -527,6 +529,10 @@ function setGeometryOpacity(tree, opacity) {
 
 const camPos = new THREE.Vector3();
 const spriteNodes = new WeakMap();
+/** The band's depth once the scale has moved it out, as a share of the
+ *  retail band's metres: 10 m for a 50 m tree, where it is a few pixels
+ *  tall. Each tree inside it draws whole on its own and its card besides. */
+const BAND_SCALED = 0.4;
 
 function installHook(scene, state) {
   if (scene.userData.treeFoliage) {
@@ -561,10 +567,16 @@ function installHook(scene, state) {
         const angle = Math.min(1, Math.abs(dy) / Math.sqrt(flat2 + 1));
         d *= 1 + (shrubScale - 1) * (1 - angle);
       }
-      // 1 this side of the band, 0 past it, the fade between.
-      const fade = d <= tree.fadeStart ? 1
+      // 1 this side of the band, 0 past it, the fade between. Local mod
+      // (features/bot-fight-performance, 2026-12-21): the scale moves the
+      // band out but keeps it the retail band's depth in metres. Scaled with
+      // it (TREE_RANGE 6), Gavutu's band ran 112-225 m across the whole
+      // island: 300 trees each drawn whole, on its own cloned materials, and
+      // its own card, about 900 draws.
+      const fadeStart = tree.fadeEnd - (tree.fadeEnd - tree.fadeStart) * (inv < 1 ? inv * BAND_SCALED : 1);
+      const fade = d <= fadeStart ? 1
         : d >= tree.fadeEnd ? 0
-        : 1 - (d - tree.fadeStart) / (tree.fadeEnd - tree.fadeStart);
+        : 1 - (d - fadeStart) / (tree.fadeEnd - fadeStart);
       if (fade === tree.fade) continue;
       tree.fade = fade;
       const nearOn = fade > 0;
@@ -714,7 +726,7 @@ export function bindTreeFoliage(root, { scene, mapsBase, bust = () => '', texLoa
         if (!GPU) patchSpriteMaterial(m);
         else if (!m.userData?.treeSprite) {
           let node = spriteNodes.get(m);
-          if (!node) spriteNodes.set(m, node = createSpriteNode(m, { ...LEAF_SHARP, boost: LEAF_MIP_BOOST }));
+          if (!node) spriteNodes.set(m, node = createSpriteNode(m, { ...LEAF_SHARP, boost: LEAF_MIP_BOOST, solid: TREE_DEPTH.on ? TREE_DEPTH.alpha : undefined }));
           obj.material = Array.isArray(obj.material) ? obj.material.map(x => (x === m ? node : x)) : node;
         }
         sprites++;

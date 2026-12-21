@@ -7,6 +7,7 @@
 import * as THREE from './vendor/three.module.js';
 import { buildHeightfield, heightfieldFromSamples, markIsland } from './heightfield.js';
 import { detailHeightfield } from './terrain-detail.js';
+import { decodeHoles, applyHoles } from './terrain-holes.js';
 import { buildCollisionIndex } from './static-index.js';
 import { addLentCollisionCopies } from './collision-meshes.js';
 import { staticProbes } from './static-settle.js';
@@ -336,6 +337,10 @@ export function createLevelTerrain(page) {
     // Local mod: an island level meets open sea past its edge (heightfield.js
     // `markIsland`), and level-edge.js draws no copies of it.
     terrain.island = markIsland(heightfield, page.extras?.waterLevel);
+    // Local mod (terrain-holes.js): caves under the ground, their mouths cut out of it.
+    const holes = decodeHoles(page.extras?.terrainHoles);
+    heightfield?.setHoles?.(holes);
+    applyHoles(holes);
     if (heightfield && terrain.terrainMaterials) {
       heightfield.setMaterials(terrain.terrainMaterials.ids, terrain.terrainMaterials.dim,
                                terrain.terrainMaterials.spacing || heightfield.spacing);

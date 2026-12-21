@@ -15,7 +15,7 @@ const camAxis = col => THREE.uniform(new THREE.Vector3())
 export function createSpriteNode(m, leaf) {
   const {
     Fn, float, vec2, vec3, vec4, uniform, texture, attribute, uv, modelWorldMatrixInverse, modelScale,
-    max, min, clamp, mix, smoothstep, log2, dot, dFdx, dFdy, fwidth, linearSRGBTosRGB, sRGBToLinearSRGB,
+    max, min, clamp, mix, smoothstep, step, log2, dot, dFdx, dFdy, fwidth, linearSRGBTosRGB, sRGBToLinearSRGB,
     MeshBasicNodeMaterial,
   } = THREE;
   const mat = new MeshBasicNodeMaterial({ side: m.side, transparent: true, depthWrite: false, alphaTest: 0.004 });
@@ -47,6 +47,9 @@ export function createSpriteNode(m, leaf) {
       const edge = clamp(t.a.sub(leaf.cut).div(max(fwidth(t.a), 1e-4)).add(0.5), 0, 1);
       a = mix(edge, soft, smoothstep(leaf.fade[0], leaf.fade[1], mip));
     }
+    // Solid wherever the depth copy (TREE_DEPTH) says leaf: a half-clear leaf over depth it had
+    // already claimed blended over the sky, not what was behind it (Jungle_tree15c, the owner 2026-12-19).
+    if (leaf.solid !== undefined) a = max(a, step(float(leaf.solid), a));
     return vec4(rgb, a);
   })();
   return mat;

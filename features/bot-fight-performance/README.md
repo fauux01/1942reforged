@@ -1005,3 +1005,151 @@ statics set theirs in `static-batch.js` and are unchanged). Over a first approac
 to Wake's Corsair (7 re-merges), no frame had a merged mesh without its
 shadow, where before 3 did until the next scan.
 
+
+## Gavutu, 63 bots: trees, unmerged buildings and a load-time freeze (2026-12-21, viewer-4x)
+
+Reported: the game had dropped to 30 fps or lower, about 20 in heavy
+action. Test bed: Gavutu (day and night), 63 bots, WebGPU.
+
+**How measured.** `tools/bf1942-models/bench_63.mjs` (headless Chrome on
+the real GPU, vsync off, 1920x1080, the page's own `?bench=1` CoOp
+scenario, 45 s warm, 20 s measured), plus CPU profiles (`--cpuprofile`)
+and per-category draw counts from a wrap of the renderer's
+`_handleObjectFunction` / `_renderObjectDirect`. Apple M1 Max.
+
+### Where the frame went (before)
+
+26.4 fps, JS 34.3 ms a frame (p90 39.5), draw 24.4 ms, 2,035 draws,
+3.2 M triangles, 1 % low 6 fps. The main pass alone had about 1,960 draws:
+
+- **Trees, about 960.** `TREE_RANGE` 6 times `billboardDistanceScale()`
+  (4.5 here) put a 50 m palm's card swap at 225 m and its fade band at
+  112-225 m. About 340 trees sat inside the band in a normal view, and a
+  tree in the band draws its whole geometry (trunk, branches, leaves, the
+  leaves' depth copy, each a cloned material) plus its card.
+- **Gavutu's own buildings (`gav_*`), unmerged.** Their materials named the
+  same picture through separate `Texture` objects, and carried `_1`, `_2`
+  name suffixes, so `static-batch.js` `materialKey` saw every copy as its
+  own material.
+- **Static merges, 323**, because Gavutu's island straddles the 384 m cell
+  edges, so each material was split four ways.
+
+The GPU was never the limit on the day map, even at DPR 2: every frame
+waited on the main thread, at about 10 µs of three r169 script per draw.
+
+### What was changed
+
+| change | where | toggle | main-pass draws |
+|---|---|---|---|
+| before | | | ~1,960 |
+| `materialKey` keys a texture by its picture and sampling (`textureKey`), not the `Texture` object, and drops a `_N` name suffix | `static-batch.js` | `?staticbatch=0` | ~1,575 |
+| a tree's leaf sprites and their depth children may merge (they carry `treeCenter`/`treeOffset`, which `mergeMeshes` now moves to world space); a member whose mesh swaps material (the band's fade clone) leaves its merge for those frames and rejoins after, where it used to leave for good | `static-batch.js`, `tree-foliage.js` | | 864 |
+| merge cell 384 m to 2048 m (3 % more triangles drawn, frustum culls coarser) | `static-batch.js` | `?sbcell=384` | ~607 |
+| the fade band's clones point back at their own material (`bfBandOf`), so a fading tree merges by its real material; the band is 0.4 of its width at the scaled range (10 m for a 50 m tree at scale 4.5, unchanged at scale 1) | `tree-foliage.js` | `?treerange=` | ~485 |
+| the hull nav maps (land `Tank0`, `Boat2`, `LandingCraft3`) built during the load, not on the first bot to board | `bot-units.js` `warmDriverMaps` | | (1 % low) |
+| auto-exposure's histogram split into a 48x1 pass (one bin a pixel) and a 1x1 pass that reads 48 texels; the 1x1 pass used to do all 48 x 256 texture reads on one GPU thread | `gpu-post.js` `adaptEye` | `?gfxeyes=0` turns exposure off | (GPU) |
+
+The swap distance (`TREE_RANGE` 6, an owner decision of 2026-12-14) is
+unchanged: only the width of the band where a tree is drawn twice shrank.
+
+**The freeze.** A profile showed one ~500 ms frame: `buildNavMap`, called
+through `referee.enterVehicle` -> `units.enter` -> `mountRecord` ->
+`units.vehicleNav`, the first time any bot boarded a land vehicle. The AI
+worker warms its own copies (`brain.warm()`), but the page's referee builds
+its own on first use. Gavutu has no land vehicle at round start (they spawn
+later), so the warm-up keys on the level's Tank search map, not on the
+hulls standing. All three maps now log during the load (Tank0, Boat2, LandingCraft3:
+about 1.5 s more loading on a quiet machine, while the loading screen is up
+anyway; Gavutu's ships carry no typed map, so the water maps were lazy too).
+
+### Tried and dropped
+
+- **WebGPU render bundles** (`BundleGroup`) over the static merges: the
+  main pass measured 9.3-9.4 ms with and without, at about 90 fewer direct
+  draws. Reverted.
+- **Baking far cards in the page** for kinds the manifest lacks: every
+  Gavutu species already ships a strip (`_shared/trees.json`); the cost was
+  the band, not missing cards. Removed.
+- **Skipping frozen subtrees in the scene walk**: of 8,489 nodes walked,
+  about 940 could be skipped, ~0.25 ms. Not done.
+
+### After
+
+A Brave renderer was using 35-60 % CPU throughout (load average 3.4 to
+8.8), so single runs swung by up to 50 % from one minute to the next.
+Only pairs run back to back mean anything. The load during the before
+numbers was not recorded.
+
+| | fps | frame ms (p99) | 1 % low | JS ms | draw ms | draws |
+|---|---|---|---|---|---|---|
+| Gavutu day, before | 26.4 | 37.9 mean (p99 not recorded) | 6 | 34.3 | 24.4 | 2,035 |
+| Gavutu day, after (2 runs, load 6.3) | 45.0 / 50.8 | 22.4 / 20.4 (35.7) | 26.6 / 23.7 | 21.2 / 19.1 | 12.9 / 11.8 | ~570 |
+| Gavutu night, after (2 runs, load 3.5) | 71.8 / 66.4 | 13.7 / 14.7 (34) | 25.7 / 25.1 | 12.7 / 13.8 | 8.0 / 8.8 | ~230 |
+
+Paired, back to back:
+
+- Night, batching off (`?staticbatch=0`) then on: 60.2 -> 76.0 fps,
+  751 -> 233 draws, same view, same picture (the bright yellow canopy of
+  the broadleaf tree at night is the same with batching off: older than
+  this work).
+- Night, exposure on against `?gfxeyes=0`: before the exposure fix one
+  pair, 43.6 against 53.5 fps. After it, five pairs: 45.8/52.7,
+  71.5/71.9, 78.8/67.7, 61.4/58.5, 59.3/74.9. The spread is the
+  machine, not the setting, so the fix's effect is not proven here. It
+  stays because 12,500 dependent reads on one GPU thread is a real
+  cost on any GPU, and the exposure it computes is the same (same
+  brightness in shots before and after).
+
+The 1 % low: 6 fps before; 24-27 in the final runs, 9-14 in a busier
+minute with the same code. What the nav fix provably did is move the
+~500 ms build into the load (the load log shows all three maps), not a
+particular 1 % figure.
+
+Night runs above 60 (66-79 fps) only in the quieter minutes; with the
+other load up, the same code ran at about 46-59.
+
+**The day map is not at 60.** It is CPU-bound on the main thread at
+about 20 ms a frame; the GPU is idle part of it (DPR 2, four times the
+pixels, measured the same frame time, 21.9 against 21.3 ms). Where the
+~20 ms goes, from the profiles:
+
+| | ms | why it stays |
+|---|---|---|
+| main pass draws, ~485 | ~5 | three r169's `_renderObjectDirect` costs ~10 µs of script per draw on this machine, whatever the mesh; bundles did not cut it |
+| scene walk (`_projectObject`) | ~2.3 | 8,500 nodes; skipping frozen subtrees saves 0.25 |
+| simulation (world step at the 30 Hz tick 2.3, bot visuals 1.4, before-step 0.8, AI on the page 1) | ~5.4 | 63 bodies, their rigs and the referee; the AI's thinking is already in a worker |
+| sun shadow update | 1.2 | casters and the static/dynamic cache |
+| present, minimap, nametags, late effects | ~2.2 | |
+| static-batch `sync` | ~0.65 | a visibility check per member per frame |
+| vehicle detail, other | ~1 | |
+
+Night has the same per-draw cost but a third of the draws, because
+fog shortens the view, and that is why it clears 60.
+
+**Cuts not tried, with estimates:**
+
+- Merge the Fletcher destroyers', the LCVPs' and the fixed guns' parts in the
+  hull's own space: ~120 draws, ~0.6 ms (Fletcher plus Fletcher2 were 0.6 ms
+  for 83 draws). Merging *driven* hulls measured no saving and was removed in round 15
+  (`vehicle-detail.js`), so this needs a merge kept in hull space that moves
+  as one mesh, a new mechanism.
+- Halve `sync`: check members by cell, not one by one, ~0.3 ms.
+- The remaining frames over 33 ms (p99 ~35 ms) were not traced after the
+  nav-map fix. One `--cpuprofile` run over the frames past 40 ms would
+  say what they are.
+
+Even all of these together (~1 ms) leave the day map near 19 ms, about
+52 fps: ~485 draws at ~10 µs is ~5 ms, plus the walk 2.3, the sim 5.4,
+the shadow 1.2 and present and the rest ~4. Reaching 60 there needs one
+of: the per-draw cost lower (a local patch of the `_renderObjectDirect`
+hot path, as the vendored build already carries 23; or a newer three.js),
+fewer draws again (the hull merges above, or bots merged further), or the
+simulation lighter. None of these was tried here.
+
+**GPU timings.** `?gputime=1` turns on three's WebGPU timestamp queries
+(`trackTimestamp`). On this M1 Max the per-pass numbers are not usable as
+costs: a 1x1 pass reading 48 texels reported 4.6 ms, so the begin stamp
+takes in queued earlier work (the tiled GPU overlaps passes), and the
+passes summed to more than the frame. They did point at the exposure
+pass, which the paired bench then confirmed. Use them to rank passes, and
+use bench pairs to measure.

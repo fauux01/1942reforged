@@ -14,6 +14,7 @@ import * as THREE from './vendor/three.module.js';
 import { GFX, levelRow } from './gfx-lab.js';
 import { sunMapAt } from './sun-shadow-tsl.js';
 import { groundFogUniforms } from './ground-fog-tsl.js';
+import { LAMPS, lampAirAt } from './lamp-light-tsl.js';
 
 const WGSL = () => {
   const hash = THREE.wgslFn(`
@@ -204,6 +205,7 @@ export function createVolumeFog(renderer, target, camera) {
   const groundPix = uniform(0.001), volTex = uniform(new THREE.Vector2(1, 1)), volOn = uniform(0);
   const opts = { type: THREE.HalfFloatType, depthBuffer: true };
   const rt = new THREE.RenderTarget(1, 1, opts), blurRT = new THREE.RenderTarget(1, 1, opts);
+  const lampRT = LAMPS.on ? new THREE.RenderTarget(1, 1, opts) : null;
   // The ground's height (gfx-lab.js createTerrainShadow's alpha). `terr`: on, lattice spacing (m), island (open sea past
   // the square: the eye's ground there, as `outSea`), lattice cells a side.
   const blankH = new THREE.DataTexture(new Uint16Array([0]), 1, 1, THREE.RedFormat, THREE.HalfFloatType);
@@ -254,6 +256,8 @@ export function createVolumeFog(renderer, target, camera) {
         const T = exp(tau.negate());
         acc.addAssign(sunCol.mul(phase.mul(volA.y).mul(lit)).add(skyCol.mul(volA.w)).mul(dens.mul(dt).mul(T)));
         acc.addAssign(sunCol.mul(phase.mul(volA.y).mul(lit).mul(0.5)).mul(gd.mul(dt).mul(T)));
+        // The night lamps' light in the same air (lamp-light-tsl.js): a cone under each, shadowed as their light is.
+        if (LAMPS.on) acc.addAssign(lampAirAt(p).mul(dens.add(gd).mul(dt).mul(T).mul(LAMPS.airGain)));
         tau.addAssign(dens.mul(dt).mul(volD.z));
       });
       // The rays toward the sun on screen: the open sky between here and the sun, nearer the sun brighter.
@@ -301,7 +305,36 @@ export function createVolumeFog(renderer, target, camera) {
       const s = max(gfu.a.w, 0.01), b = gfu.a.y, t = max(gfu.a.z, gfu.a.y);
       return clamp(THREE.min(float(1).sub(b.sub(h).div(s)), float(1).sub(h.sub(t).div(s))), 0, 1);
     }
-    return { steps, cloudSteps, quad: new QuadMesh(mat) };
+    // The lamps' share of the march alone, for the smoke drawn after (lamp-light-tsl.js `lampFrontPix`): the same
+    // steps, the same air and the same light, and the light's luminance times its distance, to split it at a puff.
+    let lampQuad = null;
+    if (LAMPS.on) {
+      const lm = new NodeMaterial();
+      lm.fragmentNode = Fn(() => {
+        const uv = THREE.uv();
+        const sky = step(0.99999, depthAt(uv));
+        const vp = viewPos(uv, viewZ(uv)).toVar();
+        const dist = mix(min2(length(vp), volB.w), volB.w, sky);
+        const dirW = normalize(toWorld(normalize(vp))).toVar();
+        const o = cw[3].xyz;
+        const dt = dist.div(steps).toVar();
+        const jitter = fract(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))).mul(52.9829189)).toVar();
+        const acc = vec3(0).toVar(), accD = float(0).toVar(), tau = float(0).toVar();
+        THREE.Loop(steps, ({ i }) => {
+          const t = float(i).add(jitter).mul(dt);
+          const p = o.add(dirW.mul(t));
+          const dens = fns.dens({ p, ground: groundAt(p), volA, volB, volC });
+          const gd = select(gfu.a.x.greaterThan(0), gfu.a.x.mul(rho(p.y)), float(0));
+          const L = lampAirAt(p).mul(dens.add(gd).mul(dt).mul(exp(tau.negate())).mul(LAMPS.airGain));
+          acc.addAssign(L);
+          accD.addAssign(dot(L, vec3(0.3, 0.59, 0.11)).mul(t).mul(0.01));
+          tau.addAssign(dens.mul(dt).mul(volD.z));
+        });
+        return clamp(vec4(acc, accD), 0, 64);
+      })();
+      lampQuad = new QuadMesh(lm);
+    }
+    return { steps, cloudSteps, quad: new QuadMesh(mat), lampQuad };
   };
   function min2(a, b) { return THREE.min(a, b); }
 
@@ -323,6 +356,8 @@ export function createVolumeFog(renderer, target, camera) {
   const blurA = new NodeMaterial(); blurA.fragmentNode = blurNode(rt);
   const blurB = new NodeMaterial(); blurB.fragmentNode = blurNode(blurRT);
   const blurAQuad = new QuadMesh(blurA), blurBQuad = new QuadMesh(blurB);
+  let lampBlurA = null;
+  if (lampRT) { const a = new NodeMaterial(); a.fragmentNode = blurNode(lampRT); lampBlurA = new QuadMesh(a); }
 
   /** GFX_APPLY `volAt`: the four texels around the pixel, each by where it falls between them and by how near its depth
    *  is (a joint bilateral upsample); with none at this depth, the nearest. */
@@ -364,7 +399,7 @@ export function createVolumeFog(renderer, target, camera) {
       const v = volAt(uv).mul(volOn);
       return select(volDebug.greaterThan(0.5), v.rgb.mul(4), col.mul(exp(v.a.negate())).add(v.rgb));
     })(),
-    setOn(x) { volOn.value = x; },
+    setOn(x) { volOn.value = x; if (!x) LAMPS.front = null; },
     /** March, then blur, into `rt`. `level` the level's name, for its row; `base` its lowest ground or water (m). */
     run(level, base = 0, hf = null) {
       const { vol: v, clouds: cl } = settings(level);
@@ -385,7 +420,7 @@ export function createVolumeFog(renderer, target, camera) {
       const mode = GFX.volResolution;
       const shift = mode === 'full' ? 0 : mode === 'half' ? 1 : Math.max(1, Math.ceil(Math.log2(Math.sqrt(w * h / 300000))));
       const vw = Math.max(1, w >> shift), vh = Math.max(1, h >> shift);
-      if (rt.width !== vw || rt.height !== vh) { rt.setSize(vw, vh); blurRT.setSize(vw, vh); }
+      if (rt.width !== vw || rt.height !== vh) { rt.setSize(vw, vh); blurRT.setSize(vw, vh); lampRT?.setSize(vw, vh); }
       volTex.value.set(1 / vw, 1 / vh);
       const cloudsOn = !!cl && cl.on !== false && (cl.haze > 0 || cl.coverage > 0);
       const steps = Math.max(1, Math.min(96, v.steps | 0)), cloudSteps = cloudsOn ? Math.max(4, Math.min(64, cl.steps | 0)) : 0;
@@ -424,6 +459,16 @@ export function createVolumeFog(renderer, target, camera) {
       renderer.setRenderTarget(blurRT); blurAQuad.render(renderer);
       axis.value.set(0, 1 / vh);
       renderer.setRenderTarget(rt); blurBQuad.render(renderer);
+      // The lamps' buffer for the smoke after, only while one is lit (blurRT reused: the main blur is done with it).
+      LAMPS.front = null;
+      if (built.lampQuad && LAMPS.stats.lit > 0) {
+        renderer.setRenderTarget(lampRT); built.lampQuad.render(renderer);
+        axis.value.set(1 / vw, 0);
+        renderer.setRenderTarget(blurRT); lampBlurA.render(renderer);
+        axis.value.set(0, 1 / vh);
+        renderer.setRenderTarget(lampRT); blurBQuad.render(renderer);
+        LAMPS.front = lampRT;
+      }
     },
   };
 }

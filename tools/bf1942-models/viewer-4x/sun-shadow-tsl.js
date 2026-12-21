@@ -73,7 +73,7 @@ function flagCasters(scene) {
   });
 }
 /** The sun's map's value at a point: 1 - its distance along the sun / far, so the clear (0) is nothing there. */
-const depthColour = () => THREE.vec4(THREE.float(1).sub(THREE.positionView.z.negate().div(SUN_SHADOW.far)), 0, 0, 1);
+export const depthColour = () => THREE.vec4(THREE.float(1).sub(THREE.positionView.z.negate().div(SUN_SHADOW.far)), 0, 0, 1);
 /** An alpha-cut caster (branch cards, wheel spokes) casts its cut-out, not its whole card: the override material keeps
  *  none of a material's alpha, and the renderer puts a material's `shadowNode` in the override's place. */
 export function cutShadow(mat, map, alphaTest) {
@@ -98,7 +98,7 @@ const DISC16 = [[-0.94, -0.40], [0.75, -0.62], [-0.09, -0.93], [0.34, 0.29], [-0
 /** Float 1 (lit) .. 0 (in shadow) for a world position node; `n` the surface's world normal (gfx-lab.js `gfxMapLit`):
  *  the point pushed off its face by texels and the bias grown with the slope, against the surface shadowing itself. */
 export function sunLit(worldPos, n = THREE.vec3(0, 1, 0)) {
-  const { float, vec2, clamp, dot, sqrt, min, max, mix, smoothstep } = THREE;
+  const { float, vec2, clamp, dot, sqrt, min, max, mix, smoothstep, step } = THREE;
   if (!MAP) return float(1);
   worldPos = worldPos.add(EYE);
   const cosT = clamp(dot(n, U.s), 0, 1);
@@ -117,8 +117,11 @@ export function sunLit(worldPos, n = THREE.vec3(0, 1, 0)) {
   lit = lit.div(disc.length);
   // Toward the map's edge the shadow fades, so its end is no line; past it, lit.
   const e = min(uv, float(1).sub(uv));
+  // Past the map's far end along the sun, lit too: every compare there failed, and from high up (a plane, a menu's sky
+  // camera) the ground under the square's prism lay past it, a dark wedge over the sea (the owner, 2026-12-19).
+  const inDepth = step(z, 1);
   // And the hills' long shadow past the map (gfx-lab.js `gfxSunLit`: the map's times the traced terrain's).
-  return mix(float(1), lit, smoothstep(0, GFX.edgeFade, min(e.x, e.y))).mul(terrainLit(worldPos));
+  return mix(float(1), lit, smoothstep(0, GFX.edgeFade, min(e.x, e.y)).mul(inDepth)).mul(terrainLit(worldPos));
 }
 
 /** The sun's map at a point of air (post-fx.js GFX_VOL `volSunMap`): 1 lit, 0 behind a caster, 1 off the map. One
@@ -137,6 +140,9 @@ export function sunMapAt(p) {
 const G = SUN_SHADOW.on ? { floor: THREE.uniform(new THREE.Vector3(0.4, 0.4, 0.4)), sun: THREE.uniform(new THREE.Vector3(0.6, 0.6, 0.6)),
   floorT: THREE.uniform(new THREE.Vector3(0.4, 0.4, 0.4)), sunT: THREE.uniform(new THREE.Vector3(0.6, 0.6, 0.6)), shade: THREE.uniform(0.55) } : null;
 if (G) for (const n of Object.values(G)) n.setGroup(THREE.renderGroup);
+/** The light a surface in shadow keeps (the tuned ambient times the shade), linear, as a node; null without the shadow.
+ *  The night lamps (lamp-light-tsl.js) divide by it: the fog node multiplies a colour already lit by it. */
+export const shadedLightNode = () => G ? THREE.pow(THREE.max(G.floorT.mul(G.shade), THREE.vec3(0.15)), THREE.vec3(2.2)) : null;
 /** `lighting` the level's scene.json lighting, `row` its gfx-lab row. Returns the tuned `{ floorT, sunT, shade }` as arrays. */
 export function setGfxLight(lighting = {}, row = null) {
   const amb = lighting.ambient || [0.2, 0.2, 0.2], glob = lighting.globalAmbient || [0.2, 0.2, 0.2], diff = lighting.diffuse || [0.5, 0.5, 0.5];
@@ -293,7 +299,7 @@ const STATIC_TOP = new Set(['terrainEdge', 'static-merges']);
 /** The scene's roots as what the static map holds (the level root's frozen children, level-statics.js `freeze`; the
  *  terrain's edge; static-batch.js's merges) and what moves (the rest: the men, the spawners and any vehicle driven off
  *  them, hull merges, effects). `sig` changes when the frozen set does (a vehicle thawed or parked again). */
-function splitCasters(scene) {
+export function splitCasters(scene) {
   const dyn = [];
   let sig = 0, n = 0;
   for (const c of scene.children) {

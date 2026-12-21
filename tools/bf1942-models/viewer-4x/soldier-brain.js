@@ -840,6 +840,13 @@ function legsTo(bot, B, point, dt) {
   // Upstairs in a building: down its stairs first. The route (one floor a
   // cell) took him out of the nearest window to the street under it.
   if (climbDown(bot, B, now)) return false;
+  // In a cave, or for a hall in one: the tunnels' own graph (nav-caves.js), where the map has only the hill.
+  if (bot.caves) {
+    const c = caveLeg(bot, B, point, now);
+    if (c === true) return false;
+    if (c === 'there') return true;
+    if (c) point = c;
+  }
   const [bx, , bz] = bot.position;
   // On a detour round what stopped him: there, or out of time, and the
   // move to the point is tried afresh.
@@ -896,6 +903,57 @@ function climbDown(bot, B, now) {
   }
   return true;
 }
+
+/** The caves' part of a move to `point` (nav-caves.js): null when neither he nor `point` is in a cave; else true
+ *  while he walks the tunnels by his own steering, 'there' on the hall's floor, or the portal's apron (outside) for
+ *  his route on the map to take him to first. A way he cannot follow (no nearer in `POST.stall` s) is dropped and
+ *  not asked for again for `POST.exitRetry` s, the map's own route taking over meanwhile. */
+function caveLeg(bot, B, point, now) {
+  const C = bot.caves, p = bot.position;
+  const hall = C.goalIn(point);
+  const inCave = C.inside(p);
+  if (!hall && !inCave) { B.cave = null; return null; }
+  const key = hall ? `h${hall.k}` : `o${Math.round(point[0] / 25)},${Math.round(point[2] / 25)}`;
+  if (B.cave && B.cave.key !== key) B.cave = null;
+  if (!B.cave) {
+    if (now < (B.caveRetry ?? -Infinity)) return null;
+    let pts = null;
+    if (inCave) pts = C.plan(p, point);
+    else {
+      // The portal to go in by, kept a while (a search over the graph for each portal).
+      if (!B.caveIn || B.caveIn.key !== key || now > B.caveIn.until) B.caveIn = { key, m: C.entry(p, point), until: now + 10 };
+      const m = B.caveIn.m;
+      if (!m) return null;
+      if (Math.hypot(m.out[0] - p[0], m.out[2] - p[2]) > CAVE.enterFrom) return m.out;
+      pts = C.plan(p, point, m)?.slice(1) ?? null;
+    }
+    if (!pts?.length) { B.caveRetry = now + POST.exitRetry; return null; }
+    B.cave = { key, pts, step: 0, at: now, best: Infinity };
+  }
+  const X = B.cave;
+  const [bx, by, bz] = p;
+  const q = X.pts[X.step];
+  const d = Math.hypot(q[0] - bx, q[2] - bz);
+  const n = X.pts[X.step + 1];
+  const passed = n && Math.hypot(n[0] - bx, n[2] - bz) < Math.hypot(n[0] - q[0], n[2] - q[2]) && d < POST.passNear;
+  if (d < (n ? CAVE.pointReach : CAVE.endReach) || passed) {
+    X.step++; X.at = now; X.best = Infinity;
+    if (X.step >= X.pts.length) { B.cave = null; return hall ? 'there' : null; }
+    return true;
+  }
+  if (d < X.best - 0.25) { X.best = d; X.at = now; }
+  if (now - X.at > POST.stall) { B.cave = null; B.caveRetry = now + POST.exitRetry; CAVE.failed++; return null; }
+  bot._dbgSteer = [q[0], q[2]];
+  bot._steerToward(q[0], q[2], CAVE.pace);
+  if (q[1] - by > POST.jumpRise && d < POST.jumpNear && !(now < (bot._jumpAt ?? -Infinity))) {
+    bot.jumpRequest = true;
+    bot._jumpAt = now + POST.jumpEvery;
+  }
+  return true;
+}
+/** The caves' walk: `enterFrom` m from a portal's apron he goes in by the tunnel; a floor point is passed within
+ *  `pointReach` m, the last within `endReach`; `failed` counts the ways given up. */
+export const CAVE = { enterFrom: 4, pointReach: 1.2, endReach: 2.5, pace: 0.9, failed: 0 };
 
 function runMove(bot, B, point, dt) {
   // A three-metre waypoint tolerance leaves a soldier in front of a

@@ -34,3 +34,6 @@ viewer/play/pack-dev
 # Captures are large, live, and machine-specific; the decoders are the artifact.
 /run*.ndjson
 /sidecar-*.ndjson
+
+# Gavutu-Tanambogo objects: built by gavutu/make_objects.py, rebuilt on every bake
+gavutu/objects/

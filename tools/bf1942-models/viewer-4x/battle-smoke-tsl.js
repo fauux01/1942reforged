@@ -3,6 +3,7 @@
 import * as THREE from './vendor/three.module.js';
 import { cameraNodes, billboardMaterial } from './fx-camera-tsl.js';
 import { fogAt } from './fog-tsl.js';
+import { lampSmokeAt, lampFrontPix } from './lamp-light-tsl.js';
 
 export function createBattleSmokeMaterial(u) {
   const { Fn, If, Discard, vec2, vec4, uniform, texture, attribute, uv, positionLocal, mix, smoothstep, sin, cos, length, dot, varying } = THREE;
@@ -17,6 +18,7 @@ export function createBattleSmokeMaterial(u) {
   const vShade = varying(iLook.z, 'sShade');
   const vDepth = varying(dot(world.sub(cam.camPos), cam.camBack.negate()), 'sDepth');
   const vWorld = varying(world, 'sWorld');
+  const vLamp = varying(lampSmokeAt(iPos.xyz), 'sLamp');     // the night's lamps on the puff (lamp-light-tsl.js)
   const m = billboardMaterial(u);
   m.vertexNode = cam.viewProj.mul(vec4(world, 1));
   m.fragmentNode = Fn(() => {
@@ -25,7 +27,8 @@ export function createBattleSmokeMaterial(u) {
     // The game's fog at the puff, as the GLSL's `fog_fragment` (distance, Berlin's height haze, the ground fog); a
     // linear fog of its own left the puffs dark in the haze the plumes beside them took.
     const fog = fogAt(vWorld, vDepth);
-    return vec4(mix(uLight.mul(vShade), fog.C, fog.F), a);
+    // And the lamps' cones between it and the eye (lamp-light-tsl.js).
+    return vec4(mix(uLight.add(vLamp).mul(vShade), fog.C, fog.F).add(lampFrontPix(vWorld, cam.camPos)), a);
   })();
   return m;
 }

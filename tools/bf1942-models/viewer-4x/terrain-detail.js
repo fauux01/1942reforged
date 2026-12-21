@@ -55,6 +55,11 @@ const FADE_M = 8;
 const KEEP_M = 2;
 /** A mask counts as painted from this byte value. */
 const PAINTED = 12;
+/** Per-level detail gain. (Gavutu's 3 went on 2026-12-19: it is baked at 2 m with its own eroded ground,
+ *  and the owner asked for the bumps off.) */
+export const LEVEL_GAIN = {};
+/** A level baked this fine or finer carries its own detail: none is added (Gavutu, 2 m). */
+const BAKED_FINE_M = 2;
 export const DESERT = new Set(['aberdeen', 'battleaxe', 'el_alamein', 'gazala', 'tobruk', 'raid_on_agheila']);
 const SKIP_KINDS = new Set(['terrain', 'water', 'sky', 'flagCloth', 'flagClothAlt', 'controlPoints']);
 
@@ -200,11 +205,12 @@ function triHeight(h00, h10, h01, h11, fi, fj, fx, fz) {
 export function detailHeightfield(hf, opts) {
   TERRAIN_DETAIL.state = null;
   const { masks, materials, labels = {}, worldSize: W, waterLevel = -Infinity, root, extras = {} } = opts || {};
-  if (!TERRAIN_DETAIL.on || !masks || !hf?.heights || !(W > 0) || hf.clampOutside) return null;
+  if (!TERRAIN_DETAIL.on || !masks || !hf?.heights || !(W > 0) || hf.clampOutside || hf.spacing <= BAKED_FINE_M) return null;
   const t0 = performance.now();
   const d0 = hf.dim, s0 = hf.spacing, n0 = d0 + 1, H0 = hf.heights;
   const dim = d0 * 2, s = s0 / 2, n = dim + 1;
   const desert = DESERT.has(masks.dir);
+  const gain = LEVEL_GAIN[masks.dir] ?? 1;
 
   // 1. painted: any mask over its threshold, above the water line.
   const paint = new Uint8Array(n * n);
@@ -385,6 +391,7 @@ export function detailHeightfield(hf, opts) {
       if (rb > 0) { for (let c = 0; c < K; c++) cw[c] *= 1 - rb; cw[C.rubble] += rb; }
       let det = 0;
       for (let c = 0; c < K - 1; c++) if (cw[c] > 0.01) det += cw[c] * DETAIL[c](x, -zn);
+      det *= gain;
       // A trough never takes dry ground under the water line (no new ponds).
       const dh = Math.max(base + w * (smooth - base + det), Math.min(base, waterLevel + 0.3)) - base;
       if (base > waterLevel && base + dh <= waterLevel) flooded++;

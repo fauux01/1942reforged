@@ -16,7 +16,9 @@ export async function createRenderer(opts) {
   // `?gpubackend=webgl`: three's WebGL2 backend inside WebGPURenderer, to measure what a
   // single TSL path costs on browsers without WebGPU (features/webgpu-renderer).
   const forceWebGL = new URLSearchParams(location.search).get('gpubackend') === 'webgl';
-  const r = new THREE.WebGPURenderer({ ...opts, forceWebGL });
+  // `?gputime=1`: GPU timestamps per render pass (features/bot-fight-performance).
+  const trackTimestamp = new URLSearchParams(location.search).get('gputime') === '1';
+  const r = new THREE.WebGPURenderer({ ...opts, forceWebGL, trackTimestamp });
   await r.init();
   console.info('[gpu] backend:', backendName(r));
   shimWebGlApi(r);

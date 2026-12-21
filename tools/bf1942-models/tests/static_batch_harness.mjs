@@ -7,7 +7,7 @@
 // material, a house piece with its own, an alpha-cut card, and a hull whose
 // root carries the interpolation's walk wrapper (`local-look.js`).
 import * as THREE from 'three';
-import { STATIC_BATCH, createStaticBatch } from './static-batch.js';
+import { STATIC_BATCH, createStaticBatch, materialKey } from './static-batch.js';
 
 STATIC_BATCH.settle = 1;
 STATIC_BATCH.shadow = true;
@@ -96,6 +96,22 @@ out.afterSwap = {
   depth: drawnOf(depth[0]),
   piece: { layer: trench[2].layers.mask, cast: trench[2].castShadow, merged: !!trench[2].userData.shadowMerged },
 };
+
+// The original material back (the tree band's fade clone ends): it rejoins.
+const swapped = trench[2].material;
+trench[2].material = shared;
+batch.sync();
+out.afterRestore = { colour: drawnOf(colour[0]), depth: drawnOf(depth[0]), layer: trench[2].layers.mask };
+swapped.dispose();
+
+// One picture behind two Texture objects, names `wall` and `wall_1`: one key.
+const image = { width: 1, height: 1 };
+const texA = new THREE.Texture(image), texB = new THREE.Texture(image);
+texB.source = texA.source;
+const wallA = new THREE.MeshBasicMaterial({ map: texA }); wallA.name = 'wall';
+const wallB = new THREE.MeshBasicMaterial({ map: texB }); wallB.name = 'wall_1';
+const wallC = new THREE.MeshBasicMaterial({ map: new THREE.Texture(image) }); wallC.name = 'wall';
+out.keys = { samePicture: materialKey(wallA) === materialKey(wallB), otherPicture: materialKey(wallA) === materialKey(wallC) };
 
 batch.dispose();
 out.afterDispose = trench.map(m => ({ layer: m.layers.mask, cast: m.castShadow, merged: !!m.userData.shadowMerged }));
