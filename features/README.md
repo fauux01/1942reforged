@@ -290,6 +290,7 @@ folder answers.
 | [minimap-flag-bars](minimap-flag-bars/README.md) | feature | Why did the bars under the minimap count more flags than the map showed (El Alamein's 7 over 5), and what do they count now? |
 | [reforged-logo](reforged-logo/README.md) | feature | Where does the owner's 1942 Reforged mark replace the Battlefield 1942 wordmark, and how does the game still say it is a remake of Battlefield 1942? |
 | [deploy-list](deploy-list/README.md) | feature | Which files of the 4x edition (with LAN and the room server) go online, which are byte-identical copies, and why the rest stays home? |
+| [split-large-assets](split-large-assets/README.md) | pipeline | How does a file over Cloudflare's 25 MiB limit reach 1942reforged.com: repeated glb buffer views kept once, then parts the Worker joins? |
 | [reforged-desktop-app](reforged-desktop-app/README.md) | pipeline | How does a player who does not want the browser get the game: a portable Windows EXE that opens 1942reforged.com in its own window, built by GitHub Actions and linked from the welcome page? |
 | [stuck-keys-on-focus-loss](stuck-keys-on-focus-loss/README.md) | feature | Why did a Spitfire keep pushing its nose down after a screen recorder took the focus, and how are held keys let go now? |
 | [playtest-diagnostics](playtest-diagnostics/README.md) | feature | How does a far-away playtester report their GPU, frame times, mouse capture and aim clicks, and when does the game warn that the browser draws without the graphics card? |

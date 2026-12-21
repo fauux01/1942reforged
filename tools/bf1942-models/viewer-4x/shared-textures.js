@@ -28,6 +28,37 @@ function absolute(uri, path) {
   }
 }
 
+/** Local mod (features/split-large-assets): a baked glb keeps one copy of a
+ *  buffer view many accessors repeat (`bf42/glbdedupe.py`: Gavutu's 64 terrain
+ *  tiles share one index list and one UV grid), and GLTFLoader gives those
+ *  accessors arrays over the same memory. Page code writes some geometry in
+ *  place (the terrain's index turn in `heightfield.js`, flag cloth UVs in
+ *  `capture.js`), so each attribute gets its own copy here, as before the
+ *  dedupe. One accessor used twice stays one attribute, as GLTFLoader made it. */
+export function unshareBuffers(root) {
+  const owner = new Map();   // ArrayBuffer -> Map(byteOffset -> attribute)
+  let copied = 0;
+  const visit = attr => {
+    if (!attr || attr.isInterleavedBufferAttribute || !attr.array?.buffer) return;
+    const { buffer, byteOffset } = attr.array;
+    let at = owner.get(buffer);
+    if (!at) owner.set(buffer, at = new Map());
+    const first = at.get(byteOffset);
+    if (!first) { at.set(byteOffset, attr); return; }
+    if (first === attr) return;
+    attr.array = attr.array.slice();
+    copied++;
+  };
+  root?.traverse?.(o => {
+    const g = o.geometry;
+    if (!g?.isBufferGeometry) return;
+    visit(g.index);
+    for (const k in g.attributes) visit(g.attributes[k]);
+    for (const k in g.morphAttributes) for (const m of g.morphAttributes[k]) visit(m);
+  });
+  return copied;
+}
+
 /** Make `loader` (a GLTFLoader) share decoded pictures with every other loader
  *  this was called on. Returns the loader. */
 export function shareTextures(loader) {
@@ -69,6 +100,7 @@ export function shareTextures(loader) {
     };
     return { name: 'local_shared_textures' };
   });
+  loader.register(() => ({ name: 'bf_unshare_buffers', afterRoot: result => { for (const scene of result.scenes ?? []) unshareBuffers(scene); } }));
   return loader;
 }
 

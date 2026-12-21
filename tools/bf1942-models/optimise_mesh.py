@@ -37,7 +37,7 @@ import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
-from bf42 import glbbr, glbgz, glbopt, remote_scene
+from bf42 import glbbr, glbdedupe, glbgz, glbopt, remote_scene
 
 VIEWER = Path(__file__).resolve().parent / "viewer"
 
@@ -76,7 +76,7 @@ def collect(paths: list[Path], skip_mods: bool) -> tuple[list[Path], list[Path]]
             [g for g in found if g.resolve() in skip])
 
 
-def process(glb: str, mesh_root: str, textures: bool = True, brotli: bool = True) -> dict:
+def process(glb: str, mesh_root: str, textures: bool = True, brotli: bool = True, dedupe: bool = False) -> dict:
     path = Path(glb)
     data = path.read_bytes()
     if not textures:
@@ -87,6 +87,13 @@ def process(glb: str, mesh_root: str, textures: bool = True, brotli: bool = True
                 "br_written": br_written, "br": br_bytes}
     store = glbopt.TextureStore(Path(mesh_root))
     out, result = glbopt.externalise_images(data, path, store)
+    # One copy of each repeated buffer view (features/split-large-assets). Only
+    # for trees the 4x page loads: it copies shared arrays apart after a load
+    # (`shared-textures.js` `unshareBuffers`), the older `viewer/` page does not.
+    out, deduped = glbdedupe.dedupe_views(out, glb) if dedupe else (out, 0)
+    if deduped:
+        result.changed = True
+        result.bytes_after = len(out)
     if result.changed:
         with open(path, "r+b") as handle:
             handle.write(out)
@@ -136,7 +143,7 @@ def root_for(glb: Path, mesh_root: Path) -> Path:
 
 
 def run(paths: list[Path], mesh_root: Path, skip_mods: bool = False, jobs: int = 8,
-        log_path: Path | None = None, brotli: bool = True) -> int:
+        log_path: Path | None = None, brotli: bool = True, dedupe: bool = False) -> int:
     """Optimise every glb under `paths`. Returns the number that failed (each
     one is left as it was)."""
     mesh_root = mesh_root.resolve()
@@ -158,7 +165,7 @@ def run(paths: list[Path], mesh_root: Path, skip_mods: bool = False, jobs: int =
     failures = 0
     log = open(log_path, "a") if log_path else None
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futures = {pool.submit(process, str(g), str(roots[g]), True, brotli): g for g in glbs}
+        futures = {pool.submit(process, str(g), str(roots[g]), True, brotli, dedupe): g for g in glbs}
         futures |= {pool.submit(process, str(g), str(roots[g]), False, brotli): g
                     for g in fixtures}
         total = len(futures)
@@ -241,6 +248,8 @@ def main() -> int:
     parser.add_argument("--skip-mods", action="store_true")
     parser.add_argument("-j", "--jobs", type=int, default=8)
     parser.add_argument("--log", type=Path, help="write one JSON line per glb here")
+    parser.add_argument("--dedupe", action="store_true",
+                        help="one copy of each repeated buffer view (viewer-4x trees only; features/split-large-assets)")
     parser.add_argument("--no-brotli", action="store_true",
                         help="write no NEW .glb.br copies (a stale one beside a "
                              "changed glb is still rewritten: the publisher "
@@ -248,7 +257,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         failures = run(args.paths, args.mesh_root, args.skip_mods, args.jobs, args.log,
-                       brotli=not args.no_brotli)
+                       brotli=not args.no_brotli, dedupe=args.dedupe)
     except ValueError as exc:
         parser.error(str(exc))
     return 1 if failures else 0

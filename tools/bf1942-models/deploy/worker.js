@@ -11,13 +11,41 @@
 //     (static assets would send it whole);
 //   - `/netcode` answers that multiplayer is off: the public site has no room
 //     server yet (site-config.js hides the way in);
+//   - a file too big for one static asset (over 25 MiB as shipped) is
+//     answered by streaming its parts in order (`split.json`, written by
+//     deploy_list.py --site; features/split-large-assets);
 //   - www. goes to the bare domain.
 import ALIASES from './aliases.json';
+import SPLIT from './split.json';
+
+/** The parts of `split` (`{ parts, bytes, type, encoding }`), streamed as one
+ *  response of `bytes` with a Content-Length, so a page's progress bar works. */
+function joined(split, url, request, ctx) {
+  const headers = new Headers({
+    'content-type': split.type,
+    'cache-control': 'public, max-age=300, stale-while-revalidate=2592000',
+    'content-length': String(split.bytes),
+  });
+  if (split.encoding) headers.set('content-encoding', split.encoding);
+  const init = { status: 200, headers, encodeBody: split.encoding ? 'manual' : 'automatic' };
+  if (request.method === 'HEAD') return new Response(null, init);
+  const { readable, writable } = new FixedLengthStream(split.bytes);
+  const pump = (async () => {
+    for (const part of split.parts) {
+      const r = await ctx.env.ASSETS.fetch(new Request(new URL(`/${part}`, url)));
+      if (r.status !== 200 || !r.body) { await writable.abort(new Error(`missing ${part}`)); return; }
+      await r.body.pipeTo(writable, { preventClose: true });
+    }
+    await writable.close();
+  })();
+  ctx.waitUntil(pump.catch(() => {}));
+  return new Response(readable, init);
+}
 
 const HOME = '/welcome.html';
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.hostname.startsWith('www.')) {
       url.hostname = url.hostname.slice(4);
@@ -31,6 +59,7 @@ export default {
         { status: 503, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
     }
     const canonical = ALIASES[path] ?? path;
+    if (SPLIT[canonical]) return joined(SPLIT[canonical], url, request, { env, waitUntil: p => ctx.waitUntil(p) });
     if (canonical.endsWith('.glb')) {
       // Shipped only as its gzip twin (deploy_list.py): sent as the glb, encoded.
       const twin = await env.ASSETS.fetch(new Request(new URL(`/${canonical}.gz`, url), request));

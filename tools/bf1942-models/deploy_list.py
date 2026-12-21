@@ -39,7 +39,9 @@ What it writes (`manifest.json`):
 canonical files only, hard-linked (no second copy on disk), `site-config.js`
 written for the public site (no room server, so no multiplayer), and
 `deploy/aliases.json`, which the Worker (`deploy/worker.js`) answers an alias
-from. It refuses a file over Cloudflare's 25 MiB per-asset limit.
+from. A shipped file over Cloudflare's 25 MiB per-asset limit goes up in parts
+(`.part0`, `.part1`, ...) that `deploy/worker.js` joins again (deploy/split.json;
+features/split-large-assets).
 
 `--stage DIR` writes a tree of symbolic links, one per shipped path (an alias
 links to its canonical file), which `serve_viewer.py PORT DIR --no-remote`
@@ -86,6 +88,12 @@ PRECOMPRESSED = (".gz", ".br")
 #: the most files a deploy may carry on the free plan.
 MAX_ASSET_BYTES = 25 * 1024 * 1024
 MAX_ASSET_FILES = 20_000
+#: The most bytes one part of a split file holds, under the limit with room.
+PART_BYTES = 24 * 1024 * 1024
+#: What the Worker sends a joined file as, by extension.
+SPLIT_TYPES = {".glb": "model/gltf-binary", ".json": "application/json", ".bin": "application/octet-stream",
+               ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".mp3": "audio/mpeg",
+               ".ogg": "audio/ogg", ".wav": "audio/wav", ".js": "text/javascript"}
 #: The public site's `site-config.js` (the tree's own offers multiplayer).
 PUBLIC_SITE_CONFIG = """// Written by deploy_list.py --site for the public site: no room server.
 export const SITE = Object.freeze({ multiplayer: false });
@@ -457,22 +465,35 @@ SITE_HEADERS = """/textures/*
 """
 
 
-def write_site(manifest: dict, tools: Path, out: Path, aliases_path: Path) -> dict:
+def split_file(source: Path, out: Path, rel: str, part_bytes: int = PART_BYTES) -> list[str]:
+    """`source` written under `out` as `<rel>.part0`, `<rel>.part1`, ... each at
+    most `part_bytes`; the parts' paths, in order. Joined, they are `source`."""
+    parts = []
+    with open(source, "rb") as handle:
+        while chunk := handle.read(part_bytes):
+            name = f"{rel}.part{len(parts)}"
+            target = out / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(chunk)
+            parts.append(name)
+    return parts
+
+
+def write_site(manifest: dict, tools: Path, out: Path, aliases_path: Path,
+               split_path: Path | None = None, part_bytes: int = PART_BYTES) -> dict:
     """The upload folder: every canonical file hard-linked under `out`, the
-    public `site-config.js`, and the alias table beside the Worker."""
+    public `site-config.js`, and the alias table beside the Worker. A file
+    whose shipped bytes (a glb's gzip twin, else the file) pass `part_bytes`
+    goes up in parts, listed in `split_path` for the Worker to join."""
     root = tools / manifest["viewer"]
     canonical = manifest["canonical"]
-    src = lambda rel: Path(manifest.get("sources", {}).get(rel) or (root / rel))
-    big = [rel for rel in canonical if src(rel).stat().st_size > MAX_ASSET_BYTES]
-    if big:
-        raise SystemExit(f"over the {MAX_ASSET_BYTES >> 20} MiB asset limit: {', '.join(big)}")
-    if len(canonical) > MAX_ASSET_FILES:
-        raise SystemExit(f"{len(canonical):,} files is over the {MAX_ASSET_FILES:,}-file deploy limit")
     if out.exists():
         import shutil
         shutil.rmtree(out)
     out.mkdir(parents=True)
     gz = 0
+    split = {}
+    files = 0
     for rel in canonical:
         source = Path(manifest.get("sources", {}).get(rel) or (root / rel)).resolve()
         target = out / rel
@@ -486,14 +507,27 @@ def write_site(manifest: dict, tools: Path, out: Path, aliases_path: Path) -> di
             glbgz.ensure(source)
             source, target = glbgz.gz_path(source), out / f"{rel}.gz"
             gz += 1
+        if source.stat().st_size > part_bytes:
+            shipped = target.relative_to(out).as_posix()
+            parts = split_file(source, out, shipped, part_bytes)
+            split[rel] = {"parts": parts, "bytes": source.stat().st_size,
+                          "type": SPLIT_TYPES.get(Path(rel).suffix.lower(), "application/octet-stream"),
+                          "encoding": "gzip" if shipped.endswith(".glb.gz") else None}
+            files += len(parts)
+            continue
+        files += 1
         try:
             os.link(source, target)
         except OSError:
             import shutil
             shutil.copy2(source, target)
+    if files > MAX_ASSET_FILES:
+        raise SystemExit(f"{files:,} files is over the {MAX_ASSET_FILES:,}-file deploy limit")
     (out / "_headers").write_text(SITE_HEADERS)
     aliases_path.write_text(json.dumps(manifest["aliases"], separators=(",", ":")) + "\n")
-    return {"files": len(canonical), "aliases": len(manifest["aliases"]), "gzipped": gz}
+    if split_path is not None:
+        split_path.write_text(json.dumps(split, indent=1, sort_keys=True) + "\n")
+    return {"files": files, "aliases": len(manifest["aliases"]), "gzipped": gz, "split": split}
 
 
 def stage(manifest: dict, tools: Path, out: Path) -> int:
@@ -520,6 +554,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-remote-cache", action="store_true",
                     help="leave out the files only mesh.bfstats.io has (serve_viewer.py's cache)")
     ap.add_argument("--stage", default=None, help="also write a tree of links here, to serve and test")
+    ap.add_argument("--part-mib", type=float, default=PART_BYTES / 2**20,
+                    help="split a shipped file past this many MiB (default 24; smaller only to test the join)")
     ap.add_argument("--site", default=None,
                     help="also write the upload folder here (under tools/bf1942-models), and deploy/aliases.json")
     args = ap.parse_args(argv)
@@ -549,9 +585,12 @@ def main(argv: list[str] | None = None) -> int:
         n = stage(manifest, HERE, Path(args.stage))
         print(f"  staged {n:,} links under {args.stage}")
     if args.site:
-        done = write_site(manifest, HERE, HERE / args.site, HERE / "deploy" / "aliases.json")
+        done = write_site(manifest, HERE, HERE / args.site, HERE / "deploy" / "aliases.json",
+                          HERE / "deploy" / "split.json", int(args.part_mib * 2**20))
         print(f"  upload folder: {done['files']:,} files under {args.site}, "
               f"{done['aliases']:,} aliases in deploy/aliases.json, {done['gzipped']:,} glbs as .gz")
+        for rel, info in done["split"].items():
+            print(f"  split: {rel} ({info['bytes'] / 2**20:.1f} MiB shipped) in {len(info['parts'])} parts")
     return 0
 
 
