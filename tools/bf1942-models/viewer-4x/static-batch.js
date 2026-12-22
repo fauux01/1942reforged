@@ -224,6 +224,9 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
   mesh.layers.mask = list[0].layers.mask;
   mesh.matrixAutoUpdate = false;
   mesh.userData.staticMerge = true;
+  // The trees' depth copies cast nothing (tree-foliage.js `addDepthChild`), merged or not: the sun's pass has no cut-out
+  // for them, so each leaf's card fell on the ground as a solid black square.
+  if (own(list[0].material)?.userData?.treeDepth) mesh.userData.noCast = true;
   for (const mem of members) { mem.mask = mem.mesh.layers.mask; mem.mesh.layers.set(layer); }
   // A merge reaches over the level (`cell`), so its own bounds are in nearly every view: drawn when one of its drawn
   // members is (three.webgpu.js patch #31). The one that answered last is asked first. Leaf sprites grow past their

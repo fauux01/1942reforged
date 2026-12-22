@@ -220,3 +220,11 @@ showed worst. On WebGPU, `createSpriteNode` now draws a leaf fully solid whereve
 `TREE_DEPTH.alpha` (`leaf.solid`). Leaf and depth now always agree. Below the cut the leaf stays
 soft, and the mip boost and sharpening are unchanged. Checked on WebGPU: Philippines at 3 m and 9 m,
 Gavutu's bush, and a Bocage birch at about 15 m. The WebGL path is untouched.
+
+## Black squares for shadows (2026-12-22)
+
+Reported: leafy trees' shadows had turned into big black blobs. The depth copies (`TREE_DEPTH`) are marked `effect`, so none casts. Merging the trees (`static-batch.js`, the same day) made new meshes without that mark, and the sun's pass has no cut-out for their material, so every leaf's card fell as a solid square. A merge of depth copies now carries `noCast`.
+
+Compared with `?staticbatch=0` (no merging) on Bocage, Gavutu and Gavutu_night: the same shadows. `test_static_batch.py` holds it, and fails without the fix. The cut-out for branch cards and other alpha-tested casters (`cutShadow`) is as it was.
+
+Leaf sprites cast no live shadow, before or after: trunks and branches do, and the soft patch under a crown is baked into the level. Leaf-shaped live shadows would need a cut-out of their own in the sun's pass; not built.

@@ -144,6 +144,41 @@ Built whole, behind `?drawthread=1`, off by default. "What the real build needs"
 - r169 fails a whole pass if an occlusion query is ended that was never begun (the sea's, when its shader is still being made). Fixed under the switch only; today's drawing has the same code.
 - r169 makes a disposed texture again under the same generation number, so the other materials that share it keep the destroyed one and the frame is not submitted. Today's drawing has this too. Reduced under the switch, not gone: a change of level inside the page gave 69 card errors today; with the thread 6, 16 and 46 in three runs. They pass, and the level draws right.
 
+### On a real screen (2026-12-22, after the first deploy): no gain worth having
+
+The numbers under "Speed" below are from a headless browser. In a visible Chrome window on the 120 Hz screen, with normal display timing (1728x998 at 2x, render scale 75 %), late on Gavutu by day with 63 bots:
+
+| | fps, one fight each | page work, median |
+|---|---|---|
+| today | 44, 49, 46 | 18-20 ms |
+| `drawthread=1` | 45 | 19.7 ms |
+
+A player reported 40 fps with and without it. **A headless number is no verdict: measure in a window.**
+
+Where a frame goes, today, from a trace and a CPU profile of the same runs:
+
+- The page's thread is 99 % busy and runs frames back to back. Garbage collection, layout and paint are under 1 ms a frame together. No hot function had been thrown out of the fast compiler.
+- The graphics card depends on the scene. Normal display timing, one run each, a few seconds a setting (`bench.js` phases):
+
+  | | everything on (start, end) | half resolution | effects, shadows, bots and bot AI off, half resolution |
+  |---|---|---|---|
+  | no bots | 90, 90 fps | 114 | 113 |
+  | 63 bots, late | 49, 55 fps | 53 | 65 |
+
+  With nothing going on, the pixels decide whether a frame makes the 8.3 ms refresh. (Uncapped, half the resolution gave 114 against 98-109.) In a fight they change nothing that shows over the drift, and the last column is the page's own work. "Device Utilization" reads 97 % in the empty map and 65 % in the fight; it is not a cost. A weaker card or a larger screen was not measured.
+- Late in the fight a frame's work is 17-19 ms, just over two refreshes of a 120 Hz screen, so p90 is a third refresh (25 ms). On a 60 Hz screen the next step after 16.7 is 33 ms; not measured.
+- The same map with no bots: 7.2 ms of page work. With 63 bots about 19. Neither has one culprit: the ten heaviest functions are 36 % of the time, the top hundred 71 %.
+- About 10 of the 19 ms are three.js and what is built round it drawing on the page's thread (issuing draws 3.7, matrices 2.7, the scene walks 1.9). This build moved only the last step, the calls to the card.
+
+What would do it, inside one late fight in the same window (`prototype/ceiling.js`), milliseconds between frames:
+
+| | mean | median | p90 | p99 |
+|---|---|---|---|---|
+| today | 18.5 | 18.5 | 21.5 | 25.2 |
+| nothing drawn on the page, the scene's changes posted to a busy worker | 12.2 | 11.5 | 15.9 | 18.4 |
+
+So three.js itself has to run in the worker, on its own copy of the scene. That is an upper bound: no picture was drawn in that test, so the card's share is not in it, nor a slower processor.
+
 ### Speed
 
 Gavutu, 63 bots, uncapped, 1728x1000 at 2x in a headless browser, 22 s after two minutes of play. Separate fights, today and the thread in turn:

@@ -176,4 +176,4 @@ Item 2 is in ([crowd-soldiers](../crowd-soldiers/README.md)). It takes a late fr
 
 ## Drawing thread prototyped: a third off a late frame (2026-12-22)
 
-Item 1 has a working prototype ([drawing-thread](../drawing-thread/README.md)). Inside one late fight the page went from 48 to about 70 fps uncapped, with the worker held to about today's drawing cost. p90 is still over 16.7 ms. The graphics card is busy about 10 ms a frame with the full picture, so it has room.
+Item 1 has a working prototype ([drawing-thread](../drawing-thread/README.md)). Inside one late fight the page went from 48 to about 70 fps uncapped, with the worker held to about today's drawing cost. p90 is still over 16.7 ms. The graphics card is busy about 10 ms a frame with the full picture, so it has room. **Built, and on a real screen it gained nothing worth having (2026-12-22): 45 fps against 44-49.** Only the calls to the card moved; three.js still runs on the page's thread. Resolution matters in an empty level (90 to 114 fps at half), not in a 63-bot fight. The measurements are in that README.

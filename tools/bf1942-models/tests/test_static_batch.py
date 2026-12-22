@@ -118,6 +118,12 @@ class StaticBatchTests(unittest.TestCase):
             self.assertTrue(piece["cast"])
             self.assertFalse(piece["merged"])
 
+    def test_a_merge_of_tree_depth_copies_casts_no_shadow(self):
+        # Merged, they lost the mark that keeps them out of the sun's pass, which has no cut-out for them: every
+        # leaf's card fell on the ground as a solid black square (2026-12-22).
+        self.assertEqual({"flag": False, "rule": False}, self.out["treeDepth"]["leaves"])
+        self.assertEqual({"flag": True, "rule": True}, self.out["treeDepth"]["fence"])
+
 
 if __name__ == "__main__":
     unittest.main()

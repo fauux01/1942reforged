@@ -138,6 +138,27 @@ out.keys = { samePicture: materialKey(wallA) === materialKey(wallB), otherPictur
   out.turns = turns;
 }
 
+// The trees' depth copies (tree-foliage.js `addDepthChild`): marked `effect` so none casts, and their merge must not
+// either (each leaf's card was a solid square on the ground). A plain cut-out beside them still does.
+{
+  const yard = new THREE.Group(); yard.updateMatrixWorld = yard.updateMatrixWorld;
+  const leaf = new THREE.MeshBasicMaterial({ alphaTest: 0.5 }); leaf.name = 'sprite_1 depth'; leaf.userData.treeDepth = true;
+  const fence = new THREE.MeshBasicMaterial({ alphaTest: 0.5 }); fence.name = 'fence';
+  for (const [mat, x] of [[leaf, 0], [fence, 1]]) for (let i = 0; i < 4; i++) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(), mat); m.position.set(i, 0, x * 3); m.castShadow = mat === fence;
+    if (mat === leaf) m.userData.effect = m.userData.treeDepth = true;
+    yard.add(m);
+  }
+  const yardScene = new THREE.Scene(); yardScene.add(yard); yardScene.updateMatrixWorld(true);
+  const rule = o => !(o.userData?.shadowMerged || o.userData?.noCast || o.userData?.effect); // gfx-lab.js `casts`
+  const b = createStaticBatch({ scene: () => yardScene, camera: () => new THREE.PerspectiveCamera(),
+    renderer: () => ({ compileAsync: () => Promise.resolve() }), root: () => yard, casts: () => rule, shadowLayer: 27 });
+  b.sync(); b.sync(); b.sync();
+  const merged = yardScene.children.find(o => o.name === 'static-merges').children.filter(o => o.userData.staticMerge);
+  out.treeDepth = Object.fromEntries(merged.map(o => [o.material.userData.treeDepth ? 'leaves' : 'fence', { flag: o.castShadow, rule: rule(o) }]));
+  b.dispose();
+}
+
 batch.dispose();
 out.afterDispose = trench.map(m => ({ layer: m.layers.mask, cast: m.castShadow, merged: !!m.userData.shadowMerged }));
 console.log(JSON.stringify(out));
