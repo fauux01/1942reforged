@@ -484,6 +484,9 @@ export function createStaticBatch(page) {
       eye.copy(p);
       for (const l of lods) {
         if (l.lod.autoUpdate !== false) l.lod.update(cam);
+        // Local mod (features/drawing-thread): its rungs only where `lod.update` (level-statics.js) picked again.
+        const pick = l.lod.__pick;
+        if (pick && globalThis.__bfFlat.lods !== false) { if (pick.turn === l.turn) continue; l.turn = pick.turn; }
         const now = rungs(l.lod);
         if (now !== l.shows) { l.shows = now; for (const mem of l.members) check(mem); }
       }

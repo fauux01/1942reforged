@@ -110,3 +110,70 @@ The target is a main-thread p99 under about 14 ms on the owner's machine, not th
   - `--profile --cpuprofile <file>`.
 - `?benchtrace` in `--params`: the per-frame trace, and every timed part of frames over 18 ms (bench.js).
 - Fixed this session: lag spikes from `bot-merge.js` (a pixel read-back, then WebGPU shader builds per bone count). Remaining spikes: first-time shader builds on WebGPU, and corpse batching (webgpu-renderer/README.md, round 4).
+
+## Why the bench says 55-60 and play says 30 (2026-12-22, Gavutu)
+
+**The benches measured the easy first minute.** The cost of a frame grows through a match. Gavutu day, 63 bots, a spawned player kept in the fight (`--play`), full-screen Retina, M1 Max, three separate matches:
+
+| minute of the match | fps | JS a frame |
+|---|---|---|
+| first 30 s | 54-59 | 15-17 ms |
+| 2 | 44-49 | 19-21 ms |
+| 3-5 | 32-46 | 20-27 ms |
+
+Ruled out as the cause: resolution (half the pixel ratio changed the frame by under 0.3 ms), vsync, sound, Brave against Chrome (headless), a visible window, bot skill, a stale site, thermal throttling (no warning, and a fixed calculation timed every 10 s stayed flat). Two benches at once cost about 8 fps, not 25.
+
+It is more work, not a slower machine: the parts that do the same thing every frame stay flat (HUD, cameras, `afterSim`), the parts that follow the fight grow. Means a frame, first 40 s against the last 50 s of one five-minute match:
+
+| part | early | late |
+|---|---|---|
+| draw | 8.4 | 10.9 |
+| world step (`w:players`, the men's own ticks, is 1.3 -> 2.4 of it) | 1.9 | 3.5 |
+| bot visuals | 1.35 | 2.2 |
+| present | 1.5 | 2.2 |
+| AI on the page | 0.8 | 1.3 |
+
+Men in vehicles fell from 31 to 11 meanwhile: more men on foot, each a walking body, an animated rig and a draw, is the likely driver (not proven).
+
+**So judge a change on minutes 2-5, not the first**: `bench_63.mjs --play --size 1728x1000 --dpr 2 --secs 240`, or a pair switched inside one late fight. Separate matches differ by up to 10 fps at the same minute.
+
+### What is left with nothing on screen
+
+Switched off in a fight of 17.5-21 ms a frame, three tries each:
+
+| off | saves |
+|---|---|
+| the whole scene | 7-8 ms (about 11 ms stays) |
+| sun shadow redraw | 0.6-1.2 ms |
+| soldiers | 0-4 ms, not resolved by three tries |
+| effects | 0.3-2.4 ms, not resolved |
+| half the pixel ratio, grass | nothing measurable |
+
+Of about 36,000 scene objects late in the match, 14,300 are the soldiers' (about 225 a man). A man past 7-15 m is one draw, but with every part's full geometry and his full skeleton (`bot-merge.js`).
+
+### The budget at 60
+
+The world and the AI tick at 30 Hz, so their share of a frame falls as fps rises. The late column at 60 fps is about 20.7 ms; a frame has about 15 to spend, and p90 is about 5 ms over the median. Estimates, not measurements:
+
+| build | a late frame | fits? |
+|---|---|---|
+| lower graphics settings | ~19-20 ms | no |
+| crowd soldiers alone (item 2) | ~16-18 ms | no |
+| world step in a worker alone | ~18 ms | no |
+| both of those | ~13-15 ms | the median, barely |
+| drawing on its own thread (item 1) | ~12 ms drawing beside ~9 ms game | yes; the largest and riskiest job |
+
+- Order: crowd soldiers first. It helps alone, and it takes 14,000 objects out of what a drawing thread would have to mirror.
+- Crowd soldiers need hit capsules without the drawn rig: `capsulesOf` (bot-visuals.js) reads the bones, so a far man without them could not be shot.
+- `features/perf-2026-12-22` put a simulation thread at 2 ms at best, from a world step of 2.2 ms. Late in a match it is 3.5-5.
+- Shared memory between threads needs cross-origin isolation headers, which neither the site nor the local server sends today.
+
+Seen on the way, not looked into: the page error `Bindings._update: binding should be available: NodeSampledTexture false CanvasTexture`, twice in a five-minute match.
+
+## Crowd soldiers built: 1.1 ms (2026-12-22)
+
+Item 2 is in ([crowd-soldiers](../crowd-soldiers/README.md)). It takes a late frame from 20.3 to 19.2 ms (1.08 ±0.22), not the 3-5 ms the budget table above assumed. So that table's "both of those" row no longer reaches 60: with the measured saving it is about 16-17 ms. Drawing on its own thread (item 1) is the one build left whose estimate fits.
+
+## Drawing thread prototyped: a third off a late frame (2026-12-22)
+
+Item 1 has a working prototype ([drawing-thread](../drawing-thread/README.md)). Inside one late fight the page went from 48 to about 70 fps uncapped, with the worker held to about today's drawing cost. p90 is still over 16.7 ms. The graphics card is busy about 10 ms a frame with the full picture, so it has room.

@@ -2,6 +2,7 @@
 // WebGPURenderer, unless `?renderer=webgl` or the browser has no WebGPU, which
 // build the WebGLRenderer the page always used.
 import * as THREE from './vendor/three.module.js';
+import { DRAW_THREAD, startDrawingThread } from './drawing-thread.js';
 
 export const GPU = typeof location !== 'undefined' && typeof navigator !== 'undefined' && !!navigator.gpu
   && new URLSearchParams(location.search).get('renderer') !== 'webgl';
@@ -18,7 +19,9 @@ export async function createRenderer(opts) {
   const forceWebGL = new URLSearchParams(location.search).get('gpubackend') === 'webgl';
   // `?gputime=1`: GPU timestamps per render pass (features/bot-fight-performance).
   const trackTimestamp = new URLSearchParams(location.search).get('gputime') === '1';
-  const r = new THREE.WebGPURenderer({ ...opts, forceWebGL, trackTimestamp });
+  // `?drawthread=1` (drawing-thread.js, features/drawing-thread): the card behind a second thread; as ever where it can't.
+  const thread = DRAW_THREAD.on && !forceWebGL ? await startDrawingThread() : null;
+  const r = new THREE.WebGPURenderer({ ...opts, forceWebGL, trackTimestamp, ...(thread && { canvas: thread.canvas, device: thread.device, context: thread.context }) });
   await r.init();
   console.info('[gpu] backend:', backendName(r));
   shimWebGlApi(r);

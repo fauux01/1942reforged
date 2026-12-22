@@ -58,19 +58,28 @@ let depthMat = null, frame = 0;
 // `castShadow` (three.webgpu.js patch #18). A layer of its own for the casters (26) was vehicle-detail.js's merge layer,
 // and a caster's mask that was no longer 1 kept every parked hull from merging: 150 draws a frame on Wake.
 const castSeen = new WeakMap();
+// Local mod (features/drawing-thread): the second and later looks over the whole scene (35,000 nodes, 7 ms once a second)
+// spread over the frames, `FLAG_STEP` nodes each; the stack holds what is left of this look.
+const flagStack = [], FLAG_STEP = 1500;
+let flagTurns = 0;
+function flagSome(scene) {
+  if (!flagStack.length) flagStack.push(scene);
+  for (let n = 0; n < FLAG_STEP && flagStack.length; n++) {
+    const obj = flagStack.pop();
+    if (obj.isMesh) flagCaster(obj);
+    for (const child of obj.children) flagStack.push(child);
+  }
+}
 const isTerrain = obj => { for (let n = obj; n; n = n.parent) if (n.userData?.kind === 'terrain' || /^terrainEdge/.test(n.name || '')) return true; return false; };
-function flagCasters(scene) {
-  scene.traverse(obj => {
-    if (!obj.isMesh) return;
-    // As gfx-lab.js's: the rule sets `castShadow` once a material, and what turns it off later is kept (static-batch.js
-    // merging a mesh into its cell's shadow merge, bot-visuals.js's near bodies, gore.js). A verdict of its own here
-    // drew every merged static a second time, about 180 of 390 draws a redraw on Berlin.
-    if (castSeen.get(obj) !== obj.material) {
-      castSeen.set(obj, obj.material);
-      obj.castShadow = isTerrain(obj) || casts(obj);
-      if (obj.castShadow) for (const m of [obj.material].flat()) if (m) m.shadowSide = THREE.DoubleSide; // a one-plane roof casts too
-    }
-  });
+function flagCasters(scene) { scene.traverse(obj => { if (obj.isMesh) flagCaster(obj); }); }
+function flagCaster(obj) {
+  // As gfx-lab.js's: the rule sets `castShadow` once a material, and what turns it off later is kept (static-batch.js
+  // merging a mesh into its cell's shadow merge, bot-visuals.js's near bodies, gore.js). A verdict of its own here
+  // drew every merged static a second time, about 180 of 390 draws a redraw on Berlin.
+  if (castSeen.get(obj) === obj.material) return;
+  castSeen.set(obj, obj.material);
+  obj.castShadow = isTerrain(obj) || casts(obj);
+  if (obj.castShadow) for (const m of [obj.material].flat()) if (m) m.shadowSide = THREE.DoubleSide; // a one-plane roof casts too
 }
 /** The sun's map's value at a point: 1 - its distance along the sun / far, so the clear (0) is nothing there. */
 export const depthColour = () => THREE.vec4(THREE.float(1).sub(THREE.positionView.z.negate().div(SUN_SHADOW.far)), 0, 0, 1);
@@ -228,7 +237,9 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
     eye.addScaledVector(look.normalize(), r * 0.45);
   }
   cam.position.copy(eye).addScaledVector(toSun, SUN_SHADOW.far * 0.5);
-  if (now - flaggedAt > 1000) { flaggedAt = now; flagCasters(scene); } // about once a second, as the world fills
+  // About once a second, as the world fills.
+  if (globalThis.__bfFlat?.on && globalThis.__bfFlat.spread !== false && flagTurns >= 3) flagSome(scene);
+  else if (now - flaggedAt > 1000) { flaggedAt = now; flagTurns++; flagCasters(scene); }
   cam.layers.mask = mainCamera.layers.mask | (1 << 27);
   cam.bfCastersOnly = true;
   cam.up.set(0, 1, 0);

@@ -77,7 +77,7 @@ async function launch() {
     ...(process.platform === 'darwin' ? ['--use-angle=metal'] : []), '--ignore-gpu-blocklist',
     '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
     ...(flag('vsync') ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
-    '--autoplay-policy=no-user-gesture-required', `--window-size=${W},${H}`, '--force-device-scale-factor=1',
+    '--autoplay-policy=no-user-gesture-required', '--mute-audio', `--window-size=${W},${H}`, '--force-device-scale-factor=1',
     'about:blank'];
   const proc = spawn(CHROME, args, { stdio: 'ignore' });
   // The browser and its profile (some 300 MB of cached level) go with the run, however it ends. A timer did this once,

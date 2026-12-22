@@ -550,6 +550,8 @@ import { declaredBarrels, deviationIndex, inputDice } from './bot-deviation.js';
 import { inputRecoilRand } from './recoil.js';
 import { EffectLibrary, EffectPlayer } from './effects.js';
 import { BOT_MERGE } from './bot-merge.js';
+import { BOT_CROWD } from './bot-crowd.js';
+import { DRAW_THREAD } from './drawing-thread.js'; // Local mod (features/drawing-thread)
 import { DEFAULT_VOICE_BUDGET, EffectAudio } from './effect-audio.js';
 import { PassingRounds } from './passing-rounds.js';
 import { chooseAntialias, storedAntialias } from './render-antialias.js';
@@ -6097,7 +6099,11 @@ function hideLateFx() {
  *  the fog's colour. Looked at once a material. */
 const lateFogTagged = new WeakSet();
 function tagLateFog(root) {
-  root.traverse(obj => {
+  // Local mod (features/drawing-thread): off three's kept lists where there are some, what is under something hidden left
+  // for when it shows.
+  const each = globalThis.__bfFlat?.on && globalThis.__bfFlat.spread !== false && root.parent ? fn => globalThis.__bfFlat.each(root, fn) : fn => root.traverse(fn);
+  each(obj => {
+    if (obj.material && !Array.isArray(obj.material) && lateFogTagged.has(obj.material)) return;
     for (const m of [obj.material].flat()) {
       if (!m || lateFogTagged.has(m)) continue;
       lateFogTagged.add(m);
@@ -7302,6 +7308,7 @@ if (params.has('shots')) window.__worldCounts = worldCounts;
 // Local mod (bench.js): the diagnostics panel's one-minute benchmark.
 // A new kit's merged material compiled and its atlas uploaded before a far man is drawn with it (bot-merge.js `prepare`).
 BOT_MERGE.prepare = mesh => level.warmSubtree(mesh);
+if (renderer.backend?.isWebGPUBackend) BOT_CROWD.renderer = renderer;
 const makeBench = () => createBench({
   renderer, resize, postFx, GFX: gfxSettings, scene, referee, pacer: framePacing,
   // The A/B run's switches (bench.js `startAB`): the draw-call savings worth
@@ -7426,6 +7433,8 @@ const gpuTimer = (() => {
   };
 })();
 const mainLoop = (time) => {
+  // Local mod (drawing-thread.js): the page `DRAW_THREAD.ahead` pictures ahead of the card waits for it; its clock runs on.
+  if (DRAW_THREAD.live?.busy()) return;
   // The callback's vsync time stamp, on the same clock as performance.now().
   const paceAt = Number.isFinite(time) && time > 0 ? time : performance.now();
   // A callback off the beat draws nothing and leaves the clock alone, so the

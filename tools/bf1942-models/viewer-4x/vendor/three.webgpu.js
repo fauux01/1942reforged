@@ -7128,6 +7128,231 @@ function bfKidsOf( object ) {
 
 }
 
+// Local patch #35 (features/drawing-thread, only under `?drawthread=1`; `&flat=0` leaves it out): what a pass over the scene
+// can draw, kept in flat lists. `_projectObject` visited 11,000 nodes a pass to find some 200 draws. Here every child of a
+// wide node (and the wide node) keeps the meshes under it, and only a node something changed under is walked again: a
+// child added or taken, a layer, or `visible` on an object that has children (an accessor below). A mesh without children
+// is always in the list and its own `visible` is read as it is drawn. `BF_FLAT.check` compares every pass with the walk.
+const BF_FLAT = globalThis.__bfFlat = { on: typeof location !== 'undefined' && /[?&]drawthread=1/.test( location.search ) && ! /[?&]flat=0/.test( location.search ),
+	use: true, lean: true, stores: typeof location !== 'undefined' && /[?&]drawthread=1/.test( location.search ) && ! /[?&](flat|stores)=0/.test( location.search ), store: true, check: typeof location !== 'undefined' && /[?&]flatcheck=1/.test( location.search ), passes: 0, bad: 0, first: null, builds: 0, built: 0, gone: 0 };
+const BF_WIDE = 16;
+
+/** Something under `object` (or it) changed: its node and every one over it are walked again. All the way up: a node with no
+ *  list may be one its parents left out for having nothing to draw. */
+function bfStale( object ) {
+
+	for ( let o = object; o !== null; o = o.parent ) o._bfList = null;
+
+}
+
+/** `fn` for every drawable under `root` that is not under something hidden, off the kept lists. */
+BF_FLAT.each = function each( root, fn ) {
+
+	if ( root.isMesh === true || root.isPoints === true || root.isLine === true || root.isSprite === true ) fn( root );
+	if ( root.children.length === 0 ) return;
+	let list = root._bfList;
+	if ( list === null || list.epoch !== BF_WALK.epoch ) list = bfListOf( root );
+	for ( let i = 0, a = list.objects; i < a.length; i ++ ) fn( a[ i ] );
+	for ( let i = 0, a = list.subs; i < a.length; i ++ ) each( a[ i ], fn );
+
+};
+
+function bfListOf( node ) {
+
+	BF_FLAT.builds ++;
+	const list = { epoch: BF_WALK.epoch, objects: [], groups: [], lods: [], subs: [], subGroups: [] };
+	node._bfNode = true;
+	bfCollect( node, null, list, node.children.length > BF_WIDE );
+	BF_FLAT.built += list.objects.length;
+	return node._bfList = list;
+
+}
+
+function bfCollect( node, group, list, wide ) {
+
+	const children = node.children;
+
+	for ( let i = 0, l = children.length; i < l; i ++ ) {
+
+		const o = children[ i ];
+
+		if ( o.children.length === 0 ) {
+
+			if ( ( o.isMesh === true || o.isPoints === true || o.isLine === true || o.isLight === true || o.isSprite === true ) && ( o.layers._mask & BF_WALK.seen ) !== 0 ) { list.objects.push( o ); list.groups.push( group ); }
+
+		} else if ( o._visible === true && bfHasDraws( o ) ) {
+
+			if ( wide || o._bfNode === true || o.children.length > BF_WIDE ) { o._bfNode = true; list.subs.push( o ); list.subGroups.push( group ); if ( o.isLOD === true ) list.lods.push( o ); }
+			else bfInto( o, group, list );
+
+		}
+
+	}
+
+}
+
+/** `o` itself, then what is under it. */
+function bfInto( o, group, list ) {
+
+	if ( o.isLOD === true ) list.lods.push( o );
+	else if ( o.isMesh === true || o.isPoints === true || o.isLine === true || o.isLight === true || o.isSprite === true ) { list.objects.push( o ); list.groups.push( group ); }
+	bfCollect( o, o.isGroup === true ? o : group, list, false );
+
+}
+
+// Local patch #36 (features/drawing-thread): what of the world is shown now, kept as it changes. A child of the scene
+// (`top`) has a store: every drawable under it that is shown, all the way up (the top's own `visible` is asked a pass,
+// drawLateFx hides them all), with its bounds in the world in one array. A pass reads that array; before, it went over
+// 2,100 nodes and 4,000 meshes to find the 650 worth a look. Kept by: `visible`, a layer, a child added or taken, and a
+// matrix worked out anew (its bounds are measured again at their next look). What writes `matrixWorld` by hand sits under
+// other tops than the level's root and its batches; theirs are measured every pass.
+const BF_STILL_TOPS = new Set( [ 'static-merges' ] ); // not rest-batch: it writes its merge anew as things come to rest
+
+let _bfSphere = null; // made at its first use: Sphere is an earlier class, but its vectors are not needed without the switch
+
+/** `o`'s bounds in the world into `at`; the radius Infinity for what is never left out of view. */
+function bfMeasure( o, at, k ) {
+
+	if ( o.frustumCulled === false || o.isSprite === true ) { at[ k ] = at[ k + 1 ] = at[ k + 2 ] = 0; at[ k + 3 ] = Infinity; return; }
+
+	_bfSphere ??= new Sphere();
+	if ( o.boundingSphere !== undefined ) { if ( o.boundingSphere === null ) o.computeBoundingSphere(); _bfSphere.copy( o.boundingSphere ); }
+	else { const g = o.geometry; if ( g.boundingSphere === null ) g.computeBoundingSphere(); _bfSphere.copy( g.boundingSphere ); }
+
+	_bfSphere.applyMatrix4( o.matrixWorld );
+	at[ k ] = _bfSphere.center.x; at[ k + 1 ] = _bfSphere.center.y; at[ k + 2 ] = _bfSphere.center.z; at[ k + 3 ] = _bfSphere.radius;
+
+}
+
+class BfStore {
+
+	constructor( top ) {
+
+		this.top = top; this.objects = []; this.groups = []; this.shapes = []; this.at = new Float64Array( 256 );
+		this.lods = []; this.lights = null; this.epoch = BF_WALK.epoch; this.still = false; this.asked = 0; this.turn = 0;
+
+	}
+
+	add( o ) {
+
+		if ( o.isLight === true ) { this.lights = null; return; }
+		const list = o.isLOD === true ? this.lods : this.objects;
+		o._bfSlot = list.length; o._bfStore = this;
+		list.push( o );
+		if ( list === this.lods ) return;
+		let g = o.parent; while ( g !== null && g.isGroup !== true ) g = g.parent;
+		this.groups.push( g ); this.shapes.push( null );
+		if ( this.at.length < list.length * 4 ) { const at = new Float64Array( this.at.length * 2 ); at.set( this.at ); this.at = at; }
+		this.at[ o._bfSlot * 4 + 3 ] = - 1;
+
+	}
+
+	take( o ) {
+
+		if ( o.isLight === true ) { this.lights = null; return; }
+		const list = o.isLOD === true ? this.lods : this.objects, i = o._bfSlot, last = list.length - 1, end = list[ last ];
+		if ( i !== last ) {
+
+			list[ i ] = end; end._bfSlot = i;
+			if ( list === this.objects ) { this.groups[ i ] = this.groups[ last ]; this.shapes[ i ] = this.shapes[ last ]; this.at.copyWithin( i * 4, last * 4, last * 4 + 4 ); }
+
+		}
+
+		list.length = last;
+		if ( list === this.objects ) this.groups.length = this.shapes.length = last;
+		o._bfSlot = - 1; o._bfStore = null;
+
+	}
+
+	/** The lights shown, in the order a walk finds them: a changed order is another shader. */
+	getLights() {
+
+		if ( this.lights === null ) {
+
+			const found = this.lights = [], look = o => { if ( o._bfShown === false ) return; if ( o.isLight === true ) found.push( o ); for ( let i = 0; i < o.children.length; i ++ ) look( o.children[ i ] ); };
+			look( this.top );
+
+		}
+
+		return this.lights;
+
+	}
+
+}
+
+const bfDraws = o => o.isMesh === true || o.isPoints === true || o.isLine === true || o.isSprite === true || o.isLight === true || o.isLOD === true;
+
+/** `o` and what is under it, given whether its parent is shown. */
+function bfShow( o, over, store ) {
+
+	const shown = over && ( o._visible || o === store.top ), was = o._bfShown;
+	if ( shown === was && shown === false ) return;
+	o._bfShown = shown;
+
+	if ( bfDraws( o ) ) {
+
+		const kept = o._bfSlot !== - 1 || ( o.isLight === true && was ), keep = shown && ( o.layers._mask & BF_WALK.seen ) !== 0;
+		if ( keep && ! kept ) store.add( o ); else if ( kept && ! keep ) ( o._bfStore ?? store ).take( o );
+
+	}
+
+	if ( shown === was ) return;
+	for ( let i = 0, c = o.children; i < c.length; i ++ ) bfShow( c[ i ], shown, store );
+
+}
+
+/** A shown object's layer changed: in or out of its store. */
+function bfMasked( o ) {
+
+	if ( bfDraws( o ) === false ) return;
+	const store = o.parent !== null && o.parent._bfRoot === true ? o._bfTop : bfStoreOf( o );
+	if ( o.isLight === true ) { store.lights = null; return; }
+	const kept = o._bfSlot !== - 1, keep = ( o.layers._mask & BF_WALK.seen ) !== 0;
+	if ( keep && ! kept ) store.add( o ); else if ( kept && ! keep ) store.take( o );
+
+}
+
+function bfStoreOf( o ) {
+
+	let top = o;
+	while ( top.parent !== null && top.parent._bfRoot !== true ) top = top.parent;
+	return top.parent === null ? null : top._bfTop;
+
+}
+
+/** `o`'s own `visible` or layer changed, or it was hung under another. */
+function bfShowAgain( o ) {
+
+	const parent = o.parent;
+	if ( parent === null || parent._bfRoot === true || parent._bfShown === false ) return;
+	bfShow( o, true, bfStoreOf( o ) );
+
+}
+
+function bfHung( parent, o ) {
+
+	if ( parent._bfRoot === true ) { o._bfTop = new BfStore( o ); bfShow( o, true, o._bfTop ); }
+	else if ( parent._bfShown === true ) bfShow( o, true, bfStoreOf( o ) );
+
+}
+
+function bfTaken( parent, o ) {
+
+	if ( parent._bfRoot === true ) { if ( o._bfTop !== null ) bfShow( o, false, o._bfTop ); o._bfTop = null; }
+	else if ( o._bfShown === true ) bfShow( o, false, bfStoreOf( parent ) );
+
+}
+
+/** A layer no camera had before: every store is made again. */
+function bfStoreAnew( store ) {
+
+	const top = store.top;
+	bfShow( top, false, store );
+	store.epoch = BF_WALK.epoch;
+	bfShow( top, true, store );
+
+}
+
 class Layers {
 
 	constructor( owner = null ) {
@@ -7147,7 +7372,7 @@ class Layers {
 
 		if ( value === this._mask ) return;
 		this._mask = value;
-		if ( this._owner !== null ) bfTouch( this._owner );
+		if ( this._owner !== null ) { bfTouch( this._owner ); if ( BF_FLAT.on ) { bfStale( this._owner ); if ( this._owner._bfShown === true ) bfMasked( this._owner ); } }
 
 	}
 
@@ -7302,6 +7527,7 @@ class Object3D extends EventDispatcher {
 		this._bfState = 0; // local patch #29
 		this._bfKids = null;
 		this._bfKidsEpoch = 0;
+		if ( BF_FLAT.on ) { this._visible = true; this._bfNode = false; this._bfList = null; this._bfWatch = null; this._bfShown = false; this._bfSlot = - 1; this._bfStore = null; this._bfRoot = false; this._bfTop = null; } // local patch #35
 		this.layers = new Layers( this );
 		this.visible = true;
 
@@ -7534,6 +7760,7 @@ class Object3D extends EventDispatcher {
 			object.parent = this;
 			this.children.push( object );
 			bfTouch( this );
+			if ( BF_FLAT.on ) { bfStale( this ); bfHung( this, object ); }
 
 			object.dispatchEvent( _addedEvent );
 
@@ -7572,6 +7799,7 @@ class Object3D extends EventDispatcher {
 			object.parent = null;
 			this.children.splice( index, 1 );
 			bfTouch( this );
+			if ( BF_FLAT.on ) { bfStale( this ); bfTaken( this, object ); }
 
 			object.dispatchEvent( _removedEvent );
 
@@ -7629,6 +7857,7 @@ class Object3D extends EventDispatcher {
 		object.parent = this;
 		this.children.push( object );
 		bfTouch( this );
+		if ( BF_FLAT.on ) { bfStale( this ); bfHung( this, object ); }
 
 		object.updateWorldMatrix( false, true );
 
@@ -7804,6 +8033,7 @@ class Object3D extends EventDispatcher {
 			}
 
 			this.matrixWorldNeedsUpdate = false;
+			if ( BF_FLAT.stores && this._bfSlot !== - 1 && this.isLOD !== true ) this._bfStore.at[ this._bfSlot * 4 + 3 ] = - 1; // local patch #36
 
 			force = true;
 
@@ -7846,6 +8076,8 @@ class Object3D extends EventDispatcher {
 				this.matrixWorld.multiplyMatrices( this.parent.matrixWorld, this.matrix );
 
 			}
+
+			if ( BF_FLAT.stores && this._bfSlot !== - 1 && this.isLOD !== true ) this._bfStore.at[ this._bfSlot * 4 + 3 ] = - 1; // local patch #36
 
 		}
 
@@ -8216,6 +8448,19 @@ class Object3D extends EventDispatcher {
 	}
 
 }
+
+if ( BF_FLAT.on ) Object.defineProperty( Object3D.prototype, 'visible', { configurable: true, enumerable: true, // local patch #35
+	get() { return this._visible; },
+	set( value ) {
+
+		if ( value === this._visible ) return;
+		this._visible = value;
+		if ( this._bfWatch !== null ) this._bfWatch.dirty = true; // static-batch.js, level-statics.js
+		if ( BF_FLAT.stores ) bfShowAgain( this );
+		if ( this.children !== undefined && this.children.length > 0 && this.parent !== null ) bfStale( this.parent );
+
+	}
+} );
 
 Object3D.DEFAULT_UP = /*@__PURE__*/ new Vector3( 0, 1, 0 );
 Object3D.DEFAULT_MATRIX_AUTO_UPDATE = true;
@@ -50073,6 +50318,8 @@ function bfQuiet( renderObject ) {
 	const e = object.matrixWorld.elements;
 	let q = renderObject.bfQuiet;
 	if ( q === undefined ) q = renderObject.bfQuiet = { e: e.slice(), version: - 1, opacity: 0, alphaTest: 0, n: 0 };
+	// Local patch #35: a texture let go (a muzzle flash's, muzzle-fx.js) while another draw still has it in its group.
+	if ( BF_FLAT.on && q.tex !== BF_FLAT.gone ) { q.tex = BF_FLAT.gone; q.n = 7; }
 	let same = ( ++ q.n & 7 ) !== 0 && q.version === material.version && q.opacity === material.opacity && q.alphaTest === material.alphaTest;
 	const k = q.e;
 	for ( let i = 0; i < 16; i ++ ) if ( k[ i ] !== e[ i ] ) { k[ i ] = e[ i ]; same = false; }
@@ -51963,6 +52210,32 @@ class Bindings extends DataMap {
 
 		renderObject.bfBound = true;
 
+		if ( BF_FLAT.on && BF_FLAT.lean ) {
+
+			// Local patch #35: the shared groups are the shader's own (`createBindings`), so once a render for all its draws.
+			const state = renderObject._nodeBuilderState;
+			let kept = renderObject.bfOwn;
+
+			if ( kept === undefined || kept.of !== bindings ) {
+
+				const isShared = g => g.bindings[ 0 ]?.groupNode?.shared === true;
+				kept = renderObject.bfOwn = { of: bindings, shared: bindings.filter( isShared ), own: bindings.filter( g => isShared( g ) === false ), quiet: bindings.filter( g => isShared( g ) === false && g.name !== 'object' ) };
+
+			}
+
+			if ( state.bfSharedAt !== renderId ) {
+
+				state.bfSharedAt = renderId;
+				for ( let i = 0, a = kept.shared; i < a.length; i ++ ) if ( a[ i ].bfRenderId !== renderId ) { a[ i ].bfRenderId = renderId; this._update( a[ i ], bindings ); }
+
+			}
+
+			for ( let i = 0, a = quiet ? kept.quiet : kept.own; i < a.length; i ++ ) this._update( a[ i ], bindings );
+
+			return;
+
+		}
+
 		for ( let i = 0; i < bindings.length; i ++ ) {
 
 			const bindGroup = bindings[ i ];
@@ -52048,6 +52321,20 @@ class Bindings extends DataMap {
 
 			} else if ( binding.isSampledTexture ) {
 
+				// Local patch #35: the same picture as at its last look, and nothing let go since.
+				if ( binding.bfGone === BF_FLAT.gone && BF_FLAT.lean && binding.version === binding.texture.version && binding.textureNode.value === binding.texture ) continue;
+
+				if ( BF_FLAT.on ) {
+
+					// Local patch #35: a picture let go and made again has the generation it had, so r169 noticed it at the first
+					// of its draws alone; the others kept a bind group with the destroyed texture, and the frame's submit failed.
+					const picture = binding.textureNode ? binding.textureNode.value : binding.texture;
+					if ( this.textures.get( picture ).initialized !== true ) this.textures.updateTexture( picture );
+					const made = backend.get( picture ).texture;
+					if ( binding.bfMade !== made ) { binding.bfMade = made; needsBindingsUpdate = true; }
+
+				}
+
 				if ( binding.needsBindingsUpdate( this.textures.get( binding.texture ).generation ) ) needsBindingsUpdate = true;
 
 				const updated = binding.update();
@@ -52071,6 +52358,8 @@ class Bindings extends DataMap {
 					needsBindingsUpdate = true;
 
 				}
+
+				if ( BF_FLAT.on && texture.isStorageTexture !== true && texture.isVideoTexture !== true && texture.isRenderTargetTexture !== true && texture.isDepthTexture !== true && binding.textureNode && binding.texture === texture && textureData.texture !== undefined && textureData.isDefaultTexture !== true ) binding.bfGone = BF_FLAT.gone;
 
 				if ( texture.isStorageTexture === true ) {
 
@@ -65574,6 +65863,7 @@ class Textures extends DataMap {
 
 	_destroyTexture( texture ) {
 
+		BF_FLAT.gone ++; // local patch #35
 		this.backend.destroySampler( texture );
 		this.backend.destroyTexture( texture );
 
@@ -66076,6 +66366,10 @@ class Nodes extends DataMap {
 	// Local patch #24: `updateForRender` with the nodes no object changes run once a render.
 	bfUpdateForRender( renderObject, quiet ) {
 
+		// Local patch #35: a draw whose own group is left as it is needs no node of its own asked.
+		const kept = quiet && BF_FLAT.on && BF_FLAT.lean ? renderObject._nodeBuilderState.bfSplit : undefined;
+		if ( kept && kept.perRender.length === 0 && kept.renderId === this.nodeFrame.renderId ) return;
+
 		const nodeFrame = this.getNodeFrameForRender( renderObject );
 		const state = renderObject.getNodeBuilderState();
 		const split = state.bfSplit || bfSplit( state );
@@ -66553,6 +66847,8 @@ const _drawingBufferSize = /*@__PURE__*/ new Vector2();
 const _screen = /*@__PURE__*/ new Vector4();
 const _frustum = /*@__PURE__*/ new Frustum();
 const _projScreenMatrix = /*@__PURE__*/ new Matrix4();
+// Local patch #35: for tests/test_drawing_lists.mjs, the view `_renderScene` sets before its walk.
+if ( BF_FLAT.check ) BF_FLAT.look = camera => _frustum.setFromProjectionMatrix( _projScreenMatrix.multiplyMatrices( camera.projectionMatrix, camera.matrixWorldInverse ), 2001 );
 const _vector4 = /*@__PURE__*/ new Vector4();
 
 class Renderer {
@@ -67185,7 +67481,8 @@ class Renderer {
 		const renderList = this._renderLists.get( scene, camera );
 		renderList.begin();
 
-		this._projectObject( scene, camera, 0, renderList );
+		if ( BF_FLAT.on && BF_FLAT.use && scene.isScene === true ) this._bfProjectScene( scene, camera, renderList );
+		else this._projectObject( scene, camera, 0, renderList );
 
 		renderList.finish();
 
@@ -67799,6 +68096,172 @@ class Renderer {
 	readRenderTargetPixelsAsync( renderTarget, x, y, width, height, index = 0, faceIndex = 0 ) {
 
 		return this.backend.copyTextureToBuffer( renderTarget.textures[ index ], x, y, width, height, faceIndex );
+
+	}
+
+	// Local patch #35: `_projectObject` over the kept lists. The scene's own children are asked every pass: a pass hides and
+	// shows them (map.html `drawLateFx`), and some scenes list another's by hand.
+	_bfProjectScene( scene, camera, renderList ) {
+
+		if ( scene.visible === false ) return;
+		if ( ( camera.layers._mask & ~ BF_WALK.seen ) !== 0 ) { BF_WALK.seen |= camera.layers._mask; BF_WALK.epoch ++; }
+
+		BF_FLAT.passes ++;
+
+		if ( BF_FLAT.stores && scene._bfRoot === false && scene.bfWorld === true && scene.children.length > 0 && scene.children[ 0 ].parent === scene ) {
+
+			scene._bfRoot = true;
+			for ( const o of scene.children ) bfHung( scene, o );
+
+		}
+
+		for ( let i = 0, children = scene.children; i < children.length; i ++ ) {
+
+			const o = children[ i ];
+			if ( o._visible === false ) continue;
+			if ( o._bfTop !== null && o.parent === scene && BF_FLAT.store ) { this._bfProjectStore( o._bfTop, camera, renderList ); continue; }
+			if ( bfHasDraws( o ) === false ) continue;
+
+			if ( o.isLOD === true || o.isSprite === true || o.isBundleGroup === true ) { this._projectObject( o, camera, 0, renderList ); continue; }
+
+			this._bfProjectOne( o, null, camera, renderList );
+			if ( o.children.length > 0 ) this._bfProjectNode( o, o.isGroup === true ? o : null, camera, renderList );
+
+		}
+
+		if ( BF_FLAT.check ) this._bfCheck( scene, camera, renderList );
+
+	}
+
+	_bfProjectStore( store, camera, renderList ) {
+
+		if ( store.epoch !== BF_WALK.epoch ) bfStoreAnew( store );
+		for ( let i = 0, a = store.lods; i < a.length; i ++ ) if ( a[ i ].autoUpdate === true && ( a[ i ].layers._mask & camera.layers._mask ) !== 0 ) a[ i ].update( camera );
+		for ( let i = 0, a = store.getLights(); i < a.length; i ++ ) if ( ( a[ i ].layers._mask & camera.layers._mask ) !== 0 ) renderList.pushLight( a[ i ] );
+
+		if ( store.still === false && store.asked -- <= 0 ) { store.asked = 60; store.still = BF_STILL_TOPS.has( store.top.name ) || store.top.children.some( o => o.name === 'spawners' || o.children.some( k => k.userData?.kind === 'spawners' ) || o.userData?.kind === 'spawners' ); }
+
+		const { objects, groups, shapes, at, still } = store, p = _frustum.planes, turn = store.turn ++ & 31;
+		const [ a, b, c, d, e, f ] = p;
+		const ax = a.normal.x, ay = a.normal.y, az = a.normal.z, aw = a.constant, bx = b.normal.x, by = b.normal.y, bz = b.normal.z, bw = b.constant,
+			cx = c.normal.x, cy = c.normal.y, cz = c.normal.z, cw = c.constant, dx = d.normal.x, dy = d.normal.y, dz = d.normal.z, dw = d.constant,
+			ex = e.normal.x, ey = e.normal.y, ez = e.normal.z, ew = e.constant, fx = f.normal.x, fy = f.normal.y, fz = f.normal.z, fw = f.constant;
+
+		for ( let i = 0, k = 0, l = objects.length; i < l; i ++, k += 4 ) {
+
+			// Measured again when it moved or has another geometry (a broken fence), every pass for a batch of instances (the
+			// far trees' bounds change with who is in it), and a 32nd of the rest each pass whatever they say.
+			if ( still === false || at[ k + 3 ] === - 1 || shapes[ i ] !== objects[ i ].geometry || ( i & 31 ) === turn ) { bfMeasure( objects[ i ], at, k ); shapes[ i ] = objects[ i ].isInstancedMesh === true ? null : objects[ i ].geometry; }
+
+			const x = at[ k ], y = at[ k + 1 ], z = at[ k + 2 ], r = - at[ k + 3 ];
+
+			if ( ax * x + ay * y + az * z + aw < r || bx * x + by * y + bz * z + bw < r || cx * x + cy * y + cz * z + cw < r
+				|| dx * x + dy * y + dz * z + dw < r || ex * x + ey * y + ez * z + ew < r || fx * x + fy * y + fz * z + fw < r ) continue;
+
+			this._bfProjectOne( objects[ i ], groups[ i ], camera, renderList, true );
+
+		}
+
+	}
+
+	_bfProjectNode( node, group, camera, renderList ) {
+
+		let list = node._bfList;
+		if ( list === null || list.epoch !== BF_WALK.epoch ) list = bfListOf( node );
+
+		// First, all of them: an LOD shows and hides meshes beside it too (level-statics.js, its `part`).
+		// Again where one showed something with children of its own: there may be another LOD under it.
+		for ( let turn = 0; list.lods.length > 0 && turn < 8; turn ++ ) {
+
+			for ( let i = 0, a = list.lods; i < a.length; i ++ ) if ( a[ i ].autoUpdate === true && ( a[ i ].layers._mask & camera.layers._mask ) !== 0 ) a[ i ].update( camera );
+			if ( node._bfList !== null ) break;
+			list = bfListOf( node );
+
+		}
+
+		const { objects, groups, subs, subGroups } = list;
+
+		for ( let i = 0, l = objects.length; i < l; i ++ ) {
+
+			const o = objects[ i ];
+			if ( o._visible === true ) this._bfProjectOne( o, groups[ i ] === null ? group : groups[ i ], camera, renderList );
+
+		}
+
+		for ( let i = 0, l = subs.length; i < l; i ++ ) {
+
+			const o = subs[ i ], over = subGroups[ i ] === null ? group : subGroups[ i ];
+
+			if ( o.isGroup !== true && o.isLOD !== true ) this._bfProjectOne( o, over, camera, renderList );
+
+			this._bfProjectNode( o, o.isGroup === true ? o : over, camera, renderList );
+
+		}
+
+	}
+
+	_bfProjectOne( object, group, camera, renderList, inView = false ) {
+
+		if ( ( object.layers._mask & camera.layers._mask ) === 0 ) return;
+
+		// The order is the nearest group's the camera has a layer of.
+		while ( group !== null && ( group.layers._mask & camera.layers._mask ) === 0 ) { do group = group.parent; while ( group !== null && group.isGroup !== true ); }
+
+		if ( object.isMesh === true || object.isLine === true || object.isPoints === true ) {
+
+			if ( camera.bfCastersOnly === true && object.castShadow !== true ) return;
+			if ( object.frustumCulled && ! ( ( inView || _frustum.intersectsObject( object ) ) && ( object.bfAnyIn === undefined || object.bfAnyIn( _frustum ) ) && ( camera.bfMinSize === undefined || bfBigEnough( object, camera ) ) ) ) return;
+
+			const { geometry, material } = object, groupOrder = group === null ? 0 : group.renderOrder;
+
+			if ( this.sortObjects === true ) {
+
+				if ( geometry.boundingSphere === null ) geometry.computeBoundingSphere();
+				_vector4.copy( geometry.boundingSphere.center ).applyMatrix4( object.matrixWorld ).applyMatrix4( _projScreenMatrix );
+
+			}
+
+			if ( Array.isArray( material ) ) {
+
+				for ( let i = 0, groups = geometry.groups; i < groups.length; i ++ ) {
+
+					const groupMaterial = material[ groups[ i ].materialIndex ];
+					if ( groupMaterial && groupMaterial.visible ) renderList.push( object, geometry, groupMaterial, groupOrder, _vector4.z, groups[ i ] );
+
+				}
+
+			} else if ( material.visible ) renderList.push( object, geometry, material, groupOrder, _vector4.z, null );
+
+		} else if ( object.isLight === true ) {
+
+			renderList.pushLight( object );
+
+		} else if ( object.isSprite === true && ( ! object.frustumCulled || _frustum.intersectsSprite( object ) ) && object.material.visible ) {
+
+			if ( this.sortObjects === true ) _vector4.setFromMatrixPosition( object.matrixWorld ).applyMatrix4( _projScreenMatrix );
+			renderList.push( object, object.geometry, object.material, group === null ? 0 : group.renderOrder, _vector4.z, null );
+
+		}
+
+	}
+
+	_bfCheck( scene, camera, renderList ) {
+
+		const want = new RenderList(), of = l => [ ...l.opaque, ...l.transparent ].map( i => i.id + ':' + i.material.id + ':' + i.groupOrder + ':' + i.z.toFixed( 5 ) ).concat( l.lightsArray.map( o => 'L' + o.id ) );
+		want.begin();
+		this._projectObject( scene, camera, 0, want );
+		const a = of( renderList ), b = of( want ), A = new Set( a ), B = new Set( b );
+		const missing = b.filter( k => ! A.has( k ) ), extra = a.filter( k => ! B.has( k ) );
+
+		if ( missing.length > 0 || extra.length > 0 || a.length !== b.length ) {
+
+			BF_FLAT.bad ++;
+			const name = k => { const o = [ ...want.opaque, ...want.transparent, ...renderList.opaque, ...renderList.transparent ].find( i => k.startsWith( i.id + ':' ) )?.object; const up = []; for ( let n = o; n; n = n.parent ) up.push( n.name || n.type ); return k + ' ' + up.slice( 0, 5 ).join( ' < ' ); };
+			for ( const k of missing ) { const n = '-' + name( k ).replace( /^\S+ /, '' ).replace( /\d+/g, '#' ); ( BF_FLAT.names ??= {} )[ n ] = ( BF_FLAT.names[ n ] ?? 0 ) + 1; }
+			for ( const k of extra ) { const n = '+' + name( k ).replace( /^\S+ /, '' ).replace( /\d+/g, '#' ); ( BF_FLAT.names ??= {} )[ n ] = ( BF_FLAT.names[ n ] ?? 0 ) + 1; }
+			BF_FLAT.first ??= { missing: missing.slice( 0, 6 ).map( name ), extra: extra.slice( 0, 6 ).map( name ), a: a.length, b: b.length };
+
+		}
 
 	}
 
@@ -68463,6 +68926,8 @@ class UniformsGroup extends UniformBuffer {
 
 	update() {
 
+		if ( BF_FLAT.on && BF_FLAT.lean ) return this._bfUpdate();
+
 		let updated = false;
 
 		for ( const uniform of this.uniforms ) {
@@ -68472,6 +68937,37 @@ class UniformsGroup extends UniformBuffer {
 				updated = true;
 
 			}
+
+		}
+
+		return updated;
+
+	}
+
+	// Local patch #35: `update` with the kinds and the nodes looked up once; most values are the ones of the last draw.
+	_bfUpdate() {
+
+		const uniforms = this.uniforms, a = this.values;
+		const plan = uniforms.bfPlan || ( uniforms.bfPlan = uniforms.map( u => ( { u, node: u.nodeUniform ? u.nodeUniform.node : u,
+			kind: u.isNumberUniform ? 1 : u.isVector3Uniform ? 3 : u.isVector4Uniform ? 4 : u.isVector2Uniform ? 2 : u.isColorUniform ? 5 : u.isMatrix4Uniform ? 6 : 0 } ) ) );
+		let updated = false;
+
+		for ( let i = 0, l = plan.length; i < l; i ++ ) {
+
+			const p = plan[ i ], v = p.node.value, o = p.u.offset;
+
+			switch ( p.kind ) {
+
+				case 1: if ( a[ o ] === v ) continue; break;
+				case 2: if ( a[ o ] === v.x && a[ o + 1 ] === v.y ) continue; break;
+				case 3: if ( a[ o ] === v.x && a[ o + 1 ] === v.y && a[ o + 2 ] === v.z ) continue; break;
+				case 4: if ( a[ o ] === v.x && a[ o + 1 ] === v.y && a[ o + 2 ] === v.z && a[ o + 3 ] === v.w ) continue; break;
+				case 5: if ( a[ o ] === v.r && a[ o + 1 ] === v.g && a[ o + 2 ] === v.b ) continue; break;
+				case 6: { const e = v.elements; let same = true; for ( let k = 0; k < 16; k ++ ) if ( a[ o + k ] !== e[ k ] ) { same = false; break; } if ( same ) continue; }
+
+			}
+
+			if ( this.updateByType( p.u ) === true ) updated = true;
 
 		}
 
@@ -79052,7 +79548,9 @@ class WebGPUBackend extends Backend {
 
 		}
 
-		if ( occlusionQueryCount > renderContextData.occlusionQueryIndex ) {
+		// Local patch #35: ended only if begun. A draw left out while its shader is made (patch #27) began none, and ending it
+		// failed the whole pass.
+		if ( occlusionQueryCount > renderContextData.occlusionQueryIndex && ( BF_FLAT.on === false || renderContextData.lastOcclusionObject?.occlusionTest === true ) ) {
 
 			renderContextData.currentPass.endOcclusionQuery();
 

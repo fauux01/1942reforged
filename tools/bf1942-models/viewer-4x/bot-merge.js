@@ -482,6 +482,9 @@ export function createBotMerge() {
       stats.drawn++;
       return true;
     },
+    /** Local mod (bot-crowd.js): his merge as `sync` left it, and a man held between two poses kept as he is. */
+    recOf: vis => merges.get(vis) ?? null,
+    keep(vis) { const rec = merges.get(vis); if (rec) rec.seen = true; },
     /** Local mod (features/bot-performance-plan): whether his merged mesh
      *  casts a sun shadow (`bot-visuals.js` `BOT_SHADOW_RANGE`). Set every
      *  frame: the lighting pass flags a new mesh to cast a second after it

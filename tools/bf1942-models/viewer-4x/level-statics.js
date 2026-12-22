@@ -143,6 +143,14 @@ function cameraFovModifier(camera) {
   return fovCache.value;
 }
 
+const FLAT = globalThis.__bfFlat;
+/** An LOD's kept pick; `dirty` is set by three's `visible` (patch #35) when its part or a rung is shown or hidden. */
+function watchPick(lod, part) {
+  const pick = { x: NaN, y: 0, z: 0, fov: 0, zoom: 0, reach2: 0, n: Math.floor(Math.random() * 120), turn: 0, dirty: true };
+  for (const o of [part, ...lod.levels.map(l => l.object)]) o._bfWatch = pick;
+  return pick;
+}
+
 export function liftLods(root, spawnersRoot, meshCull = null, mainCamera = null) {
   // Candidates are collected before any mutation: `traverse` walks a live
   // snapshot of `children`, and `parent.add(lod)` (or an `addLevel` that
@@ -246,6 +254,15 @@ export function liftLods(root, spawnersRoot, meshCull = null, mainCamera = null)
       // drawn as nothing but its shadow (Iwo Jima, 2026-12-09).
       const main = mainCamera?.();
       if (main && camera !== main) return;
+      // Local mod (features/drawing-thread, three.webgpu.js patch #35): the pick holds until the eye nears the next
+      // threshold, or something else shows or hides a rung. Asked twice a frame, 329 of them on Gavutu.
+      const kept = FLAT?.on && FLAT.lods !== false ? (this.__pick ??= watchPick(this, part)) : null;
+      if (kept) {
+        const e = camera.matrixWorld.elements;
+        const d2 = (e[12] - kept.x) ** 2 + (e[13] - kept.y) ** 2 + (e[14] - kept.z) ** 2;
+        if (!kept.dirty && d2 < kept.reach2 && camera.fov === kept.fov && camera.zoom === kept.zoom && ++kept.n < 240) return;
+        kept.x = e[12]; kept.y = e[13]; kept.z = e[14]; kept.fov = camera.fov; kept.zoom = camera.zoom; kept.n = 0; kept.turn++;
+      }
       v1.setFromMatrixPosition(camera.matrixWorld);
       v2.setFromMatrixPosition(this.matrixWorld);
       if (spec) {
@@ -256,6 +273,14 @@ export function liftLods(root, spawnersRoot, meshCull = null, mainCamera = null)
         part.visible = level === 0;
         for (let i = 0; i < this.levels.length; i++) {
           this.levels[i].object.visible = i === level - 1;
+        }
+        if (kept) {
+          // How far the eye can go before the pick can change: halved until both ends of the reach pick the same.
+          const d = v1.distanceTo(v2), fov = cameraFovModifier(camera), percent = lodPercent();
+          let reach = 64;
+          for (; reach > 0.25; reach /= 2) if (selectLod(spec, Math.max(0, d - reach) ** 2, fov, percent) === level && selectLod(spec, (d + reach) ** 2, fov, percent) === level) break;
+          kept.reach2 = reach > 0.25 ? reach * reach : 0;
+          kept.dirty = false;
         }
         return;
       }
@@ -269,6 +294,13 @@ export function liftLods(root, spawnersRoot, meshCull = null, mainCamera = null)
       part.visible = showing === -1;
       for (let i = 0; i < this.levels.length; i++) {
         this.levels[i].object.visible = i === showing;
+      }
+      if (kept) {
+        let reach = Infinity;
+        for (const l of this.levels) reach = Math.min(reach, Math.abs(distance - l.distance));
+        reach *= camera.zoom;
+        kept.reach2 = reach * reach;
+        kept.dirty = false;
       }
     };
     inserted.push(lod);
@@ -1470,6 +1502,9 @@ export function createLevelStatics(page) {
       }
       if (shown && small[i] >= 0 && smallCulled[small[i]]) shown = false;
       const obj = cull[i];
+      // Local mod (features/drawing-thread): an LOD's part and rungs are its pick's (`lod.update` writes them after this,
+      // whatever this says); written here they were shown and hidden again every frame.
+      if (obj._bfWatch && FLAT.lods !== false) continue;
       if (obj.visible !== shown) obj.visible = shown;
     }
     if (!statics.spawnersRoot) return;

@@ -348,6 +348,8 @@ folder answers.
 | [perf-2026-12-22](perf-2026-12-22/README.md) | fix | Why did a 63-bot match on WebGPU fall under 60 fps at the highest settings, with hitches and 10 GB of textures, and what was cut? |
 | [performance-60fps](performance-60fps/README.md) | fix | Why did 64-bot matches sit at 30 fps, what costs the frame, and what was cut? |
 | [sixty-fps-rearchitecture](sixty-fps-rearchitecture/README.md) | plan | What structural changes (threads, GPU crowds, render bundles) can take 63-bot matches to a stable 60 fps? |
+| [crowd-soldiers](crowd-soldiers/README.md) | build | How are far soldiers drawn and posed as a GPU crowd on WebGPU, how do they stay hittable, and what did it save? |
+| [drawing-thread](drawing-thread/README.md) | build | How does the WebGPU game draw on a second thread behind `?drawthread=1`, what does it save in a late 63-bot fight, and when does it fall back? |
 | [webgpu-feasibility](webgpu-feasibility/README.md) | research | Would moving the map page to three.js's WebGPURenderer make it faster, what would the port and the r169 -> current upgrade cost, and should we do it? |
 | [twelve-bot-performance-sweep](twelve-bot-performance-sweep/README.md) | build | Why did twelve bots on Bocage cut sound, show black squares and stutter? |
 | [webgl-context-restore](webgl-context-restore/README.md) | fix | How does the map page keep playing when the GPU takes its WebGL context, without a reload? |

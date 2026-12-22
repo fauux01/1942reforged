@@ -155,7 +155,8 @@ import { createPoseComposer, findBone } from './pose-compose.js';
 import { outfitCandidates } from './kit-graft.js';
 import { byName } from './model-file.js';
 import { wearPagePaint } from './level-skin.js';
-import { createBotMerge } from './bot-merge.js';
+import { createBotMerge, BOT_MERGE } from './bot-merge.js';
+import { createBotCrowd, BOT_CROWD } from './bot-crowd.js';
 import { GFX, GFX_LOOK, SHADOW_ONLY_LAYER } from './gfx-lab.js';
 import { deckUnder, deckRide, stepDeckRide } from './deck-ride.js';
 
@@ -286,6 +287,9 @@ const MOVING_FAMILIES = new Set(['walk', 'run', 'crouchwalk', 'crawl']);
  */
 export function createBotVisuals(page) {
   const botBodies = {};
+  /** Local mod (bot-crowd.js): the far men on foot, posed now and then and drawn together. */
+  const crowd = createBotCrowd();
+  botBodies.crowdStats = () => crowd.stats();
 
   // --- bot rendering -------------------------------------------------------------
   // Bots get the same pose-pair + gait-rig treatment as remote players
@@ -939,7 +943,11 @@ export function createBotVisuals(page) {
     if (vis.seat.draw) vis.seat.draw.visible = shown;
     vis._seatAnimDt = (vis._seatAnimDt ?? 0) + dt;
     vis._seatAnimN = (vis._seatAnimN ?? 0) + 1;
-    const animate = shown || vis._seatAnimN >= 4;
+    // Local mod (bot-crowd.js): in sight but far, ten times a second; a seated man hardly moves on his seat.
+    const eye = page.camera?.position, at = vis.seat.scene.position;
+    const farSeat = shown && BOT_CROWD.on && !!view && vis._seatAnimDt < BOT_CROWD.far
+      && ((at.x - eye.x) ** 2 + (at.z - eye.z) ** 2) * _look.zoom2 > BOT_CROWD.nearRange * BOT_CROWD.nearRange;
+    const animate = shown ? !farSeat : vis._seatAnimN >= 4;
     // The arms are pinned by `repinSeatBodies`, which every drawn seat gets
     // later this frame.
     seatBodies.step(vis.seat, vis._seatAnimDt, BOT_BODY_HEIGHT, { ik: false, animate });
@@ -995,7 +1003,14 @@ export function createBotVisuals(page) {
   botBodies.capsulesOf = playerId => {
     const vis = botVisuals.get(playerId);
     if (!vis) return null;
-    freshMatrices(vis.rig?.scene);
+    if (vis._tier > 0 && !vis.bot?.vehicle) {
+      // Local mod (bot-crowd.js): his bones alone, on his group where it stands now, once a frame.
+      if (vis._bonesAt !== crowdFrame) {
+        vis._bonesAt = crowdFrame;
+        vis.group.updateWorldMatrix(true, false);
+        updateBoneTree(vis.rig.scene);
+      }
+    } else freshMatrices(vis.rig?.scene);
     const table = page.soldierBody?.collisionBones;
     if (vis.bot?.vehicle) {
       if (!vis.seat || !vis.seat.scene.visible) return null;
@@ -2126,7 +2141,86 @@ export function createBotVisuals(page) {
     });
   }
 
-  function updateBots(dt) {
+  /** His group where this frame draws him. */
+  function placeBody(vis) {
+    // This frame's blend of the last two tick poses, the same `presentAlpha`
+    // the local body and the driven vehicle draw at (`capturePresentationTick`).
+    const fp = vis.feetPrev, fc = vis.feetCur;
+    const a = vis.snapped ? page.presentAlpha : 1;
+    vis.group.position.set(
+      fp.x + (fc.x - fp.x) * a,
+      fp.y + (fc.y - fp.y) * a,
+      fp.z + (fc.z - fp.z) * a);
+
+    // The body's yaw is the soldier's yaw and nothing else, exactly as the
+    // local third-person body is drawn (`footBody.scene.quaternion`, the
+    // "three placement facts" comment): the pose glb is built in the page's
+    // own forward convention. The baked half turn the remote renderer applies
+    // to a wire pose does NOT belong here; with it in, a bot walked to its
+    // objective facing the way it had come.
+    const dyaw = wrapYaw(vis.yawCur - vis.yawPrev);
+    const yaw = vis.yawPrev + dyaw * a;
+    const q = vis.group.quaternion;
+    _yawEuler.y = yaw;
+    q.setFromEuler(_yawEuler);
+    leanOnto(vis.group, vis.up);
+  }
+
+  const _look = { cull: false, cam: null, drawRange: 0, zoom2: 1, inSight: true, shadowBehind: false };
+  /** Whether the camera sees him where `placeBody` put him, and whether he only casts; `_camD2` how near he looks. */
+  function lookAt(vis) {
+    const { cam, drawRange } = _look;
+    _look.inSight = true;
+    _look.shadowBehind = false;
+    if (!_look.cull) return _look;
+    _cullSphere.center.set(vis.group.position.x, vis.group.position.y + BOT_CULL_UP, vis.group.position.z);
+    // Local mod (big battles): past BOT_DRAW_RANGE a man is two pixels tall; not
+    // drawing him also lets `lodMatrices` skip his bones.
+    const ddx = _cullSphere.center.x - cam.position.x, ddz = _cullSphere.center.z - cam.position.z;
+    const d2 = ddx * ddx + ddz * ddz;
+    _look.inSight = d2 < drawRange * drawRange && _cullFrustum.intersectsSphere(_cullSphere);
+    _look.shadowBehind = !_look.inSight && d2 < BEHIND_SHADOW_RANGE * BEHIND_SHADOW_RANGE && sunShadows();
+    // Local mod (features/performance-60fps): the ranges that thin a man
+    // out (merged, detail, half-rate pose, shadow) go by how big he looks:
+    // through a scope or a tank's sight he is as near as he looks.
+    vis._camD2 = d2 * _look.zoom2;
+    return _look;
+  }
+
+  /** Local mod (bot-crowd.js): the seconds between two poses of a man `lookAt` just looked at, 0 for one posed every
+   *  frame: near, casting from behind the camera, or not drawable in the crowd. */
+  function poseEvery(vis) {
+    if (!BOT_CROWD.on || !_look.cull || _look.shadowBehind) return 0;
+    if (!_look.inSight) return BOT_CROWD.unseen;
+    if (!vis._crowdRec || vis._camD2 <= BOT_MERGE.range * BOT_MERGE.range) return 0;
+    return vis._camD2 < BOT_CROWD.nearRange * BOT_CROWD.nearRange ? BOT_CROWD.near : BOT_CROWD.far;
+  }
+  const inShadowRange = vis => !(BOT_SHADOW_RANGE > 0) || (vis._camD2 ?? 0) < BOT_SHADOW_RANGE * BOT_SHADOW_RANGE;
+
+  /** Local mod (bot-crowd.js): a man whose pose is not due yet: put where he is, drawn blending toward his last pose,
+   *  and nothing else done for him. False when he needs the whole update. */
+  function holdPose(vis, bot, dt) {
+    if (!(vis._tier > 0) || vis._age + dt >= vis._tier || vis._tierScene !== vis.rig.scene) return false;
+    if (bot.vehicle || vis.wasDead || vis.seat || vis.canopy?.scene.visible || page.world?.armorOf(bot.playerId)?.destroyed
+      || page.world?.airlift?.seatOf?.(bot.playerId)) return false;
+    placeBody(vis);
+    lookAt(vis);
+    if (poseEvery(vis) !== vis._tier) return false;
+    vis._owed += dt;
+    vis._age += dt;
+    vis.rig.scene.__staleMatrices = true;
+    if (_look.inSight) {
+      botMerge.keep(vis);
+      vis.group.updateWorldMatrix(false, false);
+      crowd.draw(vis, vis._age / vis._tier, inShadowRange(vis));
+    }
+    return true;
+  }
+  let crowdFrame = 0;
+
+  function updateBots(frameDt) {
+    crowdFrame++;
+    crowd.begin();
     // The camera's frustum as it stood last frame (the cameras are placed
     // after the simulation this runs in); `BOT_CULL_RADIUS` carries the margin.
     // A replay places its camera before it draws (replay.js `update`).
@@ -2147,7 +2241,7 @@ export function createBotVisuals(page) {
       _cullFrustum.setFromProjectionMatrix(_cullMatrix);
       _cullSphere.radius = BOT_CULL_RADIUS;
     }
-    const zoom2 = zoomScale2(cam);
+    Object.assign(_look, { cull, cam, drawRange, zoom2: zoomScale2(cam) });
     // Local mod (round 15): each man's stages timed apart under `?diag`.
     const perf = page.perfAdd;
     let mark = 0;
@@ -2156,6 +2250,11 @@ export function createBotVisuals(page) {
       if (perf) mark = performance.now();
       const vis = botVisuals.get(bot.playerId);
       if (!vis?.rig) continue;
+      const pos = bot.getPosition();
+      if (pos && Number.isFinite(pos[0]) && holdPose(vis, bot, frameDt)) continue;
+      // The time since his last whole update.
+      const dt = frameDt + (vis._owed ?? 0);
+      vis._owed = 0;
       // A replayed man's torso bend off before anything reads his bones: the
       // mixer, the morph, a swap of body (`followHeld` copies the bones) or his
       // corpse (`replay-gait.js` `unbendTorso`).
@@ -2163,7 +2262,6 @@ export function createBotVisuals(page) {
       vis.flinch?.undo();
       if (vis.aimBend) unbendTorso(vis.aimBend.bone, vis.aimBend);
 
-      const pos = bot.getPosition();
       if (!pos || !Number.isFinite(pos[0])) continue;
 
       // A downed bot is his corpse until his respawn timer puts him back; a
@@ -2208,44 +2306,9 @@ export function createBotVisuals(page) {
       followHeld(vis, bot);
 
       vis.group.visible = true;
-      // This frame's blend of the last two tick poses, the same `presentAlpha`
-      // the local body and the driven vehicle draw at (`capturePresentationTick`).
-      const fp = vis.feetPrev, fc = vis.feetCur;
-      const a = vis.snapped ? page.presentAlpha : 1;
-      vis.group.position.set(
-        fp.x + (fc.x - fp.x) * a,
-        fp.y + (fc.y - fp.y) * a,
-        fp.z + (fc.z - fp.z) * a);
-
-      // The body's yaw is the soldier's yaw and nothing else, exactly as the
-      // local third-person body is drawn (`footBody.scene.quaternion`, the
-      // "three placement facts" comment): the pose glb is built in the page's
-      // own forward convention. The baked half turn the remote renderer applies
-      // to a wire pose does NOT belong here; with it in, a bot walked to its
-      // objective facing the way it had come.
-      const dyaw = wrapYaw(vis.yawCur - vis.yawPrev);
-      const yaw = vis.yawPrev + dyaw * a;
-      const q = vis.group.quaternion;
-      _yawEuler.y = yaw;
-      q.setFromEuler(_yawEuler);
-      leanOnto(vis.group, vis.up);
-      let shadowBehind = false;
-      if (cull) {
-        _cullSphere.center.set(vis.group.position.x, vis.group.position.y + BOT_CULL_UP, vis.group.position.z);
-        // Local mod (big battles): past BOT_DRAW_RANGE a man is two pixels tall; not
-        // drawing him also lets `lodMatrices` skip his bones.
-        const ddx = _cullSphere.center.x - cam.position.x, ddz = _cullSphere.center.z - cam.position.z;
-        const inSight = ddx * ddx + ddz * ddz < drawRange * drawRange
-          && _cullFrustum.intersectsSphere(_cullSphere);
-        shadowBehind = !inSight && ddx * ddx + ddz * ddz < BEHIND_SHADOW_RANGE * BEHIND_SHADOW_RANGE && sunShadows();
-        vis.rig.scene.visible = inSight || shadowBehind;
-        // Local mod (features/performance-60fps): the ranges that thin a man
-        // out (merged, detail, half-rate pose, shadow) go by how big he looks:
-        // through a scope or a tank's sight he is as near as he looks.
-        vis._camD2 = (ddx * ddx + ddz * ddz) * zoom2;
-      } else if (!vis.rig.scene.visible) {
-        vis.rig.scene.visible = true;
-      }
+      placeBody(vis);
+      const { inSight, shadowBehind } = lookAt(vis);
+      vis.rig.scene.visible = inSight || shadowBehind;
       lap('v:place');
       // Local mod (60 fps): past 15 m the man is one draw call (bot-merge.js);
       // nearer, or where he cannot be merged, his small parts go by range.
@@ -2255,11 +2318,18 @@ export function createBotVisuals(page) {
       // After `detailLod`, which settles his small parts' layers first.
       shadowOnlyRig(vis, shadowBehind, vis._merged !== !!vis._mergedPrev);
       vis._mergedPrev = vis._merged;
+      // Local mod (bot-crowd.js): in the crowd instead, where his merge can be; a replayed man is drawn as recorded.
+      const mergeRec = vis._merged && bot.recordedLower === undefined && bot.aim === undefined && !(vis.canopy?.scene.visible)
+        ? botMerge.recOf(vis) : null;
+      vis._crowdRec = mergeRec && crowd.ready(mergeRec, BOT_MERGE.prepare) ? mergeRec : null;
+      const wasTier = vis._tier ?? 0;
+      vis._tier = bot.recordedLower === undefined && bot.aim === undefined ? poseEvery(vis) : 0;
+      vis._tierScene = vis.rig.scene;
       // Merged, his matrix pass is the bones' alone (`lodMatrices`).
       vis.rig.scene.__bonesOnly = !!vis._merged;
       // His sun shadow only within `BOT_SHADOW_RANGE` (switched on a change).
       const camD2 = vis._camD2 ?? 0;
-      const casts = !(BOT_SHADOW_RANGE > 0) || camD2 < BOT_SHADOW_RANGE * BOT_SHADOW_RANGE;
+      const casts = inShadowRange(vis);
       // Past `BOT_SHADOW_DETAIL` his body's alone; the merged mesh is one draw already.
       const castWhat = !casts ? false : camD2 < BOT_SHADOW_DETAIL * BOT_SHADOW_DETAIL ? true : 'body';
       // Again every 30th frame whatever the cache says: the lighting pass
@@ -2367,7 +2437,7 @@ export function createBotVisuals(page) {
       // Local mod (60 fps): a man in sight past ANIM_HALF_RANGE steps every
       // other frame while frames come faster than 45 a second, so his pose
       // still changes 30 times a second, the world's own tick rate.
-      const animEvery = !vis.rig.scene.visible ? 4
+      const animEvery = vis._tier > 0 ? 1 : !vis.rig.scene.visible ? 4
         : dt < 1 / 45 && (vis._camD2 ?? 0) > ANIM_HALF_RANGE * ANIM_HALF_RANGE ? 2 : 1;
       // Local mod (60 fps): the half-rate step on the lighter of the two
       // kinds of frame (with a world tick or without, which alternate at 60:
@@ -2476,8 +2546,20 @@ export function createBotVisuals(page) {
         vis.rig.scene.visible = false;
         vis.rig.scene.__staleMatrices = false;
       }
+      if (vis._tier > 0) {
+        vis._bonesAt = -1;
+        vis.rig.scene.__staleMatrices = true;
+        // First come somewhere into its interval, so the men do not all come due on one frame.
+        vis._age = vis._tier !== wasTier ? Math.random() * vis._tier * 0.9 : 0;
+        if (vis._crowdRec && inSight) {
+          vis._crowdRec.mesh.visible = false;
+          crowd.pose(vis, vis._crowdRec);
+          crowd.draw(vis, vis._age / vis._tier, casts);
+        }
+      }
       lap('v:post');
     }
+    crowd.end(botBodies.botRoot);
   }
 
   /** The swim state's clip pair for `bot`'s soldier this tick, or null dry. */
