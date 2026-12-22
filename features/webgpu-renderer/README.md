@@ -1376,3 +1376,18 @@ sides. A point inside the square but deeper along the sun than `SUN_SHADOW.far` 
 compare, so it came out shadowed, and from altitude the ground under the square's prism lies
 there. Now `step(z, 1)` lets such a point fall back to lit, as `sunMapAt` already did for the
 air. The WebGL path (`gfx-lab.js gfxMapLit`) was left as it is.
+
+## Patches #24-#29 (2026-12-22): a full match on the highest settings
+
+Written up with their measurements in `features/perf-2026-12-22`. In short:
+
+- **#24** the draw keeps what it looked up last time on the render object (`BF_FAST`, `?fastdraw=0` off).
+- **#25** colour pictures tagged `__bfRelease` are packed to BC7 at upload by a compute pass (`bc7-compress.js`,
+  `?bc7=0` off) and the page's copy is closed.
+- **#26** `LightsNode.getCacheKey()` keys a light by its id and whether it casts, not by what a flash changes.
+- **#27** in play a new pipeline compiles aside and its object waits for it; new shaders are held to about 8 ms a frame
+  past the first (`Nodes.bfHold`). Only scenes marked `bfWorld`, and never the passes that are kept (the static shadow
+  map, the lamps' tiles).
+- **#28** a render pipeline outlives its last user.
+- **#29** a scene walk leaves out what has nothing to draw on any layer (`bfHasDraws`, `bfTouch`, `?walkprune=0` off).
+  A node with over 16 children keeps the list of those that draw. Code that edits `children` by hand calls `bfTouch`.

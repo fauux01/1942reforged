@@ -1029,6 +1029,8 @@ export function createGore(page) {
       cullPieces();
     },
 
+    /** Compiled at load (map.html `warmLateFx`): the first wound of a match built these in play, 30 ms each. */
+    prewarm() { return GORE_ON && attach() ? [drops.points, mist.points, decals, chunks, cap(1)] : []; },
     /** Debug: counts and the last wounds. */
     stats() {
       return { ...GORE_STATS, wounds: GORE_STATS.wounds.slice(-24), drops: drops?.n ?? 0, mist: mist?.n ?? 0,

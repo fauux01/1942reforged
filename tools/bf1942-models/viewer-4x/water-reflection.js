@@ -246,6 +246,7 @@ export function createWaterReflection(page) {
       cam.near = camera.near;
       cam.far = Math.min(camera.far, WATER_REFLECT.far);
       cam.layers.mask = camera.layers.mask;
+      cam.bfMinSize = 0.01; // three pixels of the mirror at 1080p: a man's pouches are not seen in the waves (three.webgpu.js patch #29)
       // WebGPU's clip depth runs 0..1: the renderer rebuilds a camera's projection whose system is not its own.
       cam.coordinateSystem = renderer.coordinateSystem;
       cam.updateProjectionMatrix();

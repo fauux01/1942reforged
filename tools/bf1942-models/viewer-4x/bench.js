@@ -33,6 +33,7 @@
 // switch at run time.
 
 const TRACE = typeof location !== 'undefined' && new URLSearchParams(location.search).has('benchtrace');
+const BUCKET_MS = 15000;
 const SETTLE_MS = 1500;
 const MEASURE_MS = 5000;
 const AB_SETTLE_MS = 400;
@@ -254,13 +255,16 @@ export function createBench(src) {
     const since = at - sc.at;
     if (since < sc.warmMs) { sc.lastAt = at; return; }
     if (!sc.measureAt) { sc.measureAt = at; sc.onMeasure?.(); }
-    sc.frames.push({ gap: sc.lastAt ? at - sc.lastAt : 0, cost, parts, calls, tris });
+    sc.frames.push({ at, gap: sc.lastAt ? at - sc.lastAt : 0, cost, parts, calls, tris });
     sc.lastAt = at;
+    // A long run's state every `BUCKET_MS`, beside that stretch's frames (`timeline`).
+    if (sc.sample && at - sc.measureAt >= sc.samples.length * BUCKET_MS) sc.samples.push(sc.sample());
     if (since < sc.warmMs + sc.measureMs) return;
     sc.done = true;
     src.pacer?.suspend?.(false);
     const g = [...sc.gpu].sort((a, b) => a - b);
-    const result = scenarioResult(sc.frames, { gpuMs: g.length ? +quantile(g, 0.5).toFixed(2) : null, ...(sc.extra?.() ?? {}) });
+    const result = scenarioResult(sc.frames, { gpuMs: g.length ? +quantile(g, 0.5).toFixed(2) : null,
+      ...(sc.samples.length > 2 ? { timeline: timelineOf(sc.frames, sc.measureAt, sc.samples) } : {}), ...(sc.extra?.() ?? {}) });
     sc.result = result;
     sc.onDone?.(result);
   }
@@ -271,9 +275,9 @@ export function createBench(src) {
     get scenarioPhase() { return !sc ? null : sc.done ? 'done' : sc.measureAt ? 'measure' : 'warm'; },
     get scenarioResult() { return sc?.result ?? null; },
     /** Start the fixed scenario's clock (the page is already in it). */
-    startScenario({ warmMs = 60000, measureMs = 30000, extra = null, onMeasure = null, onDone = null } = {}) {
+    startScenario({ warmMs = 60000, measureMs = 30000, extra = null, sample = null, onMeasure = null, onDone = null } = {}) {
       if (this.running) return false;
-      sc = { at: performance.now(), warmMs, measureMs, frames: [], gpu: [], lastAt: 0, measureAt: 0, extra, onMeasure, onDone, done: false, result: null };
+      sc = { at: performance.now(), warmMs, measureMs, frames: [], gpu: [], lastAt: 0, measureAt: 0, extra, sample, samples: [], onMeasure, onDone, done: false, result: null };
       src.pacer?.suspend?.(true);
       return true;
     },
@@ -320,7 +324,8 @@ export function createBench(src) {
     /** From the animation loop after each drawn frame: its vsync stamp, its
      *  JavaScript cost and the frame's timed parts (map.html `perfFrames`). */
     frame(at, cost, parts, calls, tris) {
-      if (sc && !sc.done) { scFrame(at, cost, parts, calls, tris); return; }
+      // By the clock, not the stamp: with no vsync the stamps keep to a beat of their own, and two 20 ms frames read 36 and 4.
+      if (sc && !sc.done) { scFrame(performance.now() - cost, cost, parts, calls, tris); return; }
       if (ab && !ab.done) { abFrame(at, cost, parts, calls); return; }
       if (!run || run.done) return;
       const since = at - run.phaseAt;
@@ -344,6 +349,16 @@ export function createBench(src) {
       src.pacer?.suspend?.(false);
     },
   };
+}
+
+/** A long run in stretches of `BUCKET_MS`: whether the frame grows as the match goes on, and what grew with it. */
+function timelineOf(frames, start, samples) {
+  const rows = [];
+  for (let i = 0; i * BUCKET_MS < (frames.at(-1)?.at ?? start) - start - BUCKET_MS / 2; i++) {
+    const { trace: _t, heavy: _h, tris: _s, drawsBy: _d, ...r } = scenarioResult(frames.filter(f => f.at - start >= i * BUCKET_MS && f.at - start < (i + 1) * BUCKET_MS));
+    rows.push({ s: i * BUCKET_MS / 1000, ...r, state: samples[i] ?? null });
+  }
+  return rows;
 }
 
 /** The fixed scenario's frames summed up (features/benchmark-63-bots).

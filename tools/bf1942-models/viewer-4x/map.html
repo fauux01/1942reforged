@@ -1093,6 +1093,7 @@ const glContext = createGlContextGuard({
 if (renderQuery.has('shots')) window.__glContext = glContext;
 
 const scene = new THREE.Scene();
+scene.bfWorld = true; // three.webgpu.js patch #27
 // The scene never moves, and in three r169 an auto-updating root is what
 // forces every descendant's world matrix to be recomputed each frame
 // (freezeStatics, below, has the arithmetic). Its matrix stays the identity
@@ -6160,7 +6161,8 @@ function warmLateFx(late, camera) {
   if (lateWarmedPools !== levelRoot) {
     lateWarmedPools = levelRoot;
     try {
-      const pools = [...(sparks?.prewarm?.() ?? []), ...(tracers?.prewarm?.() ?? []), ...(battleSmoke?.prewarm?.() ?? []), ...(blastFx?.prewarm?.() ?? [])];
+      const pools = [...(sparks?.prewarm?.() ?? []), ...(tracers?.prewarm?.() ?? []), ...(battleSmoke?.prewarm?.() ?? []), ...(blastFx?.prewarm?.() ?? []), ...(gore?.prewarm?.() ?? []),
+        ...[guns.ribbons, guns.jetSmoke, guns.roundStreaks, guns.shellTrails, guns.planeSmoke, guns.contrails, guns.wingtips].flatMap(r => r?.prewarm?.() ?? [])];
       for (const obj of pools) {
         if (gfxLab) obj.traverse(o => { for (const m of [o.material].flat()) if (m) bindGfxMaterial(m); });
         // Tagged with the ground-fog defines as play will tag them, or the
@@ -6170,6 +6172,12 @@ function warmLateFx(late, camera) {
         compile(obj);
       }
     } catch (e) { console.warn('[late warm pools]', e?.message ?? e); }
+    // WebGPU: each tree kind's far card has a shader of its own, built (30-40 ms) as the kind first came into view.
+    if (GPU && levelRoot) {
+      const kinds = new Map();
+      levelRoot.traverse(o => { if (o.material?.name === 'tree impostor') { const k = o.material.userData.impostor?.texture ?? o.material; if (!kinds.has(k)) kinds.set(k, o); } });
+      for (const o of kinds.values()) try { compile(o); } catch (e) { console.warn('[late warm trees]', e?.message ?? e); }
+    }
   }
 }
 let lateWarmedPools = null;
@@ -6263,6 +6271,7 @@ function hideLateWorld() {
  *  own, not moved (the cockpit glass's way, `drawCockpitGlass`): each keeps
  *  its parent and the world matrix the world's pass gave it. */
 const lateWorldScene = new THREE.Scene();
+lateWorldScene.bfWorld = true;
 lateWorldScene.matrixWorldAutoUpdate = false;
 function drawLateWorld(list, camera) {
   for (const obj of list) obj.visible = true;
@@ -6799,7 +6808,14 @@ function draw(dt) {
   // the 2D surfaces below draw through a loss.
   // The name tags draw inside draw3d, off the camera the world was drawn
   // with (its head bob and shakes on); through a context loss, here.
-  if (glContext.drawing()) draw3d(dt);
+  if (glContext.drawing()) {
+    // Local mod (features/perf-2026-12-22): once the level has settled, what is seen for the first time has its GPU program
+    // compiled aside and shows when it is ready (three.webgpu.js patch #27).
+    const fast = globalThis.__bfFastDraw;
+    if (level.currentRoot !== asyncRoot) { asyncRoot = level.currentRoot; asyncAt = performance.now(); }
+    if (fast) fast.async = !!asyncRoot && performance.now() - asyncAt > 5000;
+    try { draw3d(dt); } finally { if (fast) fast.async = false; }
+  }
   else if (nametagsOn && !cinematic) nametagLayer.draw(dt);
   deployScreen.deployAnimate(dt);
   if (scoreboard.scoreboardOpen()) scoreboard.paintScoreboard();
@@ -6809,6 +6825,7 @@ function draw(dt) {
   mapSurfaces.drawFullMap();
 }
 
+let asyncRoot = null, asyncAt = 0;
 function draw3d(dt) {
   // The weapon's camera shake, on the drawn view alone (hand-weapon.js
   // `shakeView`, ledger CS-11): put back once the arms are drawn.
@@ -7338,6 +7355,8 @@ installBenchScenario({
   deployActive: () => { try { return !!deployScreen.deployActive(); } catch { return false; } },
   mapName: () => String(params.get('map') ?? '').toLowerCase(),
   show: text => diagnostics?.show?.(text),
+  sample: () => ({ ...worldCounts(), drawsBy: drawCount?.summary() ?? null,
+    corpses: (() => { try { return botBodies.corpseStates?.() ?? null; } catch { return null; } })() }),
   extra: () => {
     const counts = worldCounts();
     return {

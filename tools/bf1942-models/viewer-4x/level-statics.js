@@ -647,6 +647,10 @@ export function createLevelStatics(page) {
     buildVehiclePads();
     flattenCull();
     freezeStatics(root);
+    // Local mod (features/perf-2026-12-22): the page's own copy of a big level picture let go once the card has it
+    // (three.webgpu.js patch #25; El Alamein kept 4 GB of terrain tiles). Nothing reads these back; the men's pictures,
+    // which bot-merge.js draws into its atlases, are not under this root.
+    root.traverse(o => { for (const m of [o.material].flat()) if (m) for (const t of Object.values(m)) if (t?.isTexture && t.image) t.image.__bfRelease = true; });
     buildSmallMeshCull(root, new Set(lods.map(lod => lod.part)));
   }
 

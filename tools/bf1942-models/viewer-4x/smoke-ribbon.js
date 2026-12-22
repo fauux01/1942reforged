@@ -455,6 +455,14 @@ export function createSmokeRibbons(page, params = RIBBON) {
       if (at) this.push(trail, at);
       trail.live = false;
     },
+    /** Compiled at load (map.html `warmLateFx`), not at the first rocket's trail. */
+    prewarm() {
+      if (!RIBBON_.on) return [];
+      const trail = makeTrail();
+      trail.mesh.userData.lateFx = true;
+      if (RIBBON_.pool) spare.push(trail);
+      return [trail.mesh];
+    },
     clear() {
       for (const t of trails) { t.mesh.parent?.remove(t.mesh); if (RIBBON_.pool) spare.push(t); }
       trails.length = 0;

@@ -212,6 +212,8 @@ export function createLevelShading(page) {
         // three's default anisotropy of 1 mip-blurs the tile art into a smear
         // a few metres out - the "low-frequency ground" gap against the game.
         if (map) map.anisotropy = page.renderer.capabilities.getMaxAnisotropy();
+        // Local mod (features/perf-2026-12-22): 64 MB a tile in the page, let go once the card has it (three.webgpu.js patch #25).
+        if (map?.image) map.image.__bfRelease = true;
         const mat = new THREE.MeshBasicMaterial({ map, side: m.side });
         mat.name = m.name;
         return mat;

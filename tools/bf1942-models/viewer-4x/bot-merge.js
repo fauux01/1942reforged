@@ -28,7 +28,9 @@ import * as THREE from './vendor/three.module.js';
 
 export const BOT_MERGE = {
   on: typeof location === 'undefined' || new URLSearchParams(location.search).get('botmerge') !== '0',
-  /** Past this many metres (horizontal) a man is drawn merged. */
+  /** Past this many metres (horizontal, over the zoom) a man is drawn merged: where a texel of his quarter-size art is
+   *  still a pixel or less (170 texels a metre; 1080 lines see 1,050 pixels a metre at one metre). It was 15 whatever
+   *  the screen: at 1080p five men between 6 and 15 m were 200 draws of the fight's 900. */
   range: 15,
   /** The layer a part is put on while its man is drawn merged (off the camera's). */
   layer: 29,
@@ -41,6 +43,12 @@ export const BOT_MERGE = {
    *  frame (WebGPU's node material and pipeline, WebGL's atlas and its mipmaps). */
   prepare: null,
 };
+
+if (typeof window !== 'undefined') {
+  const bySize = () => { BOT_MERGE.range = Math.min(15, Math.max(7, 6.5 * innerHeight * (devicePixelRatio || 1) / 1080)); };
+  bySize();
+  addEventListener('resize', bySize);
+}
 
 const _m = new THREE.Matrix4();
 const _identity = new THREE.Matrix4();

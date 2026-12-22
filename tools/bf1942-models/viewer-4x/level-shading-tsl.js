@@ -169,7 +169,6 @@ function buildLightmappedNode(m, lightMap) {
 // three r169 builds a node material whose graph it has not seen in full, about 8 ms each. Kursk's 8,500 copies built
 // as they came into view were the bot-match hitches (970 builds, 7.8 s in 10 s). Shared nodes give one cache key; what
 // differs per mesh (the shade, the colour map) is read off the material drawn (`onObjectUpdate`).
-const litGraphs = new WeakMap();
 const sharedGraphs = new Map();
 // What each lit material carries for its draw (read by `onObjectUpdate`). r169's NodeMaterial.copy keeps none of it,
 // not even `map`, so a clone (static-batch.js `mergedMaterial`) drew the shared graph's first texture and light.
@@ -209,14 +208,11 @@ export function createDynamicLitNode(m, opts) {
   // Per material, read as each draws (`onObjectUpdate`): its tint, its diffuse, its highlight.
   mat.bfDiffuse = new THREE.Vector3(diffuse[0], diffuse[1], diffuse[2]);
   if (spec) { mat.bfSpecColor = new THREE.Vector3(spec[0], spec[1], spec[2]); mat.bfSpecPower = spec[3]; }
-  const sig = [floor, sun, dir, env?.uuid ?? '', spec ? 1 : 0, atlas ? 1 : 0, opts.belt ? 1 : 0, m.map ? 1 : 0].join('|');
-  // An alpha-cut source keeps a graph of its own (its shadow cut reads its own map, `cutShadow`); every other source
-  // with the same light shares one, whatever material it came from: keyed by the source object, each new copy (a
-  // bot-merge atlas, a clone's material) built again, 25-50 ms a stall in play.
-  const cut = SUN_SHADOW.on && m.map && m.alphaTest > 0;
-  let byLight = cut ? litGraphs.get(m) : sharedGraphs;
-  if (!byLight) litGraphs.set(m, byLight = new Map());
-  const shared = byLight.get(sig);
+  const sig = [floor, sun, dir, env?.uuid ?? '', spec ? 1 : 0, atlas ? 1 : 0, opts.belt ? 1 : 0, m.map ? 1 : 0, m.map && m.alphaTest > 0 ? m.alphaTest : 0].join('|');
+  // Every source with the same light shares one graph, whatever material it came from: keyed by the source object, each
+  // new copy (a bot-merge atlas, a clone's material) built again, 25-50 ms a stall in play. An alpha-cut one too
+  // (features/perf-2026-12-22): a man's belt, bag, pistol and grenades each built as he came into view.
+  const shared = sharedGraphs.get(sig);
   if (shared) {
     mat.colorNode = shared.colorNode;
     if (shared.shadowNode) mat.shadowNode = shared.shadowNode;
@@ -280,7 +276,7 @@ export function createDynamicLitNode(m, opts) {
     }
     return vec4(rgb, base.a);
   })();
-  cutShadow(mat, m.map, m.alphaTest);
-  byLight.set(sig, { colorNode: mat.colorNode, shadowNode: mat.shadowNode ?? null });
+  cutShadow(mat, m.map, m.alphaTest, true);
+  sharedGraphs.set(sig, { colorNode: mat.colorNode, shadowNode: mat.shadowNode ?? null });
   return mat;
 }

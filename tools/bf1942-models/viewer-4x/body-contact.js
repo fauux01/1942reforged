@@ -455,6 +455,7 @@ function segmentTouchesAABB(p0x, p0y, p0z, p1x, p1y, p1z, min, max) {
   return true;
 }
 
+let _front = new Float64Array(0);   // `probe`: normal, first vertex and index of each face START is in front of
 const _S = [0, 0, 0], _E = [0, 0, 0], _Slocal = [0, 0, 0], _Elocal = [0, 0, 0];
 
 /**
@@ -496,6 +497,7 @@ export function probe(partA, partB, dt, out) {
   const min = faceLayer.min, max = faceLayer.max;
 
   let hitCount = 0;
+  let front = -1;
   for (let vi = 0; vi < probeCount; vi++) {
     partA.worldVertex(0, vi, _E);
     toLocalPoint(partB, _E[0], _E[1], _E[2], _Elocal);
@@ -507,19 +509,33 @@ export function probe(partA, partB, dt, out) {
     const dx = _Elocal[0] - _Slocal[0], dy = _Elocal[1] - _Slocal[1], dz = _Elocal[2] - _Slocal[2];
     let bestFb = Infinity, bestFace = -1, bestFa = 0, bestHx = 0, bestHy = 0, bestHz = 0;
 
-    for (let f = 0; f < faceCount; f++) {
-      const nx = normals[f * 3], ny = normals[f * 3 + 1], nz = normals[f * 3 + 2];
-      if (dx * nx + dy * ny + dz * nz >= 0) continue;   // single-sided cull (§5.5)
+    // Local mod (features/performance-60fps): the face test's first two
+    // rejections (END in front of the plane, START not in front), worked
+    // here with its own arithmetic, so most faces never make the call.
+    // Called with eighteen doubles, it boxed each one when not inlined:
+    // about 90 MB/s of a 64-bot match's 158, and the collector's pauses.
+    // START is the same for every vertex (features/perf-2026-12-22): its test is made once a pair, and the faces that
+    // pass it lie packed in a scratch. Each vertex went over a ship's every face, half of them turned away.
+    if (front < 0) {
+      if (_front.length < faceCount * 7) _front = new Float64Array(faceCount * 7);
+      front = 0;
+      for (let f = 0; f < faceCount; f++) {
+        const nx = normals[f * 3], ny = normals[f * 3 + 1], nz = normals[f * 3 + 2], i0 = faces[f * 3];
+        const v0x = verts[i0 * 3], v0y = verts[i0 * 3 + 1], v0z = verts[i0 * 3 + 2];
+        if (!(dot3(_Slocal[0] - v0x, _Slocal[1] - v0y, _Slocal[2] - v0z, nx, ny, nz) > 0)) continue;
+        _front[front] = nx; _front[front + 1] = ny; _front[front + 2] = nz;
+        _front[front + 3] = v0x; _front[front + 4] = v0y; _front[front + 5] = v0z; _front[front + 6] = f;
+        front += 7;
+      }
+    }
 
+    for (let k = 0; k < front; k += 7) {
+      const nx = _front[k], ny = _front[k + 1], nz = _front[k + 2];
+      if (dx * nx + dy * ny + dz * nz >= 0) continue;   // single-sided cull (§5.5)
+      if (dot3(_Elocal[0] - _front[k + 3], _Elocal[1] - _front[k + 4], _Elocal[2] - _front[k + 5], nx, ny, nz) > 0) continue;
+
+      const f = _front[k + 6];
       const i0 = faces[f * 3], i1 = faces[f * 3 + 1], i2 = faces[f * 3 + 2];
-      // Local mod (features/performance-60fps): the face test's first two
-      // rejections (END in front of the plane, START not in front), worked
-      // here with its own arithmetic, so most faces never make the call.
-      // Called with eighteen doubles, it boxed each one when not inlined:
-      // about 90 MB/s of a 64-bot match's 158, and the collector's pauses.
-      const v0x = verts[i0 * 3], v0y = verts[i0 * 3 + 1], v0z = verts[i0 * 3 + 2];
-      if (dot3(_Elocal[0] - v0x, _Elocal[1] - v0y, _Elocal[2] - v0z, nx, ny, nz) > 0) continue;
-      if (!(dot3(_Slocal[0] - v0x, _Slocal[1] - v0y, _Slocal[2] - v0z, nx, ny, nz) > 0)) continue;
       const hit = checkFaceAndEdgeCollision(
         verts[i0 * 3], verts[i0 * 3 + 1], verts[i0 * 3 + 2],
         verts[i1 * 3], verts[i1 * 3 + 1], verts[i1 * 3 + 2],

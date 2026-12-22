@@ -343,7 +343,10 @@ function drawTile(renderer, scene, camera, l) {
     renderer.autoClear = false;
     aim(l); viewport(atlas, l);
     cam.layers.mask = camera.layers.mask | (1 << 27); cam.bfCastersOnly = true;
-    renderer.render(scene, cam);
+    // Drawn once and kept: nothing may be left out of it (three.webgpu.js patch #27).
+    const fast = globalThis.__bfFastDraw, aside = fast?.async;
+    if (fast) fast.async = false;
+    try { renderer.render(scene, cam); } finally { if (fast) fast.async = aside; }
     l.drawn = true;
     LAMPS.stats.tiles++;
     LAMPS.stats.tileMs = Math.max(LAMPS.stats.tileMs, Math.round(performance.now() - t0));

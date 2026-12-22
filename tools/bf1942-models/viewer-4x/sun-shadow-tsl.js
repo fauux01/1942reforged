@@ -76,10 +76,12 @@ function flagCasters(scene) {
 export const depthColour = () => THREE.vec4(THREE.float(1).sub(THREE.positionView.z.negate().div(SUN_SHADOW.far)), 0, 0, 1);
 /** An alpha-cut caster (branch cards, wheel spokes) casts its cut-out, not its whole card: the override material keeps
  *  none of a material's alpha, and the renderer puts a material's `shadowNode` in the override's place. */
-export function cutShadow(mat, map, alphaTest) {
+export function cutShadow(mat, map, alphaTest, perMesh = false) {
   if (!SUN_SHADOW.on || !map || !(alphaTest > 0)) return;
   const { Fn, If, Discard, texture } = THREE;
-  mat.shadowNode = Fn(() => { If(texture(map).a.lessThan(alphaTest), () => { Discard(); }); return depthColour(); })();
+  // `perMesh`: one graph for many materials, each caster's own map read as it draws (the pass's material is the override).
+  const cut = perMesh ? texture(map).onObjectUpdate(({ object }) => object?.material?.map ?? map) : texture(map);
+  mat.shadowNode = Fn(() => { If(cut.a.lessThan(alphaTest), () => { Discard(); }); return depthColour(); })();
 }
 
 function lightCoords(worldPos) {
@@ -274,7 +276,10 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
       for (const o of shown) o.visible = false;
       const walk = scene.matrixWorldAutoUpdate;
       scene.matrixWorldAutoUpdate = false;
-      try { renderer.setRenderTarget(rtStatic); renderer.render(scene, cam); } finally { for (const o of shown) o.visible = true; scene.matrixWorldAutoUpdate = walk; }
+      // Kept for many frames: nothing may be left out of it (three.webgpu.js patch #27).
+      const fast = globalThis.__bfFastDraw, aside = fast?.async;
+      if (fast) fast.async = false;
+      try { renderer.setRenderTarget(rtStatic); renderer.render(scene, cam); } finally { for (const o of shown) o.visible = true; scene.matrixWorldAutoUpdate = walk; if (fast) fast.async = aside; }
       cached.sig = sig; cached.r = r; cached.at.copy(cam.position); cached.sun.copy(toSun); cached.time = now;
       c.staticDraws++;
     }
@@ -294,6 +299,7 @@ export function updateSunShadow(renderer, scene, mainCamera, toSun, radius = GFX
 const lightDelta = new THREE.Vector3();
 const cached = { sun: new THREE.Vector3(), sig: -1, r: 0, at: new THREE.Vector3(NaN, NaN, NaN), time: 0 };
 const dynScene = new THREE.Scene();
+dynScene.bfWorld = true; // three.webgpu.js patch #27
 dynScene.matrixWorldAutoUpdate = false;
 const STATIC_TOP = new Set(['terrainEdge', 'static-merges']);
 /** The scene's roots as what the static map holds (the level root's frozen children, level-statics.js `freeze`; the

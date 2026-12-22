@@ -843,10 +843,14 @@ export function createMapSurfaces(page) {
    *  window round the player is what a phone shooter's minimap is, and the
    *  stylesheet's `@media` rule keeps the corner. */
   mapSurfaces.minimapSyncKey = '';
+  // The stage's size as the observer last saw it: `clientWidth` read once a frame laid the page out again, 0.15 ms.
+  let stageSize = null;
+  try {
+    new ResizeObserver(() => { stageSize = [page.stage.clientWidth, page.stage.clientHeight]; }).observe(page.stage);
+  } catch { /* no observer (or no stage yet): read each time */ }
   function syncMinimapToTickets() {
     const canvas = minimapCanvas;
-    const stageW = page.stage.clientWidth || 0;
-    const stageH = page.stage.clientHeight || 0;
+    const [stageW, stageH] = stageSize ?? [page.stage.clientWidth || 0, page.stage.clientHeight || 0];
     if (!stageW || !stageH) return;
     // The open/close fraction: `c_PIMap` grows this widget into the open
     // map (bfmap.js `toggleOpen`), so its rect is part of the key.

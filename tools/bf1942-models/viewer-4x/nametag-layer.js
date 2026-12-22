@@ -210,6 +210,8 @@ export function createNametagLayer(page) {
     return c;
   }
 
+  const AIM_EVERY = 0.05;
+  let aimWait = 0, aimKeys = new Set();
   let stageSize = null;
   if (typeof addEventListener === 'function') addEventListener('resize', () => { stageSize = null; });
 
@@ -243,7 +245,11 @@ export function createNametagLayer(page) {
       if (!s) states.set(c.key, s = aimState());
       ageAim(s, dt);
     }
-    for (const key of aimed(list, dist.scope)) markAimed(states.get(key), dt);
+    // Local mod (features/perf-2026-12-22): the aim ray at 20 Hz. It asks for a man's hit capsules, which brings his
+    // whole skeleton up to date: 1.2 ms of a 63-bot frame spent on whose name to show.
+    aimWait -= dt;
+    if (aimWait <= 0) { aimWait = AIM_EVERY; aimKeys = aimed(list, dist.scope); }
+    for (const key of aimKeys) { const s = states.get(key); if (s) markAimed(s, dt); }
 
     // Local mod (features/performance-60fps): the stage's size kept until the
     // window is resized; read each frame, it made the browser lay the page

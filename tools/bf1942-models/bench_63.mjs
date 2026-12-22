@@ -13,7 +13,7 @@
 // measures and logs a `[bench] {...}` line, which this reads.
 //
 // `--profile` also records a CPU profile (DevTools `Profiler`, 1 ms sampling)
-// over the measured window and sums the main thread's self time by file and by
+// over the measured window's last 20 s and sums the main thread's self time by file and by
 // function. It costs a little, so its run's frame times are not the ones to
 // compare.
 //
@@ -23,10 +23,13 @@
 // --vsync (normal Chrome pacing), --sweep (turn through 360 degrees every 12 seconds),
 // --headful (a visible window instead), --shot <file> (a picture at the end),
 // --cpuprofile <file> (the raw profile, for DevTools' Performance panel),
+// --video <preset number or JSON> (the stored OPTIONS > VIDEO; none is the defaults),
+// --play (a spawned player kept in the fight, not the free camera; with --secs 300 a soak: a line every 15 s),
+// --inject <file> (a script run in the page before its own), --eval <file> (a script run in the page after the scenario, its value printed),
 // --ab (after the scenario, the page's A/B run of its switches in the same fight).
 
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -53,11 +56,16 @@ const label = arg('label', '');
 const out = arg('out', null);
 const port = Number(arg('port', 9341));
 const profile = flag('profile');
+// --video '{"graphicsQuality":3,...}' or a preset's number (3: High): the player's stored OPTIONS > VIDEO.
+const { PRESETS } = await import('./viewer-4x/video-settings.js');
+const video = arg('video', null) === null ? null
+  : PRESETS[arg('video')] ? { ...PRESETS[arg('video')], renderScale: 100 } : JSON.parse(arg('video'));
 
 function pageUrl() {
   const q = new URLSearchParams({ ...(flag('ab') || flag('phases') ? { shots: '1' } : {}), map, mode: 'CoOp', team: '1', botSkill: '0.5', mute: '1', bench: '1',
     benchwarm: String(warm), benchsecs: String(secs), seed });
   if (flag('sweep')) q.set('benchsweep', '1');
+  if (flag('play')) { q.set('shots', '1'); q.set('nopreserve', '1'); q.set('benchplay', '1'); }
   for (const [k, v] of new URLSearchParams(extra)) q.set(k, v);
   return `${base.replace(/\/$/, '')}/map.html?${q}`;
 }
@@ -134,6 +142,14 @@ async function runOnce(n) {
   // Chrome's window size includes browser decorations, even headless.
   const metrics = await b.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: dpr, screenWidth: W, screenHeight: H, mobile: false });
   if (metrics.error) { b.close(); throw new Error(metrics.error.message); }
+  if (video) {
+    await b.send('Page.enable');
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('bf42-mesh-video', ${JSON.stringify(JSON.stringify(video))}); } catch {}` });
+  }
+  if (arg('inject', null)) {
+    await b.send('Page.enable');
+    await b.send('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(arg('inject'), 'utf8') });
+  }
   await b.send('Runtime.enable');
   if (profile) { await b.send('Profiler.enable'); await b.send('Profiler.setSamplingInterval', { interval: 1000 }); }
   const url = pageUrl();
@@ -144,8 +160,8 @@ async function runOnce(n) {
   while (!result && Date.now() - t0 < limit) {
     await new Promise(r => setTimeout(r, 500));
     if (profile && !profiling) {
-      const r = await b.send('Runtime.evaluate', { expression: 'window.__benchScenario?.phase ?? null', returnByValue: true });
-      if (r.result?.result?.value === 'measure') { await b.send('Profiler.start'); profiling = true; }
+      const r = await b.send('Runtime.evaluate', { expression: `(s => s?.phase === 'measure' && performance.now() - s.measureAt >= ${Math.max(0, secs - 20) * 1000})(window.__benchScenario)`, returnByValue: true });
+      if (r.result?.result?.value === true) { await b.send('Profiler.start'); profiling = true; }
     }
   }
   if (profiling) prof = (await b.send('Profiler.stop')).result?.profile ?? null;
@@ -165,6 +181,10 @@ async function runOnce(n) {
     const t1 = Date.now();
     while (!rows && Date.now() - t1 < 300000) await new Promise(r => setTimeout(r, 500));
     result.phases = rows;
+  }
+  if (arg('eval', null) && result) {
+    const r = await b.send('Runtime.evaluate', { expression: readFileSync(arg('eval'), 'utf8'), awaitPromise: true, returnByValue: true });
+    console.log(`run ${n} eval:`, r.result?.exceptionDetails?.exception?.description ?? r.result?.result?.value);
   }
   const shot = arg('shot', null);
   if (shot && result) {
@@ -187,6 +207,8 @@ for (let i = 1; i <= runs; i++) {
   const p = r.parts ?? {};
   console.log(`run ${i}: fps ${r.fps}  frame ms ${r.frameMs.median} (p99 ${r.frameMs.p99})  1% low ${r.low1Fps}  js ${r.jsMs.median} (p90 ${r.jsMs.p90})`
     + `  draws ${r.draws.mean}  tris ${Math.round(r.tris.mean / 1000)}k  ai ${p.ai} world ${p.world} visuals ${p.visuals} fx ${p.fxTicks} draw ${p.draw}`);
+  for (const t of r.timeline ?? []) console.log(`  t+${String(t.s).padStart(3)}s fps ${t.fps}  js ${t.jsMs.median} (p90 ${t.jsMs.p90})  frame p99 ${t.frameMs.p99}  hitches ${t.hitches40}  draw ${t.parts.draw} sim ${t.parts.sim} visuals ${t.parts.visuals} world ${t.parts.world} fx ${t.parts.fxTicks} present ${t.parts['p:present']}  draws ${t.draws.mean}`
+    + `  objects ${t.state?.objects} shown ${t.state?.meshesShown} geo ${t.state?.geometries} tex ${t.state?.textures} heap ${t.state?.heapMB}`);
   if (r.profile) {
     console.log('  self time by file (%):', r.profile.files.slice(0, 15).map(([f, v]) => `${f} ${v}`).join(', '));
     console.log('  top functions (%):\n   ' + r.profile.functions.slice(0, 25).map(([f, v]) => `${v}  ${f}`).join('\n   '));

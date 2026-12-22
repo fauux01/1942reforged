@@ -63,9 +63,29 @@ export function installBenchScenario(page) {
 
   const sweep = params.get('benchsweep') === '1';
   const flight = params.has('shots') && params.get('benchflight');
+  // `?shots&bench&benchplay=1` (features/perf-2026-12-22): a spawned player kept in the thick of the fight, not a
+  // free camera: every 4 s he is stood beside a bot who is shooting, looks where that bot looks and fires. The result's
+  // `timeline` (bench.js) shows whether a match slows down as it goes on.
+  const play = params.has('shots') && params.get('benchplay') === '1';
+  const spawnPlayer = () => window.__deploy.offered.some(index => window.__deploy.select(index)) && (window.__deploy.spawn(), true);
+  let movedAt = -Infinity, turn = 0;
+  const playStep = () => {
+    if (page.deployActive?.()) { state.dead = (state.dead ?? 0) + 1; spawnPlayer(); return; }
+    if (!window.__soldier()) return;
+    const now = performance.now();
+    window.__setTrigger(now - movedAt > 800 && now - movedAt < 2300);
+    if (now - movedAt < 4000) return;
+    const men = window.__bots().filter(b => !b.vehicle && b.pos);
+    const firing = men.filter(b => b.firing);
+    const b = (firing.length ? firing : men)[turn++ % (firing.length || men.length || 1)];
+    if (!b) return;
+    movedAt = now;
+    window.__refill();
+    window.__teleport(b.pos.x + Math.cos(b.yaw) * 1.5, b.pos.y, b.pos.z - Math.sin(b.yaw) * 1.5, b.yaw);
+  };
   let started;
   const hold = () => {
-    if (!pose || flight) return;
+    if (!pose || flight || play) return;
     const [x, y, z, yaw, pitch] = pose;
     page.camera.position.set(x, y, z);
     const turn = sweep ? (performance.now() - started) * Math.PI / 6000 : 0;
@@ -76,9 +96,8 @@ export function installBenchScenario(page) {
     if (state.phase === 'loading') {
       if (page.overlay.briefingCaptures?.()) page.overlay.acceptBriefing();
       else if (page.deployActive?.() && !page.spawning.matchJoined) {
-        if (flight) {
-          if (!window.__deploy.offered.some(index => window.__deploy.select(index))) return;
-          window.__deploy.spawn();
+        if (flight || play) {
+          if (!spawnPlayer()) return;
         } else page.spawning.cancelDeploy();
       }
       if (!page.spawning.matchJoined) return;
@@ -104,6 +123,11 @@ export function installBenchScenario(page) {
       }
       state.pose = pose;
       started = performance.now();
+      if (play) {
+        // Healed every frame, so a blast's worth of damage seldom takes him out of the fight.
+        const heal = () => { if (state.phase === 'done') return; if (!page.deployActive?.() && window.__soldier()) window.__damage(-1000); requestAnimationFrame(heal); };
+        requestAnimationFrame(heal);
+      }
       if (sweep && !flight) {
         const rotate = () => {
           if (state.phase === 'done') return;
@@ -115,14 +139,16 @@ export function installBenchScenario(page) {
       hold();
       state.phase = 'warm';
       bench.startScenario({
-        warmMs, measureMs,
+        warmMs, measureMs, sample: page.sample,
         onMeasure: () => { state.phase = 'measure'; state.measureAt = performance.now(); },
         extra: () => ({
           map: page.mapName(), pose, warmS: warmMs / 1000, measureS: measureMs / 1000, ...page.extra(),
+          ...(play ? { deployTicks: state.dead ?? 0 } : {}),
           ...(flight ? { flight, end: window.__plane()?.state() ?? null } : {}),
         }),
         onDone: (result) => {
           if (flight) window.__keys.delete('KeyW');
+          if (play) window.__setTrigger(false);
           state.phase = 'done';
           state.result = result;
           window.__benchResult = result;
@@ -133,7 +159,8 @@ export function installBenchScenario(page) {
       return;
     }
     if (state.phase === 'warm' || state.phase === 'measure') {
-      if (!sweep) hold();
+      if (play) playStep();
+      else if (!sweep) hold();
       const left = state.phase === 'warm' ? `warming up` : `measuring`;
       page.show?.(`63-bot benchmark: ${left}. Hands off.`);
     }

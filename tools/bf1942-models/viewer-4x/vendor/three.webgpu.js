@@ -3,6 +3,8 @@
  * Copyright 2010-2024 Three.js Authors
  * SPDX-License-Identifier: MIT
  */
+import { createBC7 } from '../bc7-compress.js'; // local patch #25
+
 const REVISION = '169';
 
 const MOUSE = { LEFT: 0, MIDDLE: 1, RIGHT: 2, ROTATE: 0, DOLLY: 1, PAN: 2 };
@@ -7074,11 +7076,78 @@ class Euler {
 
 Euler.DEFAULT_ORDER = 'XYZ';
 
+// Local patch #29 (features/perf-2026-12-22): the subtrees no camera can see anything in, left out of `_projectObject`'s
+// walk. A merged hull's or man's own parts sit on a layer no camera has, with their groups and bones: 4,500 of Wake's
+// 5,700 nodes, walked for the world, the sun's shadow and the sea's mirror. An object's state is `epoch` (something to
+// draw at or under it), `-epoch` (nothing) or 0 (not known); an unknown object's parents never read `-epoch`.
+// A child list changed by hand, not by `add` and `remove`, has to go through `bfTouch`.
+const BF_WALK = globalThis.__bfWalk = { seen: 0, epoch: 1, on: typeof location === 'undefined' || ! /[?&]walkprune=0/.test( location.search ) };
+
+function bfTouch( object ) {
+
+	for ( let o = object; o !== null && ( o._bfState !== 0 || o._bfKids !== null ); o = o.parent ) { o._bfState = 0; o._bfKids = null; }
+
+}
+
+/** A camera with a `bfMinSize` (water-reflection.js) leaves out what is smaller in its view than that share of the height. */
+function bfBigEnough( object, camera ) {
+
+	const sphere = object.boundingSphere ?? object.geometry.boundingSphere;
+	if ( sphere === null || object.isInstancedMesh === true ) return true;
+	const m = object.matrixWorld.elements, c = camera.matrixWorld.elements;
+	const d2 = ( m[ 12 ] - c[ 12 ] ) ** 2 + ( m[ 13 ] - c[ 13 ] ) ** 2 + ( m[ 14 ] - c[ 14 ] ) ** 2;
+	const r = sphere.radius + sphere.center.length();
+	return r * r * object.matrixWorld.getMaxScaleOnAxis() ** 2 * camera.projectionMatrix.elements[ 5 ] ** 2 > d2 * camera.bfMinSize ** 2;
+
+}
+
+function bfHasDraws( object ) {
+
+	const epoch = BF_WALK.epoch, state = object._bfState;
+	if ( state === epoch ) return true;
+	if ( state === - epoch ) return false;
+
+	let draws = object.isLOD === true || object.isBundleGroup === true || ( ( object.layers._mask & BF_WALK.seen ) !== 0
+		&& ( object.isMesh === true || object.isLight === true || object.isSprite === true || object.isPoints === true || object.isLine === true ) );
+
+	const children = object.children;
+	for ( let i = 0; draws === false && i < children.length; i ++ ) draws = bfHasDraws( children[ i ] );
+
+	object._bfState = draws ? epoch : - epoch;
+	return draws;
+
+}
+
+/** The children of a wide node that have something to draw: a level's root holds thousands of merged statics. Kept until
+ *  one of them, or the list, changes (`bfTouch`: every child's state is known once this is made). */
+function bfKidsOf( object ) {
+
+	if ( object._bfKids !== null && object._bfKidsEpoch === BF_WALK.epoch ) return object._bfKids;
+	object._bfKidsEpoch = BF_WALK.epoch;
+	return object._bfKids = object.children.filter( bfHasDraws );
+
+}
+
 class Layers {
 
-	constructor() {
+	constructor( owner = null ) {
 
-		this.mask = 1 | 0;
+		this._mask = 1 | 0;
+		this._owner = owner;
+
+	}
+
+	get mask() {
+
+		return this._mask;
+
+	}
+
+	set mask( value ) {
+
+		if ( value === this._mask ) return;
+		this._mask = value;
+		if ( this._owner !== null ) bfTouch( this._owner );
 
 	}
 
@@ -7230,7 +7299,10 @@ class Object3D extends EventDispatcher {
 		this.matrixWorldAutoUpdate = Object3D.DEFAULT_MATRIX_WORLD_AUTO_UPDATE; // checked by the renderer
 		this.matrixWorldNeedsUpdate = false;
 
-		this.layers = new Layers();
+		this._bfState = 0; // local patch #29
+		this._bfKids = null;
+		this._bfKidsEpoch = 0;
+		this.layers = new Layers( this );
 		this.visible = true;
 
 		this.castShadow = false;
@@ -7461,6 +7533,7 @@ class Object3D extends EventDispatcher {
 			object.removeFromParent();
 			object.parent = this;
 			this.children.push( object );
+			bfTouch( this );
 
 			object.dispatchEvent( _addedEvent );
 
@@ -7498,6 +7571,7 @@ class Object3D extends EventDispatcher {
 
 			object.parent = null;
 			this.children.splice( index, 1 );
+			bfTouch( this );
 
 			object.dispatchEvent( _removedEvent );
 
@@ -7554,6 +7628,7 @@ class Object3D extends EventDispatcher {
 		object.removeFromParent();
 		object.parent = this;
 		this.children.push( object );
+		bfTouch( this );
 
 		object.updateWorldMatrix( false, true );
 
@@ -44332,6 +44407,19 @@ class LightsNode extends Node {
 
 	}
 
+	// Local patch #26 (features/perf-2026-12-22): keyed by the lights themselves. r169 hashed its light nodes, which
+	// `setLights` clears and the next build makes again: the same lights had a new key each time one was switched, and a
+	// rifle's shell, muzzle and flash built their shaders again every burst (11 ms).
+	getCacheKey() {
+
+		const values = [];
+
+		for ( const light of this._lights ) values.push( light.id, light.castShadow === true ? 1 : 0 );
+
+		return hashArray( values );
+
+	}
+
 	getHash( builder ) {
 
 		if ( this._lightNodesHash === null ) {
@@ -50555,7 +50643,16 @@ class RenderObject {
 		// every material by the lights drawn with it, so each new set (a muzzle flash's light on or off) built the
 		// whole visible world's shaders again.
 		const m = this.material;
+		if ( BF_FAST.on && this.bfUnlit !== undefined && this.bfUnlitLights === m.lights ) {
+
+			// Local patch #24
+			const key = this._nodes.bfCacheKey( this.scene, this.bfUnlit ? null : this.lightsNode );
+			return this.object.receiveShadow ? key + 1 : key;
+
+		}
+
 		const unlit = m.isMeshBasicNodeMaterial || m.isMeshBasicMaterial || m.isLineBasicMaterial || m.isPointsMaterial || m.isSpriteMaterial || ( m.isNodeMaterial && m.lights === false );
+		this.bfUnlit = !! unlit; this.bfUnlitLights = m.lights;
 		let cacheKey = this._nodes.getCacheKey( this.scene, unlit ? null : this.lightsNode );
 
 		if ( this.object.receiveShadow ) {
@@ -50585,6 +50682,84 @@ class RenderObject {
 }
 
 const chainArray = [];
+
+// Local patch #24 (features/perf-2026-12-22): the cost of a draw whose object, material and buffers are as its last draw
+// left them. r169 looked every draw up through four WeakMaps, hashed its scene's nodes, ran every uniform's update
+// callback (the camera's, the fog's and the sun's once an object, not once a render), read every texture binding,
+// compared 25 pipeline fields and fetched each buffer from a WeakMap again: about 10 us a draw. The same answers are
+// kept on the render object and the shared parts run once a render. `?fastdraw=0` (or `BF_FAST.on`) for r169's path.
+const BF_FAST = globalThis.__bfFastDraw = { on: typeof location === 'undefined' || new URLSearchParams( location.search ).get( 'fastdraw' ) !== '0', attrEpoch: 0,
+	bc7: typeof location === 'undefined' || new URLSearchParams( location.search ).get( 'bc7' ) !== '0' };
+
+// A builder state's update nodes: those once a render or a frame whatever object draws, and the rest.
+function bfSplit( state ) {
+
+	const shared = [], perRender = [], perObject = [];
+
+	for ( const node of state.updateNodes ) {
+
+		const type = node.getUpdateType();
+
+		if ( type === NodeUpdateType.OBJECT ) perObject.push( node );
+		// A reference read off the drawn object or its material differs from draw to draw.
+		else if ( node.updateReference === Node.prototype.updateReference || node.updateReference === TextureNode.prototype.updateReference ) shared.push( node );
+		else perRender.push( node );
+
+	}
+
+	return state.bfSplit = { shared, perRender, perObject, renderId: - 1 };
+
+}
+
+const _bfPending = []; // the promises of pipelines compiled aside: nobody waits on them
+
+function bfSamePipeline( renderObject, format ) {
+
+	const p = renderObject.bfPipe, m = renderObject.material;
+
+	return p !== undefined && p.version === m.version && p.format === format && p.side === m.side && p.transparent === m.transparent &&
+		p.blending === m.blending && p.blendSrc === m.blendSrc && p.blendDst === m.blendDst && p.blendEquation === m.blendEquation &&
+		p.premultipliedAlpha === m.premultipliedAlpha && p.colorWrite === m.colorWrite && p.depthWrite === m.depthWrite &&
+		p.depthTest === m.depthTest && p.depthFunc === m.depthFunc && p.alphaToCoverage === m.alphaToCoverage &&
+		m.stencilWrite === false && p.clipping === renderObject.clippingContext.cacheKey;
+
+}
+
+function bfKeepPipeline( renderObject, format ) {
+
+	const m = renderObject.material;
+
+	renderObject.bfPipe = { version: m.version, format, side: m.side, transparent: m.transparent, blending: m.blending,
+		blendSrc: m.blendSrc, blendDst: m.blendDst, blendEquation: m.blendEquation, premultipliedAlpha: m.premultipliedAlpha,
+		colorWrite: m.colorWrite, depthWrite: m.depthWrite, depthTest: m.depthTest, depthFunc: m.depthFunc,
+		alphaToCoverage: m.alphaToCoverage, clipping: renderObject.clippingContext.cacheKey };
+
+}
+
+// The geometry's buffers all sent, as of the versions this render object last drew with, and none freed since.
+function bfSameBuffers( renderObject ) {
+
+	const k = renderObject.bfBuffers;
+
+	if ( k === undefined || k.epoch !== BF_FAST.attrEpoch || k.index !== renderObject.geometry.index || renderObject.material.wireframe === true ) return false;
+
+	const { buffers, versions } = k;
+
+	for ( let i = 0; i < buffers.length; i ++ ) if ( buffers[ i ].version !== versions[ i ] ) return false;
+
+	return true;
+
+}
+
+function bfKeepBuffers( renderObject, backend ) {
+
+	const vertex = renderObject.getVertexBuffers(), index = renderObject.geometry.index;
+	const buffers = index !== null ? [ ...vertex, index ] : vertex;
+
+	renderObject.bfBuffers = { epoch: BF_FAST.attrEpoch, index, buffers, versions: buffers.map( b => b.version ),
+		gpu: vertex.map( b => backend.get( b ) ), indexGPU: index !== null ? backend.get( index ) : null };
+
+}
 
 class RenderObjects {
 
@@ -50653,6 +50828,41 @@ class RenderObjects {
 
 	}
 
+	// Local patch #24: the render object an object last drew with, found on the object.
+	getFast( object, material, scene, camera, lightsNode, renderContext, passId ) {
+
+		const list = object._bfRenderObjects;
+
+		if ( list !== undefined && ! Array.isArray( material.clippingPlanes ) ) {
+
+			for ( let i = 0; i < list.length; i ++ ) {
+
+				const r = list[ i ];
+
+				if ( r.material !== material || r.context !== renderContext || r.lightsNode !== lightsNode || r.bfPassId !== passId ) continue;
+
+				if ( r.geometry === object.geometry && r.version === material.version && r.clippingContext === renderContext.clippingContext && ! r.needsUpdate ) return r;
+
+				break;
+
+			}
+
+		}
+
+		const r = this.get( object, material, scene, camera, lightsNode, renderContext, passId );
+
+		if ( r.bfPassId === undefined && r.bfListed !== true ) {
+
+			r.bfPassId = passId;
+			r.bfListed = true;
+			( object._bfRenderObjects ??= [] ).push( r );
+
+		}
+
+		return r;
+
+	}
+
 	getChainMap( passId = 'default' ) {
 
 		return this.chainMaps[ passId ] || ( this.chainMaps[ passId ] = new ChainMap() );
@@ -50678,6 +50888,9 @@ class RenderObjects {
 			this.nodes.delete( renderObject );
 
 			chainMap.delete( renderObject.getChainArray() );
+
+			const kept = object._bfRenderObjects; // local patch #24
+			if ( kept !== undefined && kept.includes( renderObject ) ) kept.splice( kept.indexOf( renderObject ), 1 );
 
 		};
 
@@ -50768,6 +50981,7 @@ class Attributes extends DataMap {
 
 	delete( attribute ) {
 
+		BF_FAST.attrEpoch ++; // local patch #24
 		const attributeData = super.delete( attribute );
 
 		if ( attributeData !== undefined ) {
@@ -51473,9 +51687,9 @@ class Pipelines extends DataMap {
 
 	}
 
-	updateForRender( renderObject ) {
+	updateForRender( renderObject, promises = null ) {
 
-		this.getForRender( renderObject );
+		this.getForRender( renderObject, promises );
 
 	}
 
@@ -51537,8 +51751,12 @@ class Pipelines extends DataMap {
 
 	}
 
+	// Local patch #28 (features/perf-2026-12-22): a render pipeline and its shaders stay when their last user goes, as patch
+	// #12 keeps the built shader. A rifle's muzzle, drawn with its flash's light and without, let both go every burst and
+	// compiled them again (a frame of 60-180 ms). One entry per distinct program; a level loads a new page.
 	_releasePipeline( pipeline ) {
 
+		if ( pipeline.isComputePipeline !== true ) return;
 		this.caches.delete( pipeline.cacheKey );
 
 	}
@@ -51548,6 +51766,7 @@ class Pipelines extends DataMap {
 		const code = program.code;
 		const stage = program.stage;
 
+		if ( stage !== 'compute' ) return; // local patch #28
 		this.programs[ stage ].delete( code );
 
 	}
@@ -51646,6 +51865,33 @@ class Bindings extends DataMap {
 	updateForRender( renderObject, quiet = false ) {
 
 		this._updateBindings( this.getForRender( renderObject ), quiet );
+
+	}
+
+	// Local patch #24: the shared groups (the render's, the frame's) once a render, the object's own where it is not quiet.
+	bfUpdateForRender( renderObject, quiet ) {
+
+		const bindings = renderObject.bfBound === true ? renderObject._bindings : this.getForRender( renderObject );
+		const renderId = this.nodes.nodeFrame.renderId;
+
+		renderObject.bfBound = true;
+
+		for ( let i = 0; i < bindings.length; i ++ ) {
+
+			const bindGroup = bindings[ i ];
+
+			if ( bindGroup.bfShared === undefined ) bindGroup.bfShared = bindGroup.bindings[ 0 ]?.groupNode?.shared === true;
+
+			if ( bindGroup.bfShared ) {
+
+				if ( bindGroup.bfRenderId === renderId ) continue;
+				bindGroup.bfRenderId = renderId;
+
+			} else if ( quiet && bindGroup.name === 'object' ) continue;
+
+			this._update( bindGroup, bindings );
+
+		}
 
 	}
 
@@ -65549,6 +65795,14 @@ class Nodes extends DataMap {
 
 	}
 
+	/** Local patch #27: whether `renderObject` needs a shader built and this frame has built enough. */
+	bfHold( renderObject ) {
+
+		return this.bfBuiltFrame === this.nodeFrame.frameId && this.bfBuiltMs > 8
+			&& this.get( renderObject ).nodeBuilderState === undefined && this.nodeBuilderCache.has( this.getForRenderCacheKey( renderObject ) ) === false;
+
+	}
+
 	getForRender( renderObject ) {
 
 		const renderObjectData = this.get( renderObject );
@@ -65574,11 +65828,16 @@ class Nodes extends DataMap {
 				nodeBuilder.environmentNode = this.getEnvironmentNode( renderObject.scene );
 				nodeBuilder.fogNode = this.getFogNode( renderObject.scene );
 				nodeBuilder.clippingContext = renderObject.clippingContext;
+				const at = performance.now();
 				nodeBuilder.build();
 
 				nodeBuilderState = this._createNodeBuilderState( nodeBuilder );
 
 				nodeBuilderCache.set( cacheKey, nodeBuilderState );
+
+				if ( this.bfBuiltFrame !== this.nodeFrame.frameId ) { this.bfBuiltFrame = this.nodeFrame.frameId; this.bfBuiltMs = 0; }
+				this.bfBuiltMs += performance.now() - at;
+
 
 			}
 
@@ -65597,7 +65856,7 @@ class Nodes extends DataMap {
 		if ( object.isRenderObject ) {
 
 			const nodeBuilderState = this.get( object ).nodeBuilderState;
-			nodeBuilderState.usedTimes --;
+			if ( nodeBuilderState !== undefined ) nodeBuilderState.usedTimes --; // undefined: gone before its shader was built (patch #27)
 
 			// Local patch #12 (features/webgpu-renderer): the built shader stays cached when its last user goes. r169 dropped
 			// it, so a bot's kit built again (20-40 ms, a hitch) each time the last one like it died and another spawned.
@@ -65696,6 +65955,43 @@ class Nodes extends DataMap {
 		}
 
 		return cacheKeyData.cacheKey;
+
+	}
+
+	// Local patch #24: `getCacheKey` for the scene and lights just asked for, once a render call.
+	bfCacheKey( scene, lightsNode ) {
+
+		const calls = this.renderer.info.calls;
+		const k = lightsNode === null ? ( this.bfKeyUnlit ??= {} ) : ( this.bfKeyLit ??= {} );
+
+		if ( k.calls !== calls || k.scene !== scene || k.lightsNode !== lightsNode ) {
+
+			k.calls = calls; k.scene = scene; k.lightsNode = lightsNode;
+			k.key = this.getCacheKey( scene, lightsNode );
+
+		}
+
+		return k.key;
+
+	}
+
+	// Local patch #24: `updateForRender` with the nodes no object changes run once a render.
+	bfUpdateForRender( renderObject, quiet ) {
+
+		const nodeFrame = this.getNodeFrameForRender( renderObject );
+		const state = renderObject.getNodeBuilderState();
+		const split = state.bfSplit || bfSplit( state );
+
+		if ( split.renderId !== nodeFrame.renderId ) {
+
+			split.renderId = nodeFrame.renderId;
+			for ( let i = 0, a = split.shared; i < a.length; i ++ ) nodeFrame.updateNode( a[ i ] );
+
+		}
+
+		for ( let i = 0, a = split.perRender; i < a.length; i ++ ) nodeFrame.updateNode( a[ i ] );
+
+		if ( quiet === false ) for ( let i = 0, a = split.perObject; i < a.length; i ++ ) a[ i ].updateReference( nodeFrame ), a[ i ].update( nodeFrame );
 
 	}
 
@@ -67411,6 +67707,8 @@ class Renderer {
 
 		if ( object.visible === false ) return;
 
+		if ( ( camera.layers._mask & ~ BF_WALK.seen ) !== 0 ) { BF_WALK.seen |= camera.layers._mask; BF_WALK.epoch ++; }
+
 		const visible = object.layers.test( camera.layers );
 
 		if ( visible ) {
@@ -67455,7 +67753,7 @@ class Renderer {
 
 				// Local patch #18 (features/webgpu-renderer): a camera marked `bfCastersOnly` (sun-shadow-tsl.js) takes only
 				// what casts, by `castShadow`, as WebGL's shadow pass does, so no layer has to be set aside for the casters.
-				if ( ( camera.bfCastersOnly !== true || object.castShadow === true ) && ( ! object.frustumCulled || _frustum.intersectsObject( object ) ) ) {
+				if ( ( camera.bfCastersOnly !== true || object.castShadow === true ) && ( ! object.frustumCulled || ( _frustum.intersectsObject( object ) && ( camera.bfMinSize === undefined || bfBigEnough( object, camera ) ) ) ) ) {
 
 					const { geometry, material } = object;
 
@@ -67518,11 +67816,13 @@ class Renderer {
 
 		}
 
-		const children = object.children;
+		// A parentless one may be a scene that lists another's children by hand (map.html `glassScene`).
+		const children = object.children.length > 16 && object.parent !== null && BF_WALK.on ? bfKidsOf( object ) : object.children;
 
 		for ( let i = 0, l = children.length; i < l; i ++ ) {
 
-			this._projectObject( children[ i ], camera, groupOrder, renderList );
+			const child = children[ i ];
+			if ( child.visible !== false && ( BF_WALK.on === false || bfHasDraws( child ) ) ) this._projectObject( child, camera, groupOrder, renderList );
 
 		}
 
@@ -67706,7 +68006,70 @@ class Renderer {
 
 	}
 
+	// Local patch #24 (see BF_FAST): `_renderObjectDirect` for a renderer that keeps what a draw needs.
+	_bfRenderObjectDirect( object, material, scene, camera, lightsNode, group, passId ) {
+
+		const context = this._currentRenderContext, nodes = this._nodes, backend = this.backend;
+		const renderObject = this._objects.getFast( object, material, scene, camera, lightsNode, context, passId );
+		renderObject.drawRange = object.geometry.drawRange;
+		renderObject.group = group;
+
+		// Local patch #27: in play, new shaders past the first 8 ms of a frame wait for the next one. A squad coming round
+		// a corner built five in one frame, 30 ms each.
+		if ( renderObject._nodeBuilderState === null && BF_FAST.async === true && scene.bfWorld === true && nodes.bfHold( renderObject ) ) return;
+
+		const needsRefresh = renderObject.getMonitor().hasNode || nodes.needsRefresh( renderObject );
+		const state = renderObject.getNodeBuilderState();
+
+		if ( needsRefresh && state.updateBeforeNodes.length > 0 ) nodes.updateBefore( renderObject );
+
+		if ( bfSameBuffers( renderObject ) === false ) {
+
+			this._geometries.updateForRender( renderObject );
+			bfKeepBuffers( renderObject, backend );
+
+		}
+
+		if ( needsRefresh ) {
+
+			const quiet = bfQuiet( renderObject );
+
+			nodes.bfUpdateForRender( renderObject, quiet );
+			this._bindings.bfUpdateForRender( renderObject, quiet );
+
+		}
+
+		if ( context.bfFormatId !== nodes.nodeFrame.renderId ) {
+
+			const utils = backend.utils;
+			context.bfFormatId = nodes.nodeFrame.renderId;
+			context.bfFormat = utils.getSampleCountRenderContext( context ) + ',' + utils.getCurrentColorSpace( context ) + ',' +
+				utils.getCurrentColorFormat( context ) + ',' + utils.getCurrentDepthStencilFormat( context );
+
+		}
+
+		if ( bfSamePipeline( renderObject, context.bfFormat ) === false ) {
+
+			// Local patch #27: in play (`BF_FAST.async`, map.html `draw`) a new pipeline of the world's is compiled aside
+			// and what needs it is left out until it is there. Compiled at the draw it held the frame 50-180 ms.
+			this._pipelines.updateForRender( renderObject, BF_FAST.async === true && scene.bfWorld === true ? _bfPending : null );
+			_bfPending.length = 0;
+			bfKeepPipeline( renderObject, context.bfFormat );
+			renderObject.bfPipeGPU = backend.get( this._pipelines.get( renderObject ).pipeline );
+
+		}
+
+		if ( renderObject.bfPipeGPU.pipeline === undefined ) return;
+
+		backend.draw( renderObject, this.info );
+
+		if ( needsRefresh && state.updateAfterNodes.length > 0 ) nodes.updateAfter( renderObject );
+
+	}
+
 	_renderObjectDirect( object, material, scene, camera, lightsNode, group, passId ) {
+
+		if ( BF_FAST.on && this._currentRenderBundle === null && this.backend.isWebGPUBackend === true ) return this._bfRenderObjectDirect( object, material, scene, camera, lightsNode, group, passId );
 
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, passId );
 		renderObject.drawRange = object.geometry.drawRange;
@@ -74071,6 +74434,23 @@ class WebGPUTextureUtils {
 
 	}
 
+	// Local patch #25 (features/perf-2026-12-22): whether a texture is kept as BC7 (bc7-compress.js): a loaded colour
+	// picture. Not one drawn into, a canvas (its owner draws on), or one holding numbers.
+	_bfPacks( texture, format, levels ) {
+
+		const image = texture.image;
+
+		if ( format !== GPUTextureFormat.RGBA8UnormSRGB || BF_FAST.bc7 === false || ! image || texture.internalFormat ) return false;
+		if ( ! ( image instanceof ImageBitmap || image instanceof HTMLImageElement ) || levels < 2 ) return false;
+		if ( texture.isRenderTargetTexture || texture.isStorageTexture || texture.isFramebufferTexture || texture.isCubeTexture || texture.isDataTexture || texture.isCanvasTexture || texture.isCompressedTexture || texture.isVideoTexture || texture.isDepthTexture ) return false;
+		// An opaque picture (a JPEG), or a big one: a small see-through card is where BC7 shows (down to 30 dB; the rest 43 to 60).
+		if ( image.width % 4 || image.height % 4 || image.width * image.height < ( texture.userData.mimeType === 'image/jpeg' ? 65536 : 2097152 ) ) return false;
+
+		if ( this._bfBC7 === undefined ) this._bfBC7 = createBC7( this.backend.device );
+		return this._bfBC7 !== null;
+
+	}
+
 	createTexture( texture, options = {} ) {
 
 		const backend = this.backend;
@@ -74089,7 +74469,14 @@ class WebGPUTextureUtils {
 		const { width, height, depth, levels } = options;
 
 		const dimension = this._getDimension( texture );
-		const format = texture.internalFormat || options.format || getFormat( texture, backend.device );
+		let format = texture.internalFormat || options.format || getFormat( texture, backend.device );
+
+		if ( this._bfPacks( texture, format, levels ) ) {
+
+			textureData.bfPacked = true;
+			format = 'bc7-rgba-unorm-srgb'; // r169's own constant for it is misspelt
+
+		}
 
 		textureData.format = format;
 
@@ -74107,7 +74494,7 @@ class WebGPUTextureUtils {
 
 		}
 
-		if ( texture.isCompressedTexture !== true && texture.isCompressedArrayTexture !== true ) {
+		if ( texture.isCompressedTexture !== true && texture.isCompressedArrayTexture !== true && textureData.bfPacked !== true ) {
 
 			usage |= GPUTextureUsage.RENDER_ATTACHMENT;
 
@@ -74198,6 +74585,8 @@ class WebGPUTextureUtils {
 	generateMipmaps( texture ) {
 
 		const textureData = this.backend.get( texture );
+
+		if ( textureData.bfPacked === true ) return; // made with the picture (local patch #25)
 
 		if ( texture.isCubeTexture ) {
 
@@ -74301,7 +74690,40 @@ class WebGPUTextureUtils {
 
 		// transfer texture data
 
-		if ( texture.isDataTexture ) {
+		if ( textureData.bfPacked === true ) {
+
+			// Local patch #25. The page's own copy of a picture marked `__bfRelease` is let go once the card has it.
+			if ( options.image.__bfReleased !== undefined ) {
+
+				// Another texture of a picture already let go: copied from the one that has it.
+				const { width, height } = textureDescriptorGPU.size, from = options.image.__bfReleased;
+
+				if ( from !== textureData.texture ) {
+
+					const encoder = this.backend.device.createCommandEncoder();
+					for ( let i = 0; i < Math.min( textureDescriptorGPU.mipLevelCount, from.mipLevelCount ); i ++ ) encoder.copyTextureToTexture( { texture: from, mipLevel: i }, { texture: textureData.texture, mipLevel: i }, { width: Math.ceil( Math.max( 1, width >> i ) / 4 ) * 4, height: Math.ceil( Math.max( 1, height >> i ) / 4 ) * 4 } );
+					this.backend.device.queue.submit( [ encoder.finish() ] );
+
+				}
+
+			} else {
+
+				const { width, height } = textureDescriptorGPU.size, utils = this._getPassUtils();
+
+				this._bfBC7.encode( ( plain, descriptor ) => this._copyImageToTexture( options.image, plain, descriptor, 0, texture.flipY ),
+					( plain, descriptor ) => utils.generateMipmaps( plain, descriptor ), textureData.texture, width, height, textureDescriptorGPU.mipLevelCount, true );
+
+				if ( options.image.__bfRelease === true && options.image instanceof ImageBitmap ) {
+
+					const image = options.image, w = image.width, h = image.height;
+					image.close();
+					Object.defineProperties( image, { width: { value: w }, height: { value: h }, __bfReleased: { value: textureData.texture } } );
+
+				}
+
+			}
+
+		} else if ( texture.isDataTexture ) {
 
 			this._copyBufferToTexture( options.image, textureData.texture, textureDescriptorGPU, 0, texture.flipY );
 
@@ -77604,6 +78026,11 @@ class WebGPUPipelineUtils {
 					pipelineData.pipeline = pipeline;
 					resolve();
 
+				}, () => { // local patch #27: compiled at once where the browser will not aside
+
+					pipelineData.pipeline = device.createRenderPipeline( pipelineDescriptor );
+					resolve();
+
 				} );
 
 			} );
@@ -78896,8 +79323,12 @@ class WebGPUBackend extends Backend {
 
 		const { object, context, pipeline } = renderObject;
 		const bindings = renderObject.getBindings();
-		const renderContextData = this.get( context );
-		const pipelineGPU = this.get( pipeline ).pipeline;
+		// Local patch #24: the context's, the pipeline's, the groups' and the buffers' data as kept, not looked up a draw.
+		const kept = BF_FAST.on ? renderObject.bfBuffers : undefined;
+		if ( this._bfContext !== context ) { this._bfContext = context; this._bfContextData = this.get( context ); }
+		if ( pipeline.bfData === undefined ) pipeline.bfData = this.get( pipeline );
+		const renderContextData = this._bfContextData;
+		const pipelineGPU = pipeline.bfData.pipeline;
 		const currentSets = renderContextData.currentSets;
 		const passEncoderGPU = renderContextData.currentPass;
 
@@ -78926,11 +79357,11 @@ class WebGPUBackend extends Backend {
 		for ( let i = 0, l = bindings.length; i < l; i ++ ) {
 
 			const bindGroup = bindings[ i ];
-			const bindingsData = this.get( bindGroup );
 
 			if ( currentBindingGroups[ bindGroup.index ] !== bindGroup.id ) {
 
-				passEncoderGPU.setBindGroup( bindGroup.index, bindingsData.group );
+				if ( bindGroup.bfData === undefined ) bindGroup.bfData = this.get( bindGroup );
+				passEncoderGPU.setBindGroup( bindGroup.index, bindGroup.bfData.group );
 				currentBindingGroups[ bindGroup.index ] = bindGroup.id;
 
 			}
@@ -78949,7 +79380,7 @@ class WebGPUBackend extends Backend {
 
 			if ( currentSets.index !== index ) {
 
-				const buffer = this.get( index ).buffer;
+				const buffer = ( kept !== undefined && kept.index === index ? kept.indexGPU : this.get( index ) ).buffer;
 				const indexFormat = ( index.array instanceof Uint16Array ) ? GPUIndexFormat.Uint16 : GPUIndexFormat.Uint32;
 
 				passEncoderGPU.setIndexBuffer( buffer, indexFormat );
@@ -78970,7 +79401,7 @@ class WebGPUBackend extends Backend {
 
 			if ( currentSets.attributes[ i ] !== vertexBuffer ) {
 
-				const buffer = this.get( vertexBuffer ).buffer;
+				const buffer = ( kept !== undefined ? kept.gpu[ i ] : this.get( vertexBuffer ) ).buffer;
 				passEncoderGPU.setVertexBuffer( i, buffer );
 
 				currentSets.attributes[ i ] = vertexBuffer;

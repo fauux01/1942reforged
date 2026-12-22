@@ -345,6 +345,7 @@ folder answers.
 | [mesh-viewer-performance](mesh-viewer-performance/README.md) | build | Why does the map page stutter while firing, and which hot-path rules prevent it? |
 | [bot-fight-performance](bot-fight-performance/README.md) | build | Where does frame time go in a 16-bot fight, and what is left? |
 | [benchmark-63-bots](benchmark-63-bots/README.md) | build | How fast is a 63-bot match, measured the same way on every machine, and what did the first pass cut? |
+| [perf-2026-12-22](perf-2026-12-22/README.md) | fix | Why did a 63-bot match on WebGPU fall under 60 fps at the highest settings, with hitches and 10 GB of textures, and what was cut? |
 | [performance-60fps](performance-60fps/README.md) | fix | Why did 64-bot matches sit at 30 fps, what costs the frame, and what was cut? |
 | [sixty-fps-rearchitecture](sixty-fps-rearchitecture/README.md) | plan | What structural changes (threads, GPU crowds, render bundles) can take 63-bot matches to a stable 60 fps? |
 | [webgpu-feasibility](webgpu-feasibility/README.md) | research | Would moving the map page to three.js's WebGPURenderer make it faster, what would the port and the r169 -> current upgrade cost, and should we do it? |

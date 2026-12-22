@@ -74,6 +74,11 @@ export const VEHICLE_DETAIL = {
   farMaxSize: 40,
   /** Merge parked hulls at all (`?hullmerge=0` keeps only the small-part cull). */
   merge: typeof location === 'undefined' || new URLSearchParams(location.search).get('hullmerge') !== '0',
+  /** Merge what is rigid of a hull that moves (`?hullrigid=0` off): see `rigid`. */
+  rigid: typeof location === 'undefined' || new URLSearchParams(location.search).get('hullrigid') !== '0',
+  /** Within this many metres, and the fewest parts it is worth it for. */
+  rigidRange: 500,
+  rigidParts: 12,
 };
 
 const _c = new THREE.Vector3();
@@ -119,7 +124,7 @@ export function createVehicleDetail(page) {
   let builtFor = null;
   let frame = 0;
   let cursor = 0;
-  const stats = { parts: 0, culled: 0, hulls: 0, merged: 0, mergedMeshes: 0, merges: 0, unmerges: 0, far: 0, why: {} };
+  const stats = { parts: 0, culled: 0, hulls: 0, merged: 0, mergedMeshes: 0, merges: 0, unmerges: 0, rigid: 0, rigids: 0, far: 0, why: {} };
   const hiddenBit = 1 << VEHICLE_DETAIL.layer;
   const mergeBit = 1 << VEHICLE_DETAIL.mergeLayer;
   const farBit = 1 << VEHICLE_DETAIL.farLayer;
@@ -195,6 +200,7 @@ export function createVehicleDetail(page) {
     if (on === !!h.far) return;
     if (on) {
       if (h.merges) unmerge(h);
+      unrigid(h);
       for (const p of h.parts) restore(p);
       h.farHidden = [];
       h.root.traverse(o => {
@@ -302,6 +308,7 @@ export function createVehicleDetail(page) {
   }
 
   function merge(h) {
+    unrigid(h);
     // Its culled parts back first: the merge draws every part, at no cost a part.
     for (const p of h.parts) restore(p);
     h.root.updateMatrixWorld(true);
@@ -355,6 +362,114 @@ export function createVehicleDetail(page) {
     stats.merges++;
   }
 
+  // ---- A moving hull's rigid parts (features/perf-2026-12-22). A driven Sherman 30 m off was 150 draws, the frame's
+  // largest single thing. What turns on her is a dozen nodes (turret, gun, wheels); every other part keeps its place
+  // under one of those or the root. Those of one such node and one material are one mesh, in that node's own space and
+  // drawn at its matrix: nothing is rewritten as she drives. A part that turns after all (its own position, turn and
+  // scale are compared each frame) names a new node of its kind, for every hull of the template, and she is merged again.
+  const turning = new Map();   // template -> Set of node names seen to move
+  const inverse = new THREE.Matrix4();
+  function rigidHolder() {
+    if (!holder.rigid) {
+      holder.rigid = new THREE.Group();
+      holder.rigid.name = 'hull-rigid';   // not `hull-merges`: its shadows move (sun-shadow-tsl.js `splitCasters`)
+      holder.rigid.matrixAutoUpdate = false;
+      holder.parent.add(holder.rigid);
+    }
+    return holder.rigid;
+  }
+
+  function unrigid(h) {
+    if (!h.rigid) return;
+    for (const g of h.rigid) {
+      for (const mem of g.members) if (mem.mesh.layers.mask === mergeBit) mem.mesh.layers.mask = mem.mask;
+      g.mesh.removeFromParent();
+      g.mesh.geometry.dispose();
+      g.mesh.material.dispose();
+    }
+    h.rigid = null;
+    h.rigidNodes = null;
+    stats.rigid--;
+  }
+
+  function rigid(h) {
+    for (const p of h.parts) restore(p);
+    h.root.updateMatrixWorld(true);
+    const template = templateOf(h.root);
+    let turns = turning.get(template);
+    if (!turns) turning.set(template, turns = new Set());
+    const groups = new Map();
+    h.root.traverse(o => {
+      // A belt's picture runs with its own track.
+      if (!mergeable(o) || o.layers.mask !== 1 || o.material.bfQuiet === false || !shown(o)) return;
+      let on = o;
+      while (on !== h.root && !turns.has(on.name)) on = on.parent;
+      const key = `${on.id}#${o.castShadow}#${materialKey(o.material)}#${attributeKey(o.geometry)}#${o.renderOrder}`;
+      const list = groups.get(key);
+      if (list) list.push(o); else groups.set(key, [o]);
+      o.__rigidOn = on;
+    });
+    const made = [], nodes = new Map();
+    for (const list of groups.values()) {
+      const on = list[0].__rigidOn;
+      if (list.length < 2 || !(on.matrixWorld.determinant() > 0)) continue;
+      const g = mergeMeshes(list, VEHICLE_DETAIL.mergeLayer, 'hull-merge');
+      if (!g) continue;
+      g.mesh.geometry.applyMatrix4(inverse.copy(on.matrixWorld).invert());
+      g.mesh.castShadow = list[0].castShadow;
+      g.mesh.receiveShadow = list[0].receiveShadow;
+      g.mesh.updateMatrixWorld = function () { this.matrixWorld.copy(on.matrixWorld); };
+      g.mesh.updateMatrixWorld();
+      rigidHolder().add(g.mesh);
+      made.push(g);
+      for (const o of list) for (let n = o; n !== on; n = n.parent) nodes.set(n, trsSum(n));
+    }
+    if (!made.length) { h.rigidWait = 600; return; }
+    h.rigid = made;
+    h.rigidNodes = nodes;
+    stats.rigid++;
+    stats.rigids++;
+  }
+
+  /** Whether the hull's rigid meshes still stand for their parts; the names of what has turned are kept. */
+  function rigidHolds(h) {
+    for (const g of h.rigid) {
+      for (const mem of g.members) {
+        const o = mem.mesh;
+        if (o.material !== mem.mat || o.layers.mask !== mergeBit || !shownOnce(o)) {
+          h.rigidBreaks = (h.rigidBreaks ?? 0) + 1;
+          h.rigidWait = 30 * Math.min(60, 2 ** h.rigidBreaks);
+          return false;
+        }
+      }
+    }
+    let holds = true;
+    for (const [n, trs] of h.rigidNodes) {
+      if (trsSum(n) === trs) continue;
+      turning.get(templateOf(h.root)).add(n.name);
+      h.rigidWait = 20;
+      holds = false;
+    }
+    return holds;
+  }
+
+  function rigidPass() {
+    const at = page.camera().matrixWorld.elements;
+    let budget = 1;
+    for (const h of hulls) {
+      if (h.rigid) {
+        if (h.far || h.merges || ((frame + h.root.id) & 1 && !rigidHolds(h))) unrigid(h);
+        continue;
+      }
+      if (h.rigidWait > 0) { h.rigidWait--; continue; }
+      if (budget === 0 || h.far || h.merges || h.parts.length < VEHICLE_DETAIL.rigidParts || page.isLocalHull?.(h.root)) continue;
+      const e = h.root.matrixWorld.elements;
+      if (Math.hypot(e[12] - at[12], e[13] - at[13], e[14] - at[14]) > VEHICLE_DETAIL.rigidRange || !shownOnce(h.root)) continue;
+      budget--;
+      rigid(h);
+    }
+  }
+
   /** Drawn, as `shown`, each node's answer kept for the pass: a hull's parts
    *  share their ancestors, and asking each part all the way up was most of
    *  `stale` (with the tree walk below, 1.2 % of a 64-bot Anzio frame). */
@@ -394,7 +509,7 @@ export function createVehicleDetail(page) {
     for (const p of parts) if (!p.mesh.parent) restore(p);
     let next = parts.filter(p => p.mesh.parent);
     const known = new Set(hulls.map(h => h.root));
-    for (const h of hulls) if (!h.root.parent) unmerge(h);
+    for (const h of hulls) if (!h.root.parent) { unmerge(h); unrigid(h); }
     hulls = hulls.filter(h => h.root.parent);
     const addHull = node => {
       if (known.has(node)) return;
@@ -455,10 +570,11 @@ export function createVehicleDetail(page) {
 
   function reset() {
     for (const h of hulls) { setFar(h, false); h.farGroup?.removeFromParent(); }
-    for (const h of hulls) unmerge(h);
+    for (const h of hulls) { unmerge(h); unrigid(h); }
     for (const p of parts) restore(p);
     hulls = [];
     parts = [];
+    holder?.rigid?.removeFromParent();
     holder?.removeFromParent();
     holder = null;
     stats.culled = 0;
@@ -467,6 +583,7 @@ export function createVehicleDetail(page) {
 
   function mergePass(root) {
     if (!holder || holder.parent !== root.parent) {
+      holder?.rigid?.removeFromParent();
       holder?.removeFromParent();
       holder = new THREE.Group();
       holder.name = 'hull-merges';
@@ -483,7 +600,8 @@ export function createVehicleDetail(page) {
       // A hull drawn by its far rung is one draw already.
       if (h.far) { h.still = 0; continue; }
       if (h.merges) {
-        const why = moved ? 'moved' : stale(h);
+        // Its parts are gone over every other frame: a change shows a frame later.
+        const why = moved ? 'moved' : (frame + h.root.id) & 1 ? null : stale(h);
         if (why) {
           unmerge(h);
           stats.why[why] = (stats.why[why] ?? 0) + 1;
@@ -500,6 +618,8 @@ export function createVehicleDetail(page) {
       if (h.still >= VEHICLE_DETAIL.stillFrames && budget > 0) { budget--; merge(h); }
     }
     stats.mergedMeshes = meshes;
+    if (VEHICLE_DETAIL.rigid) rigidPass();
+    else if (stats.rigid) for (const h of hulls) unrigid(h);
   }
 
   return {
@@ -538,6 +658,7 @@ export function createVehicleDetail(page) {
         const p = parts[cursor++];
         if (p.hull?.merges || p.hull?.far) continue;
         const m = p.mesh;
+        if (p.hull?.rigid && m.layers.mask === mergeBit) continue;
         const e = m.matrixWorld.elements;
         _c.copy(p.sphere.center).applyMatrix4(m.matrixWorld);
         const scale = Math.sqrt(Math.max(e[0] * e[0] + e[1] * e[1] + e[2] * e[2],
