@@ -36796,6 +36796,50 @@ function getCacheKey$1( object, force = false ) {
 
 }
 
+// Local patch #32 (features/perf-2026-12-22): a shader's build, the same shader for less JavaScript (30-35 ms each, and
+// one is built whenever a match first shows a new look). `?fastbuild=0` or `BF_BUILD.on = false` is r169's own way.
+const BF_BUILD = { on: typeof location === 'undefined' || /[?&]fastbuild=0/.test( location.search ) === false,
+	key: typeof location === 'undefined' || /[?&]loosekey=0/.test( location.search ) === false }; // patch #33
+globalThis.__bfBuild = BF_BUILD;
+
+// `getNodeChildren`'s child nodes in its order, off the node itself: `for in` over the proxy the shader functions hand
+// round, and a generator's object for each child, were a fifth of a build.
+function bfNodeChildren( node ) {
+
+	const self = node.self || node, list = [];
+
+	for ( const property in self ) {
+
+		if ( property.charCodeAt( 0 ) === 95 ) continue; // _
+
+		const object = self[ property ];
+		if ( object === null || typeof object !== 'object' ) continue;
+
+		if ( object.isNode === true ) {
+
+			list.push( object );
+
+		} else if ( Array.isArray( object ) === true ) {
+
+			for ( let i = 0; i < object.length; i ++ ) if ( object[ i ] && object[ i ].isNode === true ) list.push( object[ i ] );
+
+		} else if ( ArrayBuffer.isView( object ) === false ) {
+
+			for ( const subProperty in object ) {
+
+				const child = object[ subProperty ];
+				if ( child && child.isNode === true ) list.push( child );
+
+			}
+
+		}
+
+	}
+
+	return list;
+
+}
+
 function* getNodeChildren( node, toJSON = false ) {
 
 	for ( const property in node ) {
@@ -37242,7 +37286,7 @@ class Node extends EventDispatcher {
 
 		let index = 0;
 
-		for ( const childNode of this.getChildren() ) {
+		for ( const childNode of ( BF_BUILD.on ? bfNodeChildren( this ) : this.getChildren() ) ) {
 
 			nodeProperties[ 'node' + index ++ ] = childNode;
 
@@ -39262,8 +39306,26 @@ const _bfTypeMemoOff = typeof location !== 'undefined' && /[?&]typememo=0/.test(
 function bfTypeMemo( node, builder, tag, compute ) {
 
 	if ( builder === undefined || builder === null || _bfTypeMemoOff || globalThis.__bfNoTypeMemo === true ) return compute();
-	const memo = builder._bfTypeMemo || ( builder._bfTypeMemo = new Map() );
-	const key = node.id + tag + builder.shaderStage + '|' + builder.buildStage;
+	let memo = builder._bfTypeMemo || ( builder._bfTypeMemo = new Map() ), key;
+	if ( BF_BUILD.on ) { // patch #32: a map a stage and tag, not a string a question
+
+		if ( memo.stage !== builder.shaderStage || memo.build !== builder.buildStage ) { // a new stage: which maps
+
+			memo.stage = builder.shaderStage;
+			memo.build = builder.buildStage;
+			const of = memo.stage + '|' + memo.build;
+			memo.now = memo.get( of );
+			if ( memo.now === undefined ) memo.set( of, memo.now = new Map() );
+
+		}
+
+		let byTag = memo.now.get( tag );
+		if ( byTag === undefined ) memo.now.set( tag, byTag = new Map() );
+		memo = byTag;
+		key = node.id;
+
+	} else key = node.id + tag + builder.shaderStage + '|' + builder.buildStage;
+
 	let type = memo.get( key );
 	if ( type === undefined ) {
 
@@ -50519,7 +50581,7 @@ class RenderObject {
 
 		}
 
-		if ( geometry.index ) {
+		if ( geometry.index && BF_BUILD.key === false ) { // patch #33
 
 			cacheKey += 'index,';
 
@@ -50543,7 +50605,19 @@ class RenderObject {
 		// adds light (fog-tsl.js `added`), so a see-through fence that swaps its blending with distance keeps its shader.
 		for ( const property of getKeys( material ).sort() ) {
 
+			// Local patch #33 (features/perf-2026-12-22): nor what no WebGPU build reads: the drawn side and the index (the
+			// pipeline's), tone mapping (the output pass's), WebGL's defines, the game's own notes (`bf...`, read as a mesh
+			// draws). A tank's tracks, a crate's pieces, a satchel and a man at rest built their original's shader again.
+			if ( BF_BUILD.key && /^bf[A-Z]|^(side|toneMapped|forceSinglePass|defines)$/.test( property ) ) continue;
 			if ( /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData|shadowSide|onBeforeCompile|customProgramCacheKey|blend(Src|Dst|Equation|Color|Alpha)\w*|depth(Test|Func)|stencil\w*|polygonOffset\w*|colorWrite)$/.test( property ) ) continue;
+			if ( property === 'depthWrite' && BF_BUILD.key ) { // read only where a shader writes its own depth (`setupDepth`)
+
+				const { renderer } = this;
+				cacheKey += ( material.depthWrite && ( material.depthNode || renderer.logarithmicDepthBuffer || renderer.getMRT() ) ? 1 : 0 ) + ',';
+				continue;
+
+			}
+
 			if ( property === 'blending' ) {
 
 				const adds = material.blending === AdditiveBlending || ( material.blending === CustomBlending && material.blendDst === OneFactor );
@@ -50660,7 +50734,7 @@ class RenderObject {
 
 			// Local patch #24
 			const key = this._nodes.bfCacheKey( this.scene, this.bfUnlit ? null : this.lightsNode );
-			return this.object.receiveShadow ? key + 1 : key;
+			return this.object.receiveShadow && ( this.bfUnlit === false || BF_BUILD.key === false ) ? key + 1 : key; // patch #33: a light's to read
 
 		}
 
@@ -50668,7 +50742,7 @@ class RenderObject {
 		this.bfUnlit = !! unlit; this.bfUnlitLights = m.lights;
 		let cacheKey = this._nodes.getCacheKey( this.scene, unlit ? null : this.lightsNode );
 
-		if ( this.object.receiveShadow ) {
+		if ( this.object.receiveShadow && ( ! unlit || BF_BUILD.key === false ) ) { // patch #33
 
 			cacheKey += 1;
 
@@ -53770,6 +53844,17 @@ class NodeBuilder {
 	}
 
 	addNode( node ) {
+
+		if ( BF_BUILD.on ) { // patch #32: a set beside the list, which was searched from its start for every node
+
+			const seen = this._bfSeen || ( this._bfSeen = new Set( this.nodes ) );
+			if ( seen.has( node ) ) return;
+			seen.add( node );
+			this.nodes.push( node );
+			this.setHashNode( node, node.getHash( this ) );
+			return;
+
+		}
 
 		if ( this.nodes.includes( node ) === false ) {
 
@@ -66804,7 +66889,8 @@ class Renderer {
 
 		const opaqueObjects = renderList.opaque;
 		const transparentObjects = renderList.transparent;
-		const lightsNode = renderList.lightsNode;
+		// Local patch #34: the lights object the target scene's own frames draw with, or the draw looks for another.
+		const lightsNode = targetScene === scene ? renderList.lightsNode : this._renderLists.get( targetScene, camera ).lightsNode.setLights( renderList.lightsArray );
 
 		if ( this.opaque === true && opaqueObjects.length > 0 ) this._renderObjects( opaqueObjects, camera, sceneRef, lightsNode );
 		if ( this.transparent === true && transparentObjects.length > 0 ) this._renderObjects( transparentObjects, camera, sceneRef, lightsNode );
@@ -68131,7 +68217,10 @@ class Renderer {
 
 	}
 
-	_createObjectPipeline( object, material, scene, camera, lightsNode, passId ) {
+	// Local patch #34 (features/perf-2026-12-22): `group` is passed here as to `_renderObjectDirect`. r169 took it for the
+	// pass (null, where a draw's is undefined), so nothing a compile set up was found by the draw it was for: every
+	// object warmed at load was set up again as it first came into view, hundreds in the frame after a spawn.
+	_createObjectPipeline( object, material, scene, camera, lightsNode, group, passId ) {
 
 		const renderObject = this._objects.get( object, material, scene, camera, lightsNode, this._currentRenderContext, passId );
 

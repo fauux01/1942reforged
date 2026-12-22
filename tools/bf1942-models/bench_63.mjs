@@ -80,6 +80,14 @@ async function launch() {
     '--autoplay-policy=no-user-gesture-required', `--window-size=${W},${H}`, '--force-device-scale-factor=1',
     'about:blank'];
   const proc = spawn(CHROME, args, { stdio: 'ignore' });
+  // The browser and its profile (some 300 MB of cached level) go with the run, however it ends. A timer did this once,
+  // and `process.exit` below never let it fire: 273 profiles, 88 GB.
+  const leave = () => {
+    proc.kill('SIGKILL');
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); } catch (e) { console.error(`left behind: ${dir} (${e.code})`); }
+  };
+  process.on('exit', leave);
+  for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(s, () => process.exit(1));
   let list = null;
   for (let i = 0; i < 80 && !list; i++) {
     try { list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json(); } catch { await new Promise(r => setTimeout(r, 250)); }
@@ -96,11 +104,7 @@ async function launch() {
     for (const l of listeners) l(m);
   };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
-  const close = () => {
-    try { ws.close(); } catch { /* gone */ }
-    proc.kill();
-    setTimeout(() => { try { rmSync(dir, { recursive: true, force: true }); } catch { /* still held */ } }, 2000);
-  };
+  const close = () => { try { ws.close(); } catch { /* gone */ } leave(); };
   return { send, listeners, close };
 }
 

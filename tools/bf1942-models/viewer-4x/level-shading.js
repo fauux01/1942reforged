@@ -1522,6 +1522,55 @@ ${shader.fragmentShader}`;
     return { floor: floor.map(v => v * k), sun: diffuse.map(c => c * k) };
   }
 
+  /**
+   * One small mesh a look a vehicle, its interior or a man at rest can wear, for the level's warm-up (map.html
+   * `warmLateFx`, features/perf-2026-12-22): lit by the world and by the cockpit's rule, plain, reflecting, shining or
+   * both, and solid, cut out or blended. Bound by the two functions every model goes through, so a vehicle added later
+   * finds its shader built: a new interior or a body's atlas cost 25-35 ms in the frame that first drew it. Hang the
+   * group nowhere; `dispose` it once compiled.
+   */
+  function warmLooks() {
+    const map = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    map.colorSpace = THREE.SRGBColorSpace;
+    // As a model's own picture is, so nothing of the stand-in can be built into a shader others share.
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    map.magFilter = THREE.LinearFilter; map.minFilter = THREE.LinearMipmapLinearFilter; map.generateMipmaps = true;
+    map.needsUpdate = true;
+    const layout = (extra = {}) => {
+      const g = new THREE.BufferGeometry();
+      for (const [name, size] of Object.entries({ position: 3, normal: 3, uv: 2, ...extra })) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(3 * size), size));
+      return g;
+    };
+    const plain = layout(), merged = layout({ bfAtlas: 4 });
+    const shines = Object.keys(page.extras.materialSpecular ?? {}).find(name => materialSpecularOf({ name })) ?? null;
+    const looks = () => {
+      const group = new THREE.Group();
+      for (const envmap of page.levelEnvCube ? [false, true] : [false]) for (const name of shines ? ['', shines] : ['']) {
+        for (const kind of [{}, { alphaTest: 0.5 }, { transparent: true }, { map: null }, { belt: true }, { belt: true, alphaTest: 0.5 }]) {
+          const { belt, ...look } = kind;
+          const m = new THREE.MeshStandardMaterial({ map, ...look });
+          m.name = name;
+          m.userData = { envmap };
+          const mesh = new THREE.Mesh(plain, m);
+          if (belt) mesh.userData.animatedTextureSpeed = 1; // a tank's track
+          group.add(mesh);
+        }
+      }
+      return group;
+    };
+    const { bound } = SPECULAR, names = [...SPECULAR.names];
+    const world = looks(), cockpit = looks();
+    bindDynamicShading(world);
+    shadeCockpit(cockpit);
+    SPECULAR.bound = bound; SPECULAR.names.clear(); for (const n of names) SPECULAR.names.add(n); // the readout counts the level's own
+    const root = new THREE.Group();
+    root.add(world, cockpit);
+    // A man at rest: his merged parts, no longer skinned (rest-batch.js), in their atlas.
+    for (const { material: m } of [...world.children]) if (m.bfAtlasCopy && !m.transparent && !(m.alphaTest > 0)) world.add(new THREE.Mesh(merged, m.bfAtlasCopy(map)));
+    root.traverse(o => { COCKPIT_GLASS.delete(o); o.layers.set(0); }); // the glass's own pass is no part of a compile
+    return { root, dispose() { plain.dispose(); merged.dispose(); } };
+  }
+
   function shadeCockpit(root) {
     const additive = new Map();
     const toAdditive = m => {
@@ -1598,6 +1647,7 @@ ${shader.fragmentShader}`;
     unlightTerrain,
     cockpitRule,
     shadeCockpit,
+    warmLooks,
     updateAlphaLod,
     updateTextureFade,
   });

@@ -493,8 +493,23 @@ function bandClone(material) {
   clone.customProgramCacheKey = material.customProgramCacheKey;
   clone.userData = material.userData;
   // static-batch.js: the merge a part belongs to is its own material's, which it wears again past the band.
-  clone.bfBandOf = material;
+  // Not enumerable: three.js walks a material's own fields for shader nodes, found the other material's through this one
+  // and built every fading tree a shader of its own as it first came near (25 ms each).
+  Object.defineProperty(clone, 'bfBandOf', { value: material });
   return clone;
+}
+
+/** Local mod (map.html `warmLateFx`): one hidden mesh a tree material in its fading clone, for the level's warm-up. */
+export function warmTreeBands(scene) {
+  const group = new THREE.Group(), done = new Set();
+  for (const tree of scene.userData.treeFoliage?.state?.trees ?? []) for (const mesh of tree.near) for (const m of [mesh.material].flat()) {
+    if (!m || m.bfBandOf || done.has(m)) continue;
+    done.add(m);
+    const clone = bandClone(m);
+    clone.transparent = true;
+    group.add(new THREE.Mesh(mesh.geometry, clone));
+  }
+  return group;
 }
 
 function setGeometryOpacity(tree, opacity) {

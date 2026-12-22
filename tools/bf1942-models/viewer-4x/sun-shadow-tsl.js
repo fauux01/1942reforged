@@ -81,7 +81,9 @@ export function cutShadow(mat, map, alphaTest, perMesh = false) {
   const { Fn, If, Discard, texture } = THREE;
   // `perMesh`: one graph for many materials, each caster's own map read as it draws (the pass's material is the override).
   const cut = perMesh ? texture(map).onObjectUpdate(({ object }) => object?.material?.map ?? map) : texture(map);
-  mat.shadowNode = Fn(() => { If(cut.a.lessThan(alphaTest), () => { Discard(); }); return depthColour(); })();
+  // The threshold too: baked in, every other one was a shader of its own, built as an ammo belt first came into view.
+  const at = perMesh ? THREE.uniform(alphaTest).onObjectUpdate(({ object }, self) => { self.value = object?.material?.alphaTest || alphaTest; }) : alphaTest;
+  mat.shadowNode = Fn(() => { If(cut.a.lessThan(at), () => { Discard(); }); return depthColour(); })();
 }
 
 function lightCoords(worldPos) {

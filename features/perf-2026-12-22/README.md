@@ -153,6 +153,90 @@ is 2 ms of a 20 ms frame, about 5 fps, and the player's own movement would wait
 for a round trip. An older note's 5-7 ms counted the bots' bodies, which write
 scene nodes and have to stay.
 
+## Would recording the scenery pay?
+
+Measured, not built. WebGPU can record draws once and replay them (three's
+`BundleGroup`). The bar set beforehand was 2 ms a frame. The most it could save
+is what the scenery costs, so the scenery (the level's statics, their merges and
+the terrain) was hidden and shown in turns in the same views, three views and
+three turns each, medians of the drawing's JavaScript:
+
+| | Berlin | Gavutu |
+|---|---|---|
+| all shown | 8.5 ms | 8.6 ms |
+| no scenery | 8.2 | 7.4 |
+| no scenery or grass | 7.8 | 7.6 |
+
+So 0.3 ms on Berlin and 1.3 on Gavutu, with a replay that cost nothing, and a
+real one costs something: it draws what is out of view, and is recorded again
+at every change of rung. It was tried once before, with no gain
+(`features/bot-fight-performance`, "Tried and dropped"). Do not try it again
+while the scenery is merged as it is.
+
+The same for the rest, another run and other views, so only the columns
+compare within themselves:
+
+| hidden | Berlin, of 6.1 ms | Gavutu, of 9.5 ms |
+|---|---|---|
+| soldiers | 0.4 | 1.4 |
+| vehicles | none measurable | 0.5 |
+| effects | 0.3 | 0.5 |
+| everything | 2.8 | 5.7 |
+
+Differences under some 0.5 ms are within the spread. **With everything hidden
+the drawing still costs 3.4-3.8 ms.** A profile of that on Berlin has no large
+part in it: the sun's shadow 0.9, the world's pass 0.9 (0.3 of it matrices), the
+scenery's bookkeeping 0.4, bloom, blur and the grade 0.4, the weapon in the
+hands 0.3, occlusion 0.3, name tags 0.2, the HUD 0.2. No single change to the
+drawing gives 4 ms.
+
+## The freezes
+
+Ten 45 s runs each way (Berlin, Wake, El Alamein, Gavutu; 1920x1080, highest settings, 63 bots, the player stood
+somewhere new every four seconds, which is harder than a match), the version before against this one:
+
+| A 45 s run, mean of ten | Before | After |
+|---|---|---|
+| Time spent building shaders in play | 690 ms | 62 ms |
+| Frames over 60 ms | 8.9 | 3.5 |
+| Frames over 47 ms | 13.4 | 7.3 |
+| 1 % low | 18.8 fps | 23.0 fps |
+| Average | 52.3 fps | 54.5 fps |
+
+Frames over 34 ms did not change measurably: they follow the fight (Wake 24 to 76 in runs of the same build). Until the
+player stands in the level: Berlin 15.5 s before, 15.2 after; Gavutu 31.7 and 30.4 (two runs each). Memory, eight pairs:
+the graphics process some 50 MB more on average (of 4-6 GB; single pairs from 151 less to 275 more), the page some 85 MB
+more. Six of the ten runs after were made before the vanishing hull below was mended; the four since read the same way.
+
+What it was:
+
+- **A shader build costs 17-33 ms and cannot be split.** Three.js built one for every small difference between
+  materials. Its key now holds only what a shader reads (patch #33), a cut-out's threshold is a value rather than code,
+  and a build is about a third cheaper (#32). A note on each fading tree leaked another tree's nodes into the key (`bfBandOf`).
+- **The preparation at load was thrown away.** r169 leaves one argument out where a compile sets an object up, so no
+  draw ever found what had been prepared for it (#34). Mended, `level.warmSubtree` does what it says.
+- **What a level can show later is prepared by kind, not by name**: `warmLooks` (level-shading.js) builds every look a
+  vehicle, a cockpit, a belt or a resting body can wear, `warmTreeBands` the fading trees, `boatWakes.prewarm` a wake. A
+  new weapon or vehicle that uses the usual materials needs nothing. A new kind of look belongs in `warmLooks`.
+- **A shelling sent the whole 2048 px grass map again**, 40-110 ms (`grass.js` `flushGrassEdits`). Only the crater's own
+  square is sent now, checked against the canvas to the last bit.
+
+Checked: of the 691-908 kinds of thing drawn in both versions on each map, all but 4-6 have the same shader text as before.
+Those are the stand-ins, the threshold, unlit materials built with or without lamp code they do not use, a cartridge
+thrown from the player's own gun and one full-screen pass (both have the same shaders in the version before, on another
+gun and another map). Pictures from the same spot (wire, tracks, palms, a crater's edge, six cockpits) show no
+difference. Not compared in pictures: bodies at rest, a tree in its fade band, a boat's wake.
+
+### A driven tank lost its hull
+
+The first round of this work merged a moving vehicle's rigid parts (`vehicle-detail.js` `rigid`) and later had every
+merge ask its members' bounds before it is drawn (#31). Those bounds stay where the merge was made. A tank that drove
+until that spot was out of view was drawn as tracks and a turret. The moving merge now goes by its own bounds
+(`tests/test_vehicle_detail.py`). The version deployed before this one has the fault.
+
+The benchmark (`bench_63.mjs`) left its browser profile behind when it was stopped, 273 of them, until the disk was
+full. It clears up after itself now, stopped or not.
+
 ## How to measure
 
 `tools/bf1942-models/bench_63.mjs --play --map wake --secs 240 --video '<json>'`
@@ -169,13 +253,9 @@ the 1 % lows of earlier rounds carry that.
 - **60 is not held.** JavaScript on the main thread is what is left: 16-19 ms a
   frame in a full fight, 8-11 of it drawing: some 4 ms handing draws over, 1.3-1.7
   walking the scene, 1.1-1.3 the sun's shadow, 1.0 the sea's mirror.
-- Single frames of 45-90 ms remain, some 30 in four minutes. Most are in the
-  drawing: a shader of 31-47 ms for a thing first seen (a tank's tracks, a
-  satchel, a kit's resting bodies), and a new outfit's atlas sent to the card
-  (`bot-merge.js` `atlasFor`, 2048x2048, 32 ms). They come with or without
-  aiming. About ten were in the simulation: five in `v:mergeShadow`, some 35 ms
-  each, where a new outfit's merged man is built (likely the build itself, not
-  traced), the others single and not traced.
+- Freezes: see "The freezes" below. What is left of them, by the last trace: many things seen for the first time in one
+  frame just after a spawn or a jump (their records on the renderer's side, not their shaders), a new outfit's merged
+  man (`v:mergeShadow`), a burst of rigid bodies (`w:bodyWorld`), and a garbage collection.
 - Not measured: another machine, a screen with vsync on, or a match longer than
   four minutes.
 

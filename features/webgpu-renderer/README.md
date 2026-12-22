@@ -1377,7 +1377,7 @@ compare, so it came out shadowed, and from altitude the ground under the square'
 there. Now `step(z, 1)` lets such a point fall back to lit, as `sunMapAt` already did for the
 air. The WebGL path (`gfx-lab.js gfxMapLit`) was left as it is.
 
-## Patches #24-#31 (2026-12-22): a full match on the highest settings
+## Patches #24-#34 (2026-12-22): a full match on the highest settings
 
 Written up with their measurements in `features/perf-2026-12-22`. In short:
 
@@ -1395,3 +1395,12 @@ Written up with their measurements in `features/perf-2026-12-22`. In short:
   offset, colour write), and of the blending keeps what a shader reads: whether an opaque material blends plainly, and
   whether it adds light (`fog-tsl.js` `added`). A shader that comes to read another of them at build has to put it back.
 - **#31** an object may carry `bfAnyIn( frustum )`, asked after its own bounds (a scenery merge, `static-batch.js`).
+  Only for what stands still: a merge that moves must not carry it.
+- **#32** a cheaper shader build: children of a node read without its proxy, a set beside the builder's node list, node
+  types kept per stage (`BF_BUILD.on`, `?fastbuild=0` off). The shader text is the same.
+- **#33** the shader key leaves out what no shader reads: our own `bf*` fields, `side`, `toneMapped`, `defines`,
+  `forceSinglePass`, the index, `receiveShadow` on an unlit material, `depthWrite` where depth is not written by the
+  shader (`BF_BUILD.key`, `?loosekey=0` off; `tests/test_shader_key.py`). A shader that comes to read one of them at
+  build has to put it back. Hang another material on a material only as a non-enumerable field, or its nodes join the key.
+- **#34** `_createObjectPipeline` takes `group` as the draw does, and a compile aimed at another scene uses that scene's
+  own lights object. Without both, nothing compiled ahead was found by the draw.

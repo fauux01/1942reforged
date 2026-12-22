@@ -1095,6 +1095,7 @@ export function createLevel(page) {
     thaw: statics.thaw,
     thawVehicle: statics.thawVehicle,
     shadeCockpit: shading.shadeCockpit,
+    warmLooks: shading.warmLooks,
     updateSky: () => { sky.updateSky(); edge.update(); },
     updateTextureFade: shading.updateTextureFade,
     updateAlphaLod: shading.updateAlphaLod,

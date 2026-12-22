@@ -203,6 +203,13 @@ export function createBoatWakes(page) {
     return { node, mesh, g, pts: [], beam: m.beam, stern: m.stern, last: null, seen: 0 };
   }
 
+  /** Compiled at load (map.html `warmLateFx`), not as the first boat gets under way. */
+  function prewarm() {
+    const t = makeTrail(new THREE.Object3D());
+    t.mesh.removeFromParent();
+    return [t.mesh];
+  }
+
   function dropTrail(t) {
     t.mesh.removeFromParent();
     t.g.dispose();
@@ -334,6 +341,7 @@ export function createBoatWakes(page) {
 
   return {
     tick,
+    prewarm,
     /** The hulls on the water at the last tick (water-sim-tsl.js). */
     hulls: () => hulls,
     stats: () => ({ trails: trails.size, points: [...trails.values()].reduce((a, t) => a + t.pts.length, 0),

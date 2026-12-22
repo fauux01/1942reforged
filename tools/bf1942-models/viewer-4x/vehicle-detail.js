@@ -416,6 +416,9 @@ export function createVehicleDetail(page) {
       const g = mergeMeshes(list, VEHICLE_DETAIL.mergeLayer, 'hull-merge');
       if (!g) continue;
       g.mesh.geometry.applyMatrix4(inverse.copy(on.matrixWorld).invert());
+      // `mergeMeshes` asks the members' bounds where they stood as it was made: a hull that had driven out of sight of
+      // that spot was left out of the picture, only its tracks and turret drawn. Its own bounds go with it.
+      delete g.mesh.bfAnyIn;
       g.mesh.castShadow = list[0].castShadow;
       g.mesh.receiveShadow = list[0].receiveShadow;
       g.mesh.updateMatrixWorld = function () { this.matrixWorld.copy(on.matrixWorld); };

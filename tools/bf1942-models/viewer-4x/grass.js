@@ -1467,6 +1467,9 @@ export async function bindGrass(args) {
     stone.anisotropy = 4;
     stone.needsUpdate = true;
   }
+  // Canvases from the start: a crater paints into them (`clearGrassAt`), and turning the first one's 2048 px pictures
+  // into canvases took 30 ms in the middle of the fight.
+  if (GPU) for (const tex of [density, scatter, rubbleMap]) asCanvas(tex);
   const groundTarget = bakeGround(renderer, scene, terrainMeshes, world);
   const group = new THREE.Group();
   group.name = 'grass';
@@ -1487,6 +1490,35 @@ export async function bindGrass(args) {
     + `${GRASS.state.flowerCells} flower, ${GRASS.state.rockCells} rock and ${GRASS.state.rubbleCells} rubble cells, `
     + `${GRASS.state.vertices} vertices, ground baked in ${GRASS.state.bakeMs} ms`);
   return current;
+}
+
+function asCanvas(tex) {
+  const img = tex?.image;
+  if (!img?.width || img.width < 2 || img instanceof HTMLCanvasElement) return;
+  const cv = document.createElement('canvas');
+  cv.width = img.width; cv.height = img.height;
+  cv.getContext('2d').drawImage(img, 0, 0);
+  tex.image = cv;
+}
+
+let patchCanvas = null;
+/** The square `box` ([x0, y0, x1, y1], canvas px) of `tex`'s canvas onto the card, in place: the whole 2048 px map took
+ *  40-110 ms a shelling. False when the card's copy is not one to patch (WebGL, not uploaded yet, packed). */
+function patchTexture(renderer, tex, box) {
+  const backend = renderer?.isWebGPURenderer ? renderer.backend : null, cv = tex.image;
+  const data = backend?.device ? backend.get(tex) : null;
+  if (!data?.texture || data.bfPacked || data.version !== tex.version || data.texture.width !== cv.width || data.texture.height !== cv.height) return false;
+  const x = Math.max(0, Math.floor(box[0])), y = Math.max(0, Math.floor(box[1]));
+  const w = Math.min(cv.width, Math.ceil(box[2])) - x, h = Math.min(cv.height, Math.ceil(box[3])) - y;
+  if (w <= 0 || h <= 0) return true;
+  patchCanvas ??= document.createElement('canvas');
+  patchCanvas.width = w; patchCanvas.height = h;
+  const ctx = patchCanvas.getContext('2d');
+  if (tex.flipY) { ctx.translate(0, h); ctx.scale(1, -1); } // the card's rows run as the upload left them
+  ctx.drawImage(cv, x, y, w, h, 0, 0, w, h);
+  backend.device.queue.copyExternalImageToTexture({ source: patchCanvas },
+    { texture: data.texture, origin: { x, y: tex.flipY ? cv.height - y - h : y } }, { width: w, height: h });
+  return true;
 }
 
 /**
@@ -1510,12 +1542,7 @@ export function clearGrassAt(x, z, r, ground = false, debris = 0) {
   for (const [tex, ink] of [[g.density, '0,255,255'], [g.scatter, '0,0,0'], [g.rubbleMap, '0,0,0']]) {
     const img = tex?.image;
     if (!img?.width || img.width < 2) continue;
-    if (!(img instanceof HTMLCanvasElement)) {
-      const cv = document.createElement('canvas');
-      cv.width = img.width; cv.height = img.height;
-      cv.getContext('2d').drawImage(img, 0, 0);
-      tex.image = cv;
-    }
+    asCanvas(tex);
     const cv = tex.image, ctx = cv.getContext('2d');
     // Row 0 is the map's top edge (z = -W), as the painted file.
     ctx.globalCompositeOperation = 'multiply';
@@ -1527,7 +1554,10 @@ export function clearGrassAt(x, z, r, ground = false, debris = 0) {
       disc(ctx, cv, debris, '210,0,0', '0,0,0', 0.3);
     }
     ctx.globalCompositeOperation = 'source-over';
-    g.edited = (g.edited ?? new Set()).add(tex);
+    const px = x * cv.width / W, py = cv.height + z * cv.height / W;
+    const reach = Math.max(1.5, Math.max(r, tex === g.scatter ? debris : 0) * cv.width / W) + 1;
+    const was = (g.edited ??= new Map()).get(tex) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    g.edited.set(tex, [Math.min(was[0], px - reach), Math.min(was[1], py - reach), Math.max(was[2], px + reach), Math.max(was[3], py + reach)]);
   }
   // The shrubs' CPU mask: its red, the same way up.
   const m = g.mask;
@@ -1571,7 +1601,7 @@ export async function groundColourAt(x, z) {
 export function flushGrassEdits() {
   const g = current;
   if (!g?.group) return;
-  for (const tex of g.edited ?? []) tex.needsUpdate = true;
+  for (const [tex, box] of g.edited ?? []) if (!patchTexture(lastBind?.renderer, tex, box)) tex.needsUpdate = true;
   g.edited?.clear();
   if (g.groundMoved) { g.heights.needsUpdate = true; g.groundMoved = false; }
 }

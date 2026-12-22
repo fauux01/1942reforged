@@ -565,7 +565,7 @@ import { createBench } from './bench.js';
 import { installBenchScenario } from './bench-scenario.js';
 import { SENSE_PACING } from './bot-perception.js';
 import { lodPercent, setLodPercent } from './mesh-cull.js';
-import { billboardDistanceScale, setBillboardDistanceScale, setTreesDrawn, TREE_BATCH } from './tree-foliage.js';
+import { billboardDistanceScale, setBillboardDistanceScale, setTreesDrawn, TREE_BATCH, warmTreeBands } from './tree-foliage.js';
 import { emitterIntensityScale, setEmitterIntensityScale } from './effects-core.js';
 import { ownNameTagDistances, setOwnNameTagDistances, setTagPalette } from './nametags.js';
 import { TEAM_PALETTES, installAccessCss, onAccessChange } from './ui/accessibility.js';
@@ -6182,6 +6182,13 @@ function warmLateFx(late, camera) {
       lateWorldScene.fog = scene.fog; lateWorldScene.environment = scene.environment; lateWorldScene.fogNode = scene.fogNode;
       const fences = new Map((level.lateWorldMeshes?.() ?? []).map(o => [o.material, o]));
       for (const o of fences.values()) try { level.warmSubtree(o, camera, lateWorldScene); } catch (e) { console.warn('[late warm fences]', e?.message ?? e); }
+      // Every look a vehicle, a cockpit or a body can wear (level-shading.js `warmLooks`), and a boat's wake.
+      try {
+        const looks = level.warmLooks();
+        level.warmSubtree(looks.root).finally(looks.dispose);
+        for (const o of boatWakes.prewarm()) level.warmSubtree(o);
+        level.warmSubtree(warmTreeBands(scene));
+      } catch (e) { console.warn('[late warm looks]', e?.message ?? e); }
       try { pipScope.prewarm(); } catch (e) { console.warn('[late warm scope]', e?.message ?? e); }
     }
   }
