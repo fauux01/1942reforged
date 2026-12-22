@@ -1,39 +1,46 @@
 # 63 bots at 60 fps on WebGPU, the highest settings
 
-**Status:** built and measured 2026-12-22 in `viewer-4x`. Not published.
+**Status:** built and measured 2026-12-22 in `viewer-4x`. Both rounds (1-8
+and 9-13 below) went to the site the same day.
 
 Players reported low frame rates in full matches, down to 20 fps after a few
 minutes at 1080p. This pass measured whole matches (the player spawned and in
 the fight, 63 bots, Graphics High, Effects High, 4x textures, View distance
 400 %) and took the cost out where the frame spent it.
 
-Measured on an Apple M1 Max with 32 GB, 1920x1080, vsync off, 45 s of the
-fight from 10 s after the spawn, one run each, old and new in turn. Two fights
-are never the same, so the draws stand beside the rate:
+Measured on an Apple M1 Max with 32 GB, 1920x1080, vsync off, 30 s of the
+fight from 8 s after the spawn, one run each, before and after in turn. Two
+fights are never the same, so the draws stand beside the rate:
 
 | Map | fps | draws | JavaScript ms | 1 % low fps | frames over 40 ms | graphics process |
 |---|---|---|---|---|---|---|
-| Berlin | 51.6 -> 69.6 | 508 / 528 | 15.9 -> 11.8 | 12.2 -> 21.0 | 36 -> 18 | 7.0 -> 4.8 GB |
-| Wake | 38.6 -> 54.4 | 869 / 634 | 23.4 -> 16.9 | 13.9 -> 20.6 | 47 -> 10 | 6.5 -> 3.8 GB |
-| El Alamein | 46.8 -> 64.5 | 612 / 523 | 18.1 -> 13.5 | 11.2 -> 23.7 | 30 -> 11 | 13 -> 7.4 GB |
-| Gavutu | 46.8 -> 51.7 | 541 / 529 | 19.4 -> 18.0 | 15.0 -> 22.4 | 16 -> 12 | 7.0 -> 4.9 GB |
+| Berlin | 37.4 -> 47.6 | 804 / 794 | 24.4 -> 18.7 | 12.2 -> 19.7 | 46 -> 9 | 6.7 -> 4.7 GB |
+| Wake | 43.5 -> 57.6 | 482 / 402 | 21.3 -> 16.3 | 14.5 -> 31.5 | 11 -> 1 | 6.7 -> 4.0 GB |
+| El Alamein | 41.6 -> 56.1 | 521 / 456 | 20.7 -> 15.9 | 8.3 -> 19.2 | 25 -> 10 | 9.5 -> 6.6 GB |
+| Gavutu | 38.1 -> 52.7 | 492 / 443 | 23.2 -> 17.8 | 8.0 -> 22.5 | 21 -> 7 | 6.8 -> 5.0 GB |
 
-These are averages with vsync off. The heaviest seconds still run at 40-50 fps,
-so 60 is not held throughout: on Wake and Gavutu it is not the average either.
+**60 is not reached on any of them.** One map's rate moves by some 5 fps from
+run to run: Berlin before came out at 43.3, 39.6 and 37.4, Gavutu at 46.2 and
+38.1.
 
-The reported fall over a match was measured on El Alamein, four minutes each,
-frames per second over 15 s:
+Four minutes of El Alamein, frames per second over 15 s:
 
-| | start | 1 min | 2 min | 3 min | 3 min 45 s | frames over 40 ms |
-|---|---|---|---|---|---|---|
-| before | 51 | 52 | 42 | 40 | 40 (35 at worst) | 110 |
-| after | 67 | 54 | 49 | 47 | 51 (46 at worst) | 43 |
+| | start | 1 min | 2 min | 3 min | 3 min 45 s | mean | frames over 40 ms |
+|---|---|---|---|---|---|---|---|
+| before | 43 | 48 | 44 | 36 | 37 (34 at worst) | 41.6 | 93 |
+| after | 58 | 57 | 55 | 47 | 47 (47 at worst) | 51.1 | 30 |
 
-It fell to 35-40 there, not to 20. The fall is the fight growing: the world's
-step goes from 1.1 to 3.0 ms and the whole simulation from 3.6 to 6.8 ms. The
-same growth is still there after this work, from a lower start. The graphics
-process stood at 13 GB before and 7.5 GB after; neither climbed in the last
-three minutes by more than some 0.3 GB.
+The after run is without item 13. The fall over a match is the fight growing:
+the bots' walking and driving, their rounds, their thinking and the drawing
+each cost a little more. No single part runs away.
+
+**Correction.** The first round was published with higher numbers here (Berlin
+51.6 -> 69.6, El Alamein 46.8 -> 64.5, and a soak from 67 fps). They were
+wrong. The benchmark read a bot's position by the wrong names and put the
+player at no position at all, so most of each run drew an odd or empty view.
+It was the test's fault and not the game's. `bench-scenario.js` reads them
+right now, and every result carries `badFrames`, the frames whose camera was
+nowhere: a run with any is void.
 
 ## What was slow, and what was done
 
@@ -87,6 +94,65 @@ three minutes by more than some 0.3 GB.
    the minimap takes the stage's size from an observer, since reading it each
    frame laid the page out again (`map-surfaces.js`).
 
+## The second round: aiming, and the scenery
+
+Raising a sniper scope froze the picture for up to 194 ms the first time and
+45-72 ms every time after. The blurs at the sight's edges were measured and are
+not the cause: both together cost 0.5 ms or less, at 1080p and at 3456x2000,
+and stay. Iron sights cost no more aimed than from the hip.
+
+9. **The scope rebuilt its picture on every raise** (`pip-scope.js`). Its
+   target went 1024 -> 768 -> 1024 lines and was thrown away each time, and
+   five fog shaders with it. It only grows now. The shaders are built behind
+   the loading screen (`prewarm`), and what the scope will draw is met in 24
+   slices of the horizon after the rifle is first in the hands (`sweep`), its
+   3640x2048 pictures decoded off the main thread.
+10. **The scope's second view drew the level over** (`static-batch.js`
+    `bfAnyIn`, patch #31). A merge of scenery reaches over the whole level, so
+    it was in every view; it asks its members' own bounds now. Merges drawn
+    through the lens: 113 -> 60 on Berlin, 85 -> 30 on Gavutu. What is under
+    a five-hundredth of the lens is left out.
+11. **The same shader was built again for materials that differ only in the
+    pipeline's state** (patch #30), and pictures were never sent to the card
+    ahead of time: `renderer.initTexture` was an empty stand-in on WebGPU
+    (`gpu-renderer.js`). It is for what is about to be drawn: sending a whole
+    level's took 0.8-1.7 GB more, so `level-warmup.js` and `warm-trickle.js`
+    leave the world alone. `?inittex=0` turns it off.
+12. **The flyover bombers built eight shaders at first sight**
+    (`bomber-flyover.js`), and the fences that fade theirs. Both are warmed.
+13. **Every piece of merged scenery was asked every frame whether it is drawn**
+    (`static-batch.js` `sync`): 13,287 on Gavutu, 1.2 ms, to find nothing
+    changed. A piece is asked when its LOD changes rung or its tree fades
+    (`touchStatic`), the rest by turns over four frames: 0.3-0.7 ms. Checked in
+    play against the scene itself, no piece was behind by more than three
+    frames.
+
+Four raises of the scope on Berlin, before and after: the worst frame 45-194 ms
+-> 21-30 ms, and no shader built. Held up, the scope's own view still costs some
+2 ms a frame at 1080p.
+
+## Would a simulation thread pay?
+
+Measured, not built. A frame of a full match, in milliseconds:
+
+| | Wake | Gavutu | El Alamein, 4th minute |
+|---|---|---|---|
+| drawing | 8.9 | 10.6 | 9.8 |
+| the world's whole step | 2.2 | 2.2 | 2.1 |
+| the same, in a frame with a world tick | 3.6 | 3.9 | 3.3 |
+| of the step, the soldiers walking | 0.46 | 0.74 | not split |
+| the same, in a frame with a world tick | 0.9 | 1.2 | not split |
+| of the step, the hulls (driving, contacts) | 1.4 | 1.1 | not split |
+
+The bots' thinking is in a worker already, and handing it the world costs the
+page 0.4-0.9 ms a frame. The soldiers' walking could join it with little new to
+send, and would give back 0.5-0.7 ms at most (1.2 in a frame with a tick). The rest of the step moves scene
+nodes, the player's own soldier and hull, rounds and damage, which the page
+reads in hundreds of places. All of it moved, with nothing paid for the copy,
+is 2 ms of a 20 ms frame, about 5 fps, and the player's own movement would wait
+for a round trip. An older note's 5-7 ms counted the bots' bodies, which write
+scene nodes and have to stay.
+
 ## How to measure
 
 `tools/bf1942-models/bench_63.mjs --play --map wake --secs 240 --video '<json>'`
@@ -100,16 +166,20 @@ the 1 % lows of earlier rounds carry that.
 
 ## Open
 
-- **60 is not held.** JavaScript on the main thread is what is left: 13-20 ms a
-  frame in a full fight, some 9 of it drawing and 5 the simulation. The next
-  large step is moving the world's simulation off the main thread, as the bots'
-  thinking already is.
-- The world's step grows over a match (above). What grows was not traced.
-- Each kind of merged man still builds one shader (34 ms) the first time he is
-  seen.
+- **60 is not held.** JavaScript on the main thread is what is left: 16-19 ms a
+  frame in a full fight, 8-11 of it drawing: some 4 ms handing draws over, 1.3-1.7
+  walking the scene, 1.1-1.3 the sun's shadow, 1.0 the sea's mirror.
+- Single frames of 45-90 ms remain, some 30 in four minutes. Most are in the
+  drawing: a shader of 31-47 ms for a thing first seen (a tank's tracks, a
+  satchel, a kit's resting bodies), and a new outfit's atlas sent to the card
+  (`bot-merge.js` `atlasFor`, 2048x2048, 32 ms). They come with or without
+  aiming. About ten were in the simulation: five in `v:mergeShadow`, some 35 ms
+  each, where a new outfit's merged man is built (likely the build itself, not
+  traced), the others single and not traced.
 - Not measured: another machine, a screen with vsync on, or a match longer than
   four minutes.
 
 What the picture gives up: men are merged from 6.5 m instead of 15, the sea's
-mirror leaves out what is under three of its pixels, and a kind of thing met for
-the first time may show a few frames late.
+mirror leaves out what is under three of its pixels, a kind of thing met for the
+first time may show a few frames late, and a piece of scenery that is destroyed
+or swapped may show its old state for up to three frames.

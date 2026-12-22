@@ -4645,6 +4645,7 @@ const bombers = createBomberFlyover({
   buffer: rel => pageAudio.soundBuffer(level.currentDir, rel),
   master: () => pageAudio.masterVolume(),
   smoke: () => battleSmoke,
+  warm: mesh => level.warmSubtree(mesh),
   // The game's own flak burst, silent (its sound is played late by the
   // distance in bomber-flyover.js).
   effect: (name, at) => effects.play(name, { position: at, normal: [0, 1, 0], silent: true, pooled: true }),
@@ -6177,6 +6178,11 @@ function warmLateFx(late, camera) {
       const kinds = new Map();
       levelRoot.traverse(o => { if (o.material?.name === 'tree impostor') { const k = o.material.userData.impostor?.texture ?? o.material; if (!kinds.has(k)) kinds.set(k, o); } });
       for (const o of kinds.values()) try { compile(o); } catch (e) { console.warn('[late warm trees]', e?.message ?? e); }
+      // The fences and the wire, each kind's shader for the scene of its own they are drawn in (`drawLateWorld`).
+      lateWorldScene.fog = scene.fog; lateWorldScene.environment = scene.environment; lateWorldScene.fogNode = scene.fogNode;
+      const fences = new Map((level.lateWorldMeshes?.() ?? []).map(o => [o.material, o]));
+      for (const o of fences.values()) try { level.warmSubtree(o, camera, lateWorldScene); } catch (e) { console.warn('[late warm fences]', e?.message ?? e); }
+      try { pipScope.prewarm(); } catch (e) { console.warn('[late warm scope]', e?.message ?? e); }
     }
   }
 }
@@ -6897,10 +6903,13 @@ function draw3d(dt) {
   updateGrass(camera);
   // Local mod (pip-scope.js): the sniper scope's own view, into its target,
   // before the late effects are taken out of the scene for the world's pass.
-  pipScope.render();
+  // True when it was drawn: its pass walked the scene's matrices, and the passes after it need not again.
+  const scopeDrawn = pipScope.render() === true;
   // Local mod (water-reflection.js): the world mirrored in the sea, drawn
   // before the world's pass reads it.
-  waterReflection.render(frameBalance.ticked);
+  const walkSea = scene.matrixWorldAutoUpdate;
+  if (scopeDrawn) scene.matrixWorldAutoUpdate = false;
+  try { waterReflection.render(frameBalance.ticked); } finally { scene.matrixWorldAutoUpdate = walkSea; }
   // Local mod (underwater.js): under the sea, the surface hidden for the
   // post pass to draw from below.
   underwater.tick(camera);
@@ -6924,7 +6933,7 @@ function draw3d(dt) {
   // moved since; a second walk of its 26,000 nodes was 1.7-2 ms on Wake.
   const restoreSpectator = hideSpectatorBody();
   const walkWorld = scene.matrixWorldAutoUpdate;
-  if (WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
+  if (scopeDrawn || WATER_REFLECT.stats.drawn) scene.matrixWorldAutoUpdate = false;
   try {
     if (GPU && renderQuery.get('post') !== '0') {
     if (!gpuPost) {

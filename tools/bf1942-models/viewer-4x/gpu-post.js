@@ -682,6 +682,7 @@ fn finiteRGB(c: vec3f) -> vec3f {
       scopeFog = { src, vf, tmp, fog: new QuadMesh(fogMat), back: new QuadMesh(backMat) };
     }
     const { vf, tmp, fog, back } = scopeFog;
+    if (tmp.width !== src.width || tmp.height !== src.height) tmp.setSize(src.width, src.height);
     vf.setOn(1);
     const was = renderer.getRenderTarget(), autoClear = renderer.autoClear;
     try {

@@ -50,6 +50,7 @@
 import * as THREE from './vendor/three.module.js';
 import { GPU } from './gpu-renderer.js';
 import { fovModifier } from './mesh-cull.js';
+import { touchStatic } from './static-batch.js';
 import { createSpriteNode, createImpostorNode } from './tree-foliage-tsl.js';
 
 const SPRITE_MATERIAL = /^sprite_\d+$/;
@@ -580,6 +581,8 @@ function installHook(scene, state) {
       if (fade === tree.fade) continue;
       tree.fade = fade;
       const nearOn = fade > 0;
+      for (const mesh of tree.near) touchStatic(mesh);
+      for (const mesh of tree.depth ?? []) touchStatic(mesh);
       if (nearOn !== tree.nearOn) {
         tree.nearOn = nearOn;
         for (const mesh of tree.near) mesh.visible = nearOn;

@@ -50535,9 +50535,22 @@ class RenderObject {
 
 		let cacheKey = material.customProgramCacheKey();
 
-		for ( const property of getKeys( material ) ) {
+		// Local patch #30 (features/perf-2026-12-22): sorted, and without the fields no shader reads. The key is the values
+		// alone, in the order they were set, so a clone, a merge's copy or one with a `shadowSide` built its original's
+		// shader again, 20-35 ms each, many in the middle of a fight. `onBeforeCompile` is WebGL's; the program key is above.
+		// The pipeline's own state (blend factors, depth test, stencil) is in the pipeline's key, not the shader's. Of the
+		// blending a shader reads two things: whether an opaque material blends plainly (`setupDiffuseColor`) and whether it
+		// adds light (fog-tsl.js `added`), so a see-through fence that swaps its blending with distance keeps its shader.
+		for ( const property of getKeys( material ).sort() ) {
 
-			if ( /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData)$/.test( property ) ) continue;
+			if ( /^(is[A-Z]|_)|^(visible|version|uuid|name|opacity|userData|shadowSide|onBeforeCompile|customProgramCacheKey|blend(Src|Dst|Equation|Color|Alpha)\w*|depth(Test|Func)|stencil\w*|polygonOffset\w*|colorWrite)$/.test( property ) ) continue;
+			if ( property === 'blending' ) {
+
+				const adds = material.blending === AdditiveBlending || ( material.blending === CustomBlending && material.blendDst === OneFactor );
+				cacheKey += ( adds ? 'adds' : material.transparent === true || material.blending === NormalBlending ? 'plain' : 'other' ) + ',';
+				continue;
+
+			}
 
 			const value = material[ property ];
 
@@ -67751,9 +67764,10 @@ class Renderer {
 
 			} else if ( object.isMesh || object.isLine || object.isPoints ) {
 
+				// Local patch #31: `bfAnyIn` (static-batch.js), a merge spread over the level asks its members' own bounds.
 				// Local patch #18 (features/webgpu-renderer): a camera marked `bfCastersOnly` (sun-shadow-tsl.js) takes only
 				// what casts, by `castShadow`, as WebGL's shadow pass does, so no layer has to be set aside for the casters.
-				if ( ( camera.bfCastersOnly !== true || object.castShadow === true ) && ( ! object.frustumCulled || ( _frustum.intersectsObject( object ) && ( camera.bfMinSize === undefined || bfBigEnough( object, camera ) ) ) ) ) {
+				if ( ( camera.bfCastersOnly !== true || object.castShadow === true ) && ( ! object.frustumCulled || ( _frustum.intersectsObject( object ) && ( object.bfAnyIn === undefined || object.bfAnyIn( _frustum ) ) && ( camera.bfMinSize === undefined || bfBigEnough( object, camera ) ) ) ) ) {
 
 					const { geometry, material } = object;
 

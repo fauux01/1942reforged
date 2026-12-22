@@ -479,6 +479,8 @@ The owner: 40 fps at most, usually 30; the target is 60 fps with 64 bots.
   Before each render the level's LODs are updated, each member's drawn state
   (its own and its ancestors' `visible`) is read, and a merge whose members
   changed rebuilds its index from the members that are drawn.
+  Since 2026-12-22 a member is read when its LOD or tree changes, and by turns
+  over four frames otherwise (`features/perf-2026-12-22`, item 13).
 - A member given another material later is dropped from its merge and drawn
   by itself.
 - The replay's raycaster now takes every layer.

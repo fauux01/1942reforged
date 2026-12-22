@@ -81,7 +81,9 @@ export function installBenchScenario(page) {
     if (!b) return;
     movedAt = now;
     window.__refill();
-    window.__teleport(b.pos.x + Math.cos(b.yaw) * 1.5, b.pos.y, b.pos.z - Math.sin(b.yaw) * 1.5, b.yaw);
+    const [x, y, z] = b.pos;
+    window.__teleport(x + Math.cos(b.yaw) * 1.5, y, z - Math.sin(b.yaw) * 1.5, b.yaw);
+    state.moves = (state.moves ?? 0) + 1;
   };
   let started;
   const hold = () => {
@@ -125,7 +127,8 @@ export function installBenchScenario(page) {
       started = performance.now();
       if (play) {
         // Healed every frame, so a blast's worth of damage seldom takes him out of the fight.
-        const heal = () => { if (state.phase === 'done') return; if (!page.deployActive?.() && window.__soldier()) window.__damage(-1000); requestAnimationFrame(heal); };
+        // A frame drawn from no place at all (a NaN camera) culls nothing and shows nothing: counted, so a run with any is thrown away.
+        const heal = () => { if (state.phase === 'done') return; if (state.phase === 'measure' && !page.camera.matrixWorld.elements.every(Number.isFinite)) state.badFrames = (state.badFrames ?? 0) + 1; if (!page.deployActive?.() && window.__soldier()) window.__damage(-1000); requestAnimationFrame(heal); };
         requestAnimationFrame(heal);
       }
       if (sweep && !flight) {
@@ -143,7 +146,7 @@ export function installBenchScenario(page) {
         onMeasure: () => { state.phase = 'measure'; state.measureAt = performance.now(); },
         extra: () => ({
           map: page.mapName(), pose, warmS: warmMs / 1000, measureS: measureMs / 1000, ...page.extra(),
-          ...(play ? { deployTicks: state.dead ?? 0 } : {}),
+          ...(play ? { deployTicks: state.dead ?? 0, moves: state.moves ?? 0, badFrames: state.badFrames ?? 0 } : {}),
           ...(flight ? { flight, end: window.__plane()?.state() ?? null } : {}),
         }),
         onDone: (result) => {

@@ -678,18 +678,26 @@ export function createPipScope(page) {
   copyScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), copyMat));
   const cam = new THREE.PerspectiveCamera(10, 1, 0.2, 8000);
   cam.name = 'pip scope camera';
+  // Under two pixels of the lens's picture is not drawn into it (three.webgpu.js patch #29).
+  cam.bfMinSize = 0.002;
   const reticles = new Map();
-  const loader = new THREE.TextureLoader();
+  // Decoded off the main thread and sent as they arrive: as image elements the two (3640 x 2048) were decoded by the frame
+  // that first raised the scope, 60 ms (2026-12-22).
+  const loader = new THREE.ImageBitmapLoader();
+  loader.setOptions({ imageOrientation: 'flipY', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+  const picture = file => {
+    const t = new THREE.Texture();
+    t.flipY = false;
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    loader.load(`maps/_shared/hud/optics/${file}.png`, bitmap => { t.image = bitmap; t.needsUpdate = true; page.renderer.initTexture(t); });
+    return t;
+  };
   const stats = { frames: 0, ms: 0, last: 0, fov: 0 };
   const optic = { rx: 0, ry: 0, sx: 0, sy: 0, lx: 0, ly: 0, at: 0 };
   let ringTex = null;
   const ring = () => {
-    if (!ringTex) {
-      ringTex = loader.load(`maps/_shared/hud/optics/${OPTICS.sniper.file}.png`);
-      ringTex.colorSpace = THREE.SRGBColorSpace;
-      ringTex.anisotropy = 4;
-    }
-    return ringTex;
+    return ringTex ??= picture(OPTICS.sniper.file);
   };
   const _c = new THREE.Vector3();
   const _t = new THREE.Vector3();
@@ -697,6 +705,94 @@ export function createPipScope(page) {
   // frame, and the lens's disc as the near pass sees it, in view tangents.
   let live = false;
   const lensDisc = { x: 0, y: 0, r: 0 };
+  function ensureTarget() {
+    if (target) return;
+    const side = PIP.size;
+    target = new THREE.WebGLRenderTarget(side, side, {
+      type: THREE.HalfFloatType, samples: PIP.samples, colorSpace: THREE.NoColorSpace,
+    });
+    target.texture.name = 'pip scope view';
+    // Its depth, for the ground fog laid over it (post-fx.js `fogInto`).
+    target.depthTexture = new THREE.DepthTexture(side, side, THREE.UnsignedIntType);
+    fogged = new THREE.WebGLRenderTarget(side, side, {
+      type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace,
+    });
+    fogged.texture.name = 'pip scope view, fogged';
+  }
+  /** The world, its fog and the late effects from `cam` into `target`. True when the fogged copy is the one to show. */
+  function drawView() {
+    const renderer = page.renderer;
+    const was = renderer.getRenderTarget();
+    const shadows = renderer.shadowMap.autoUpdate;
+    const autoReset = renderer.info.autoReset;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.info.autoReset = false;
+    // Local mod: the smoke and the effects after the fog, as the main view
+    // draws them (map.html `drawLateFx`). Drawn with the world and fogged
+    // with it, a cloud took the fog of the wall behind it, which its pixels
+    // read (it writes no depth), and on a foggy level it faded away while
+    // the men in front of that wall stayed sharp: the scope saw through
+    // smoke (the owner, 2026-11-22: "the smoke from bombs and whatnot
+    // isn't visible, so you can use the scope to see through smoke").
+    const late = PIP.lateAfterFog ? page.hideLate?.() ?? null : null;
+    const post = PIP.fog ? page.postFx?.() : null;
+    const held = post?.holdWorldFog?.(true);
+    try {
+      renderer.setRenderTarget(target);
+      renderer.render(page.scene, cam);
+    } finally {
+      if (held) post.holdWorldFog(false);
+      if (late) for (const root of late) root.visible = true;
+      renderer.setRenderTarget(was);
+      renderer.shadowMap.autoUpdate = shadows;
+      renderer.info.autoReset = autoReset;
+    }
+    // The ground fog and the light shafts, as the main view has them (a
+    // post pass there, so not in the world's own draw).
+    // WebGPU's (gpu-post.js) fogs the target itself ('inPlace'): nothing to copy back, the view is the target.
+    const fogged_ = PIP.fog && page.postFx?.()?.fogInto?.(cam, target, fogged);
+    let fog = !!fogged_ && fogged_ !== 'inPlace';
+    stats.fog = !!fogged_;
+    stats.lateAfterFog = !!late;
+    if (late) {
+      const autoClear = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.info.autoReset = false;
+      try {
+        renderer.setRenderTarget(target);
+        if (fog) {
+          copyMat.uniforms.tSrc.value = fogged.texture;
+          renderer.render(copyScene, copyCam);
+        }
+        page.drawLate?.(late, cam);
+      } finally {
+        renderer.setRenderTarget(was);
+        renderer.autoClear = autoClear;
+        renderer.info.autoReset = autoReset;
+      }
+      fog = false;
+    }
+    return fog;
+  }
+  // The first raise made the renderer's records of everything the view held, a 100 ms frame. Made instead while the rifle
+  // is only carried: a turn round the eye, a slice a frame, after each new rifle in the hands (2026-12-22).
+  const SWEEP = 24;
+  let sweepRig = null, sweepLeft = 0;
+  function sweep() {
+    const camera = page.camera;
+    ensureTarget();
+    camera.updateMatrixWorld();
+    cam.position.setFromMatrixPosition(camera.matrixWorld);
+    cam.scale.set(1, 1, 1);
+    cam.quaternion.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, --sweepLeft / SWEEP * Math.PI * 2);
+    cam.fov = 360 / SWEEP;
+    cam.near = camera.near; cam.far = camera.far;
+    cam.layers.mask = camera.layers.mask;
+    cam.updateProjectionMatrix();
+    cam.updateMatrixWorld(true);
+    drawView();
+    return true;
+  }
   /** The target's side the lens on the screen asks for (`PIP.autoSize`). */
   let wantSize = 0;
   const inLens = (tx, ty) => lensDisc.r > 0 && Math.hypot(tx - lensDisc.x, ty - lensDisc.y) < lensDisc.r;
@@ -713,9 +809,7 @@ export function createPipScope(page) {
   function reticle(key) {
     let t = reticles.get(key);
     if (!t) {
-      t = loader.load(`maps/_shared/hud/optics/${RETICLES[key]}.png`);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.anisotropy = 4;
+      t = picture(RETICLES[key]);
       reticles.set(key, t);
     }
     return t;
@@ -794,27 +888,16 @@ export function createPipScope(page) {
       LENS_U.uLive.value = want ? 1 : 0;
       live = want;
       lensDisc.r = 0;
-      if (!want) { optic.rx = optic.ry = optic.sx = optic.sy = optic.lx = optic.ly = 0; optic.at = 0; return; }
+      if (!want) { optic.rx = optic.ry = optic.sx = optic.sy = optic.lx = optic.ly = 0; optic.at = 0;
+        if (pip && sweepRig !== hw.rig) { sweepRig = hw.rig; sweepLeft = SWEEP; ring(); reticle(reticleFor(hw.soldier)); }
+        return pip && sweepLeft > 0 && page.firstPerson() && !page.dead() ? sweep() : false;
+      }
       const renderer = page.renderer;
-      // Local mod: a new size once the lens's own has moved a fifth away.
-      if (target && PIP.autoSize && wantSize && Math.abs(wantSize - target.width) > target.width * 0.2) {
-        target.depthTexture?.dispose();
-        target.dispose(); fogged?.dispose();
-        target = null; fogged = null;
-      }
-      if (!target) {
-        const side = PIP.autoSize && wantSize ? wantSize : PIP.size;
-        target = new THREE.WebGLRenderTarget(side, side, {
-          type: THREE.HalfFloatType, samples: PIP.samples, colorSpace: THREE.NoColorSpace,
-        });
-        target.texture.name = 'pip scope view';
-        // Its depth, for the ground fog laid over it (post-fx.js `fogInto`).
-        target.depthTexture = new THREE.DepthTexture(side, side, THREE.UnsignedIntType);
-        fogged = new THREE.WebGLRenderTarget(side, side, {
-          type: THREE.HalfFloatType, depthBuffer: false, colorSpace: THREE.NoColorSpace,
-        });
-        fogged.texture.name = 'pip scope view, fogged';
-      }
+      // Local mod: bigger once the lens stands a fifth larger than its picture. Never smaller again, and the target kept:
+      // the lens is small on its way up and down, and a new target at each of those sizes built the fog's shaders
+      // again, a 45 ms frame as the scope came up and another as it went down (2026-12-22).
+      if (target && PIP.autoSize && wantSize > target.width * 1.2) { target.setSize(wantSize, wantSize); fogged.setSize(wantSize, wantSize); }
+      ensureTarget();
       // From the eye, along the aim (the shot's own line: the reticle's
       // middle is where the round goes); the eyepiece's field over the
       // magnification.
@@ -831,56 +914,7 @@ export function createPipScope(page) {
       cam.updateMatrixWorld(true);
       stats.fov = cam.fov;
       const t0 = performance.now();
-      const was = renderer.getRenderTarget();
-      const shadows = renderer.shadowMap.autoUpdate;
-      const autoReset = renderer.info.autoReset;
-      renderer.shadowMap.autoUpdate = false;
-      renderer.info.autoReset = false;
-      // Local mod: the smoke and the effects after the fog, as the main view
-      // draws them (map.html `drawLateFx`). Drawn with the world and fogged
-      // with it, a cloud took the fog of the wall behind it, which its pixels
-      // read (it writes no depth), and on a foggy level it faded away while
-      // the men in front of that wall stayed sharp: the scope saw through
-      // smoke (the owner, 2026-11-22: "the smoke from bombs and whatnot
-      // isn't visible, so you can use the scope to see through smoke").
-      const late = PIP.lateAfterFog ? page.hideLate?.() ?? null : null;
-      const post = PIP.fog ? page.postFx?.() : null;
-      const held = post?.holdWorldFog?.(true);
-      try {
-        renderer.setRenderTarget(target);
-        renderer.render(page.scene, cam);
-      } finally {
-        if (held) post.holdWorldFog(false);
-        if (late) for (const root of late) root.visible = true;
-        renderer.setRenderTarget(was);
-        renderer.shadowMap.autoUpdate = shadows;
-        renderer.info.autoReset = autoReset;
-      }
-      // The ground fog and the light shafts, as the main view has them (a
-      // post pass there, so not in the world's own draw).
-      // WebGPU's (gpu-post.js) fogs the target itself ('inPlace'): nothing to copy back, the view is the target.
-      const fogged_ = PIP.fog && page.postFx?.()?.fogInto?.(cam, target, fogged);
-      let fog = !!fogged_ && fogged_ !== 'inPlace';
-      stats.fog = !!fogged_;
-      stats.lateAfterFog = !!late;
-      if (late) {
-        const autoClear = renderer.autoClear;
-        renderer.autoClear = false;
-        renderer.info.autoReset = false;
-        try {
-          renderer.setRenderTarget(target);
-          if (fog) {
-            copyMat.uniforms.tSrc.value = fogged.texture;
-            renderer.render(copyScene, copyCam);
-          }
-          page.drawLate?.(late, cam);
-        } finally {
-          renderer.setRenderTarget(was);
-          renderer.autoClear = autoClear;
-          renderer.info.autoReset = autoReset;
-        }
-        fog = false;
-      }
+      const fog = drawView();
       stats.ms = performance.now() - t0;
       stats.frames++;
       LENS_U.tView.value = fog ? fogged.texture : target.texture;
@@ -952,6 +986,14 @@ export function createPipScope(page) {
       // end (past the rim, so the rim's own edge is what shows).
       const s = Math.max(0, Math.min(1, (raw - 0.35) / 0.6));
       LENS_U.uHole.value = 0.05 + (SCOPE_FEEL.shadow.hole - 0.05) * s * s * (3 - 2 * s);
+      return true;
+    },
+    /** The fog's shaders for this view, built with the level: at the first raise they were a 60 ms frame. */
+    prewarm() {
+      if (!PIP.fog) return;
+      ensureTarget();
+      cam.updateMatrixWorld(true);
+      page.postFx?.()?.fogInto?.(cam, target, fogged);
     },
     dispose() { target?.dispose(); fogged?.dispose(); for (const t of reticles.values()) t.dispose(); },
   };

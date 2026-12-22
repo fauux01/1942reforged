@@ -1377,7 +1377,7 @@ compare, so it came out shadowed, and from altitude the ground under the square'
 there. Now `step(z, 1)` lets such a point fall back to lit, as `sunMapAt` already did for the
 air. The WebGL path (`gfx-lab.js gfxMapLit`) was left as it is.
 
-## Patches #24-#29 (2026-12-22): a full match on the highest settings
+## Patches #24-#31 (2026-12-22): a full match on the highest settings
 
 Written up with their measurements in `features/perf-2026-12-22`. In short:
 
@@ -1391,3 +1391,7 @@ Written up with their measurements in `features/perf-2026-12-22`. In short:
 - **#28** a render pipeline outlives its last user.
 - **#29** a scene walk leaves out what has nothing to draw on any layer (`bfHasDraws`, `bfTouch`, `?walkprune=0` off).
   A node with over 16 children keeps the list of those that draw. Code that edits `children` by hand calls `bfTouch`.
+- **#30** `getMaterialCacheKey` leaves out what only the pipeline reads (blend factors, depth test, stencil, polygon
+  offset, colour write), and of the blending keeps what a shader reads: whether an opaque material blends plainly, and
+  whether it adds light (`fog-tsl.js` `added`). A shader that comes to read another of them at build has to put it back.
+- **#31** an object may carry `bfAnyIn( frustum )`, asked after its own bounds (a scenery merge, `static-batch.js`).

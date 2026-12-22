@@ -51,8 +51,15 @@ function shimWebGlApi(r) {
   r.extensions ??= { get: () => null, has: () => false };
   r.properties ??= { get: () => ({}), has: () => false, remove() {} };
   r.state ??= gpuStub('renderer.state');
-  // WebGPU uploads a texture when it is first drawn; there is no GL upload to run ahead of time.
-  r.initTexture ??= () => {};
+  // Sent now, not at its first draw, as WebGLRenderer's. three r169's WebGPU has none, and an empty stand-in here left
+  // every upload ahead of time undone (features/perf-2026-12-22): a picture went up in the frame that first drew it.
+  // For what is about to be drawn: a whole level's (level-warmup.js, warm-trickle.js) took 0.8-1.7 GB more of the card
+  // for pictures nobody looked at, so those two leave the world alone on WebGPU. `?inittex=0` for none.
+  const early = typeof location === 'undefined' || new URLSearchParams(location.search).get('inittex') !== '0';
+  r.initTexture ??= t => {
+    const image = t?.image;
+    if (early && r._textures && t.version > 0 && image && image.complete !== false && image.length !== 0) r._textures.updateTexture(t);
+  };
   // A GLSL ShaderMaterial has no WebGPU form until it is ported to TSL: it
   // draws nothing rather than fail every frame. `?gpuplaceholder=1` shows it
   // as a flat translucent grey, to see what a module still has to port.

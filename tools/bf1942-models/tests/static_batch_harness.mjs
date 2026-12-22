@@ -7,7 +7,7 @@
 // material, a house piece with its own, an alpha-cut card, and a hull whose
 // root carries the interpolation's walk wrapper (`local-look.js`).
 import * as THREE from 'three';
-import { STATIC_BATCH, createStaticBatch, materialKey } from './static-batch.js';
+import { STATIC_BATCH, createStaticBatch, materialKey, touchStatic } from './static-batch.js';
 
 STATIC_BATCH.settle = 1;
 STATIC_BATCH.shadow = true;
@@ -112,6 +112,31 @@ const wallA = new THREE.MeshBasicMaterial({ map: texA }); wallA.name = 'wall';
 const wallB = new THREE.MeshBasicMaterial({ map: texB }); wallB.name = 'wall_1';
 const wallC = new THREE.MeshBasicMaterial({ map: new THREE.Texture(image) }); wallC.name = 'wall';
 out.keys = { samePicture: materialKey(wallA) === materialKey(wallB), otherPicture: materialKey(wallA) === materialKey(wallC) };
+
+// A level too large to ask whole every frame: a thing hidden is followed within four frames, an LOD's rung and a
+// tree's piece (`touchStatic`) in the same one.
+{
+  STATIC_BATCH.wholeUnder = 0;
+  const big = new THREE.Group(); big.updateMatrixWorld = big.updateMatrixWorld;
+  const pieces = Array.from({ length: 24 }, (_, i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(), shared); m.position.x = i; big.add(m); return m; });
+  const lod = new THREE.LOD(); lod.part = pieces[0];
+  const far = new THREE.Mesh(new THREE.BoxGeometry(), shared); lod.addLevel(far, 10); far.visible = false;
+  let farOn = false; lod.update = () => { lod.part.visible = !farOn; far.visible = farOn; };
+  big.add(lod);
+  const bigScene = new THREE.Scene(); bigScene.add(big); bigScene.updateMatrixWorld(true);
+  const b = createStaticBatch({ scene: () => bigScene, camera: () => new THREE.PerspectiveCamera(),
+    renderer: () => ({ compileAsync: () => Promise.resolve() }), root: () => big });
+  b.sync(); b.sync(); b.sync();
+  const turns = { start: b.behind().length };
+  farOn = true; b.sync(); turns.rung = b.behind().length;
+  pieces[5].visible = false; touchStatic(pieces[5]); b.sync(); turns.touched = b.behind().length;
+  for (let i = 6; i < 24; i++) pieces[i].visible = false;
+  b.sync(); turns.oneFrame = b.behind().length;
+  b.sync(); b.sync(); b.sync(); turns.fourFrames = b.behind().length;
+  turns.drawn = b.stats().drawnMembers;
+  b.dispose();
+  out.turns = turns;
+}
 
 batch.dispose();
 out.afterDispose = trench.map(m => ({ layer: m.layers.mask, cast: m.castShadow, merged: !!m.userData.shadowMerged }));

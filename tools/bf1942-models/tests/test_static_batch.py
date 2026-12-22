@@ -105,6 +105,13 @@ class StaticBatchTests(unittest.TestCase):
     def test_one_picture_is_one_material_whatever_the_texture_object(self) -> None:
         self.assertEqual(self.out["keys"], {"samePicture": True, "otherPicture": False})
 
+    def test_a_large_level_is_asked_by_turns(self) -> None:
+        turns = self.out["turns"]
+        # An LOD's rung and a touched piece in the frame they change, the rest within four.
+        self.assertEqual((turns["start"], turns["rung"], turns["touched"]), (0, 0, 0))
+        self.assertGreater(turns["oneFrame"], 0)
+        self.assertEqual((turns["fourFrames"], turns["drawn"]), (0, 5))
+
     def test_dispose_gives_every_piece_back(self) -> None:
         for piece in self.out["afterDispose"]:
             self.assertEqual(piece["layer"], DEFAULT)

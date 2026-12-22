@@ -39,6 +39,7 @@ export function createLevelWarmup(page) {
    *  adds live, once compiled), and each skinned mesh's bone texture, built
    *  here rather than on its first draw (`WebGLRenderer.setProgram`). */
   function uploadTextures(root) {
+    if (page.renderer.isWebGPURenderer && root === page.scene) return; // gpu-renderer.js `initTexture`
     root.traverse(obj => {
       // WebGL's bone texture only: it pads `boneMatrices` to a square texture's size, and WebGPU's bone uniform
       // buffer, sized from the bone count, then overflows (an invalid bind group drops every frame after it).

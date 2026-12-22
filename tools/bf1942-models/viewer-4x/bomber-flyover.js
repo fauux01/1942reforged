@@ -206,7 +206,7 @@ function mergeByMaterial(root) {
  * The page's bombers. `page`: `scene`, `camera`, `loader`, `modelsBase`,
  * `bust()`, `levelName()`, `groundAt(x, z)`, `active()` (the human in the
  * world), `listener()`, `buffer(rel)` (a decoded shared sound),
- * `master()`, `smoke()` (battle-smoke.js), `effect(name, at)` (the page's
+ * `master()`, `smoke()` (battle-smoke.js), `warm(mesh)` (its shader built), `effect(name, at)` (the page's
  * effect player, silent), read live.
  */
 export function createBomberFlyover(page) {
@@ -237,6 +237,8 @@ export function createBomberFlyover(page) {
         im.name = 'bomber-flyover';
         return im;
       });
+      // Built here, before the first wave: each part's shader was a 30 ms frame as the formation came into view.
+      for (const im of meshes) page.warm?.(im);
       return meshes;
     }).catch(err => { console.warn('bomber flyover: no model', err); return null; });
     return loading;

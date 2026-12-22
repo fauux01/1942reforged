@@ -17,9 +17,11 @@
 // states still set their `visible`, the collider and the casts still read
 // them. Only their own draw is switched off: they are moved to a layer the
 // camera does not draw (`STATIC_BATCH.layer`; the replay's raycaster takes
-// every layer). Each frame every merged mesh checks whether each
-// of its members is drawn (the member and all its ancestors visible); when
-// that changes, its index list is rebuilt from the members that are. Whole
+// every layer). Whether a member is drawn (it and all its ancestors visible)
+// is asked in the frame its LOD changes rung or tree-foliage.js fades its tree
+// (`touchStatic`), and by turns over four frames for whatever else changes it
+// (asking all of Gavutu's 13,287 every frame was 1.2 ms, features/
+// perf-2026-12-22); when it changes, the index list is rebuilt. Whole
 // groups the camera cannot see are dropped by three's own frustum test on the
 // merged bounds.
 //
@@ -52,6 +54,9 @@ export const STATIC_BATCH = {
    *  walk then skips its frustum test and geometry check too, where a member
    *  with its material switched off still paid both. */
   layer: 28,
+  /** Every member is asked once in this many frames, and each frame on a level with fewer than `wholeUnder`. */
+  slices: 4,
+  wholeUnder: 500,
   /** Side of the square cells a merge is kept within (m). 384 against 96
    *  took another 33 of a 64-bot Anzio frame's draws: a house's pieces are
    *  each their own picture, so only its copies across the town share one. */
@@ -65,6 +70,10 @@ export const STATIC_BATCH = {
   /** One depth-only mesh per cell for the shadow pass. */
   shadow: typeof location === 'undefined' || new URLSearchParams(location.search).get('shadowmerge') !== '0',
 };
+
+/** A mesh whose material or visibility was just changed: its merge follows in the next frame's `sync`. */
+export const touchStatic = mesh => { if (STATIC_BATCH.on) touched.add(mesh); };
+const touched = new Set();
 
 const SKIP_KINDS = new Set(['spawners', 'terrain', 'water', 'sky', 'controlPoints', 'flagCloth', 'flagClothAlt']);
 const _v = new THREE.Vector3();
@@ -185,7 +194,8 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
     if (m.determinant() < 0) {
       for (let k = start; k + 2 < io; k += 3) { const t = full[k + 1]; full[k + 1] = full[k + 2]; full[k + 2] = t; }
     }
-    members.push({ mesh: o, mat: own(o.material), start, count: io - start, vis: true });
+    if (!g.boundingSphere) g.computeBoundingSphere();
+    members.push({ mesh: o, mat: own(o.material), start, count: io - start, vis: true, ball: g.boundingSphere.clone().applyMatrix4(m) });
     vo += P.count;
   }
   const geometry = new THREE.BufferGeometry();
@@ -215,6 +225,17 @@ export function mergeMeshes(list, layer = STATIC_BATCH.layer, name = 'static-mer
   mesh.matrixAutoUpdate = false;
   mesh.userData.staticMerge = true;
   for (const mem of members) { mem.mask = mem.mesh.layers.mask; mem.mesh.layers.set(layer); }
+  // A merge reaches over the level (`cell`), so its own bounds are in nearly every view: drawn when one of its drawn
+  // members is (three.webgpu.js patch #31). The one that answered last is asked first. Leaf sprites grow past their
+  // points in the shader, so a merge of them keeps the plain test.
+  if (!names.includes('treeOffset')) {
+    let last = 0;
+    mesh.bfAnyIn = frustum => {
+      if (members[last].vis && frustum.intersectsSphere(members[last].ball)) return true;
+      for (let i = 0; i < members.length; i++) if (members[i].vis && frustum.intersectsSphere(members[i].ball)) { last = i; return true; }
+      return false;
+    };
+  }
   return { mesh, members, full, index, dirty: false };
 }
 
@@ -226,8 +247,12 @@ export function createStaticBatch(page) {
   let holder = null;
   let builtFor = null;
   let seenRoot = null, seenFrames = 0;
-  let lods = [];
-  let stamp = 0;
+  let lods = [];                 // { lod, shows, members }
+  let stamp = 0, turn = 0;
+  let slices = [];               // the members, by the frame that asks them (`STATIC_BATCH.slices`)
+  const memsOf = new Map();      // mesh -> its members (a colour merge's and a shadow merge's)
+  const changed = new Set();     // merges to rebuild this frame
+  const eye = new THREE.Vector3(Infinity, 0, 0);
   const stats = { merges: 0, meshes: 0, shadowMerges: 0, shadowMeshes: 0, skipped: 0, drawnMembers: 0, rebuilds: 0 };
 
   function dispose() {
@@ -243,6 +268,8 @@ export function createStaticBatch(page) {
     holder = null;
     builtFor = null;
     lods = [];
+    slices = [];
+    memsOf.clear();
     stats.merges = stats.meshes = stats.shadowMerges = stats.shadowMeshes = stats.skipped = 0;
   }
 
@@ -276,7 +303,7 @@ export function createStaticBatch(page) {
     const shadowCells = new Map();
     root.updateMatrixWorld(true);
     root.traverse(o => {
-      if (o.isLOD) lods.push(o);
+      if (o.isLOD) lods.push({ lod: o, shows: -1, members: [] });
       if (!o.isMesh || o.isSkinnedMesh || o.isInstancedMesh || o.isBatchedMesh || o.isPoints || o.isLine) return;
       const m = own(o.material);
       const g = o.geometry;
@@ -344,7 +371,64 @@ export function createStaticBatch(page) {
         g.mesh.castShadow = !all && !!casts(g.mesh);
       }
     }
+    follow(root);
     try { page.renderer().compileAsync(holder, page.camera(), scene).catch(() => {}); } catch (_) { /* best effort */ }
+  }
+
+  /** Who asks after which member: a rung's members by their LOD, all of them by turns. */
+  function follow(root) {
+    const lodOf = new Map();
+    for (const l of lods) { lodOf.set(l.lod, l); if (l.lod.part) lodOf.set(l.lod.part, l); }
+    let total = 0;
+    for (const g of merges) total += g.members.length;
+    const n = total > STATIC_BATCH.wholeUnder ? STATIC_BATCH.slices : 1;
+    slices = Array.from({ length: n }, () => []);
+    const turns = new Map();
+    for (const g of merges) for (const mem of g.members) {
+      mem.g = g;
+      const mine = memsOf.get(mem.mesh);
+      if (mine) mine.push(mem); else memsOf.set(mem.mesh, [mem]);
+      // One thing's parts take one turn: what goes and what comes in its place change in the same frame.
+      let unit = mem.mesh;
+      for (let o = mem.mesh; o && o !== root; o = o.parent) {
+        lodOf.get(o)?.members.push(mem);
+        if (o.parent && o.parent.children.length > 16) unit = o;
+      }
+      if (!turns.has(unit)) turns.set(unit, turns.size % n);
+      slices[turns.get(unit)].push(mem);
+    }
+    stats.drawnMembers = total;
+    eye.set(Infinity, 0, 0); // all of them at the first sync
+  }
+
+  /** What an LOD shows now, as bits: its part (level-statics.js) and its rungs. */
+  function rungs(lod) {
+    let bits = lod.part?.visible ? 1 : 0;
+    for (let i = 0; i < lod.levels.length; i++) if (lod.levels[i].object.visible) bits |= 2 << i;
+    return bits;
+  }
+
+  /** A member's part of its merge, by whether it is drawn now. */
+  function check(mem) {
+    let v;
+    if (mem.mesh.material !== mem.mat) {
+      // Given another material (a damage state, a quality pass, a tree's
+      // fade band): drawn by itself while it has it.
+      if (!mem.out) { mem.out = true; unhide(mem); }
+      v = false;
+    } else {
+      if (mem.out) {
+        // Its own material back: in the merge again.
+        mem.out = false;
+        if (!mem.g.depthOnly) { mem.mask = mem.mesh.layers.mask; mem.mesh.layers.set(STATIC_BATCH.layer); }
+        else { mem.mesh.userData.shadowMerged = true; mem.mesh.castShadow = false; }
+      }
+      v = drawn(mem.mesh);
+    }
+    if (v === mem.vis) return;
+    mem.vis = v;
+    stats.drawnMembers += v ? 1 : -1;
+    changed.add(mem.g);
   }
 
   function unhide(mem) {
@@ -394,35 +478,25 @@ export function createStaticBatch(page) {
         build(root);
       }
       const cam = page.camera();
-      for (const lod of lods) if (lod.autoUpdate !== false) lod.update(cam);
       stamp++;
-      let shown = 0;
-      for (const g of merges) {
-        let changed = false;
-        for (const mem of g.members) {
-          let v;
-          if (mem.mesh.material !== mem.mat) {
-            // Given another material (a damage state, a quality pass, a tree's
-            // fade band): drawn by itself while it has it.
-            if (!mem.out) { mem.out = true; unhide(mem); }
-            v = false;
-          } else {
-            if (mem.out) {
-              // Its own material back: in the merge again.
-              mem.out = false;
-              if (!g.depthOnly) { mem.mask = mem.mesh.layers.mask; mem.mesh.layers.set(STATIC_BATCH.layer); }
-              else { mem.mesh.userData.shadowMerged = true; mem.mesh.castShadow = false; }
-            }
-            v = drawn(mem.mesh);
-          }
-          if (v !== mem.vis) { mem.vis = v; changed = true; }
-          if (v) shown++;
-        }
-        if (changed) rebuild(g);
+      const p = _v.setFromMatrixPosition(cam.matrixWorld);
+      const jumped = p.distanceToSquared(eye) > 25;
+      eye.copy(p);
+      for (const l of lods) {
+        if (l.lod.autoUpdate !== false) l.lod.update(cam);
+        const now = rungs(l.lod);
+        if (now !== l.shows) { l.shows = now; for (const mem of l.members) check(mem); }
       }
-      stats.drawnMembers = shown;
+      for (const mesh of touched) for (const mem of memsOf.get(mesh) ?? []) check(mem);
+      touched.clear();
+      if (levelReady || jumped) for (const slice of slices) for (const mem of slice) check(mem);
+      else if (slices.length) for (const mem of slices[turn++ % slices.length]) check(mem);
+      for (const g of changed) rebuild(g);
+      changed.clear();
     },
     dispose,
+    /** Members whose merge is behind what the scene says (the tests' and ?shots' check). */
+    behind() { stamp++; const out = []; for (const g of merges) for (const mem of g.members) if ((mem.mesh.material === mem.mat && drawn(mem.mesh)) !== mem.vis) out.push(mem.mesh); return out; },
     stats: () => ({ ...stats }),
   };
 }

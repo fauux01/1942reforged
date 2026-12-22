@@ -132,7 +132,9 @@ export function createWarmTrickle(page) {
     /** After the frame's draw: a walk every `WALK_EVERY` frames, and owed
      *  textures up within the budget. */
     tick() {
-      if (!page.scene || !page.renderer) return;
+      // Not on WebGPU: it compiles nothing here (`walk`), and the world's pictures sent ahead of any view of them filled the
+      // card (gpu-renderer.js `initTexture`).
+      if (!page.scene || !page.renderer || page.renderer.isWebGPURenderer) return;
       frame++;
       if (page.renderer.isWebGPURenderer) {
         if (!texWalk && frame % WALK_EVERY === 0) texWalk = textureWalk(page.scene);
