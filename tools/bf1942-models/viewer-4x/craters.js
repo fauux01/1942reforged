@@ -31,8 +31,8 @@
 import * as THREE from './vendor/three.module.js';
 import { TERRAIN_DETAIL, DESERT, latticeShade } from './terrain-detail.js';
 import { clearGrassAt, flushGrassEdits, groundColourAt } from './grass.js';
-import { CRATER_TIERS, carve, keepMask } from './crater-carve.js';
-import { TERRAIN_SCAR } from './level-shading-tsl.js';
+import { CRATER_TIERS, carve, keepMask, paintScar, clearScar } from './crater-carve.js';
+import { TERRAIN_SCAR, inTerrainHole } from './level-shading-tsl.js';
 import { fogAt } from './fog-tsl.js';
 
 const PARAMS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
@@ -87,9 +87,9 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
   const dirtOf = {};
   for (const kind of ['sand', 'earth']) {
     const tex = dirtOf[kind] = texLoader.load(`ui/assets/fx/crater-dirt-${kind}.jpg`, () => {
-      // Its mean is kept (the tint's hue) and the copy drawn is lifted to a grey
-      // mean of NORM: a dark picture divided by its mean in the material colour
-      // would need gains near 200, and byte vertex colours then step in purple.
+      // Its mean is kept (the tint's hue) and the copy drawn is its brightness
+      // alone, at a mean of NORM. Each channel over its own mean drew purple with
+      // blue stars: the earth's blue is 2% of full, so its noise was raised 14 times.
       try {
         const img = tex.image, w = img.width, h = img.height;
         const cv = document.createElement('canvas');
@@ -99,11 +99,11 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
         const px = ctx.getImageData(0, 0, w, h), d = px.data, m = [0, 0, 0], n = w * h;
         const toLin = new Float32Array(256).map((_, v) => lin(v));
         for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) m[c] += toLin[d[i + c]] / n;
-        const lut = [0, 1, 2].map(c => new Uint8ClampedArray(256).map((_, v) => {
-          const l = Math.min(1, toLin[v] * NORM / Math.max(1e-4, m[c]));
-          return 255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055);
-        }));
-        for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) d[i + c] = lut[c][d[i + c]];
+        const luma = (r, g, b) => 0.2126 * r + 0.7152 * g + 0.0722 * b, gain = NORM / Math.max(1e-4, luma(...m));
+        for (let i = 0; i < d.length; i += 4) {
+          const l = Math.min(1, gain * luma(toLin[d[i]], toLin[d[i + 1]], toLin[d[i + 2]]));
+          d[i] = d[i + 1] = d[i + 2] = Math.round(255 * (l <= 0.0031308 ? l * 12.92 : 1.055 * l ** (1 / 2.4) - 0.055));
+        }
         ctx.putImageData(px, 0, 0);
         tex.image = cv;
         tex.needsUpdate = true;
@@ -160,13 +160,15 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     blendSrc: THREE.DstColorFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
   dirtMat.positionNode = toward(0.03);
   // out = dst * (src + 1 - a): src and a both to 0 is the ground untouched.
-  dirtMat.colorNode = vec4(materialColor.rgb.mul(clear), clear);
+  // Neither layer over a cave's mouth: the ground is not drawn there either, and they hung in the opening.
+  const onGround = out => THREE.Fn(() => { THREE.If(inTerrainHole(), () => { THREE.Discard(); }); return out; })();
+  dirtMat.colorNode = onGround(vec4(materialColor.rgb.mul(clear), clear));
   // The scorch picture as it is, multiplied (r169 on WebGPU drew nothing for a
   // second custom blend; the built-in multiply works).
   const burnMat = new THREE.MeshBasicNodeMaterial({ ...common, map: burnTex, fog: false,
     blending: THREE.MultiplyBlending, premultipliedAlpha: true });
   burnMat.positionNode = toward(0.04);
-  burnMat.colorNode = vec4(mix(vec3(1), materialColor.rgb, clear), 1);
+  burnMat.colorNode = onGround(vec4(mix(vec3(1), materialColor.rgb, clear), 1));
   for (const m of [dirtMat, burnMat]) m.forceSinglePass = true;
   const meshes = [new THREE.Mesh(geo, dirtMat), new THREE.Mesh(geo, burnMat)];
   meshes.forEach((m, i) => {
@@ -281,7 +283,8 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
       // Inside the bowl it lifts the scorch's dark core back toward the dirt.
       const w = Math.min(1, Math.max(0, (1 - d) / 0.75)), lift = 1 + LIGHTEN * w * w * (3 - 2 * w);
       // ...toward a grey dust as it lifts: brightening the brown as it is turned it orange.
-      const [tr, tg, tb] = c.tint, q = al * lift / DIRT_K, gy = (tr + tg + tb) / 3, u = 1.4 * (1 - sat) * w;
+      // Half way only: all the way gave a green ground its green back.
+      const [tr, tg, tb] = c.tint, q = al * lift / DIRT_K, gy = (tr + tg + tb) / 3, u = 0.7 * (1 - sat) * w;
       dirtCol.setXYZW(k, Math.min(1, q * (tr + (gy - tr) * u)), Math.min(1, q * (tg + (gy - tg) * u)), Math.min(1, q * (tb + (gy - tb) * u)), al);
     }
     const I = index.array, ib = c.slot * CELLS;
@@ -303,18 +306,8 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
 
   /** The terrain's own grain fades out under the dirt (TERRAIN_SCAR). */
   let scarDirty = false;
-  function scar(c) {
-    const S = TERRAIN_SCAR.SIZE, px = S / TERRAIN_SCAR.world.value, rad = c.r * c.size * DIRT_R * 1.05;
-    const ci = c.x * px, cj = -c.z * px, rp = rad * px;
-    for (let j = Math.max(0, Math.floor(cj - rp)); j <= Math.min(S - 1, Math.ceil(cj + rp)); j++) {
-      for (let i = Math.max(0, Math.floor(ci - rp)); i <= Math.min(S - 1, Math.ceil(ci + rp)); i++) {
-        const t = Math.min(1, Math.max(0, (rp - Math.hypot(i + 0.5 - ci, j + 0.5 - cj)) / (rp * 0.45)));
-        const v = Math.round(255 * t * t * (3 - 2 * t)), o = j * S + i;
-        if (v > TERRAIN_SCAR.data[o]) TERRAIN_SCAR.data[o] = v;
-      }
-    }
-    scarDirty = true;
-  }
+  const scarOf = c => ({ x: c.x, z: c.z, r: c.r * c.size * DIRT_R * 1.05 });
+  const scarPx = () => TERRAIN_SCAR.SIZE / TERRAIN_SCAR.world.value;
 
   /** What turns the ground under `c` into earth: the dirt picture's hue at the
    *  ground's own brightness, a little darker (turned soil), over the ground's
@@ -327,6 +320,10 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
       const k = 0.85 * lum(col) / Math.max(1e-3, L);
       // Kept near 1: lifting a green ground's thin red and blue further shows magenta, or orange.
       c.tint = col.map((v, i) => Math.min(1.2, Math.max(0.7, k * target[i] / Math.max(1e-3, v))));
+      // Blue never raised over green, nor red under it: a patch of pink or grey ground
+      // under one tint for the whole crater came out lilac.
+      c.tint[2] = Math.min(c.tint[2], c.tint[1]);
+      c.tint[0] = Math.max(c.tint[0], c.tint[1]);
       drape(c, hf);
     });
   }
@@ -362,14 +359,17 @@ export function createCraters({ scene, texLoader, collider, waterLevel, levelDir
     if (!same) {
       const slot = written++ % MAX;
       const old = list.findIndex(c => c.slot === slot);
-      if (old >= 0) list.splice(old, 1);
+      if (old >= 0) {
+        // Its dirt goes, so the ground's own grain comes back (a bare blur stayed).
+        const [gone] = list.splice(old, 1);
+        clearScar(TERRAIN_SCAR.data, TERRAIN_SCAR.SIZE, scarPx(), scarOf(gone), list.map(scarOf));
+      }
       // Turned and sized at random, the scorch's share too: no two alike.
-      // shortcut: a crater whose slot is taken keeps its scar (no grain there), only
-      // past MAX craters in a round; repaint the mask from `list` if that shows.
       const c = { x, z, r, rot: Math.random() * 6.283, size: 0.85 + 0.4 * Math.random(), slot, tint: [1, 1, 1] };
       list.push(c);
       drape(c, hf);
-      scar(c);
+      paintScar(TERRAIN_SCAR.data, TERRAIN_SCAR.SIZE, scarPx(), scarOf(c));
+      scarDirty = true;
       tintFromGround(c, hf);
       geo.setDrawRange(0, Math.min(written, MAX) * CELLS);
       for (const m of meshes) m.visible = true;

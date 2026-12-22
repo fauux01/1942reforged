@@ -19,6 +19,15 @@ export const TERRAIN_SCAR = (() => {
   return { SIZE, data, tex, world: { value: 2048 } };
 })();
 
+/** Whether the fragment lies in a cave's mouth (terrain-holes.js), where the ground is not drawn: the terrain and
+ *  what lies on it (craters.js) discard by the same texel. Call it inside a node function. */
+export function inTerrainHole() {
+  const { uniform, texture, vec2, positionWorld: p } = THREE;
+  const box = uniform(TERRAIN_HOLE.box.value).setGroup(THREE.renderGroup)
+    .onRenderUpdate((_, self) => { self.value = TERRAIN_HOLE.box.value; });
+  return texture(TERRAIN_HOLE.tex, vec2(p.x.sub(box.x), p.z.negate().sub(box.y)).div(vec2(box.z, box.w))).level(0).r.greaterThan(0.5);
+}
+
 /** `relief` (level-shading.js `bindTerrainDetail`): { normal, on, strength, cavity ({ value } switches), far,
  *  sunShare, shade, shadeInv, sunDir } or null. */
 export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakOn, levels, bias, light = null, relief = null }) {
@@ -35,14 +44,11 @@ export function createTerrainDetailNode(m, { detail, repeats, breakScale, breakO
   mat.name = m.name;
   mat.fog = true;
   // Local mod (terrain-holes.js): a cave's mouth is not drawn, nor does it cast.
-  const holeBox = live(TERRAIN_HOLE.box);
-  const inHole = () => texture(TERRAIN_HOLE.tex, vec2(wpos.x.sub(holeBox.x), wpos.z.negate().sub(holeBox.y))
-    .div(vec2(holeBox.z, holeBox.w))).level(0).r.greaterThan(0.5);
   if (SUN_SHADOW.on) {
-    mat.shadowNode = Fn(() => { THREE.If(inHole(), () => { THREE.Discard(); }); return depthColour(); })();
+    mat.shadowNode = Fn(() => { THREE.If(inTerrainHole(), () => { THREE.Discard(); }); return depthColour(); })();
   }
   mat.colorNode = Fn(() => {
-    THREE.If(inHole(), () => { THREE.Discard(); });
+    THREE.If(inTerrainHole(), () => { THREE.Discard(); });
     const base = m.map ? texture(m.map).rgb : vec3(1);
     const duv = uv().mul(repeats).toVar();
     const dux = dFdx(duv).mul(Math.pow(2, bias)).toVar();

@@ -78,6 +78,31 @@ export function carve(f, x, z, radius, depth) {
   return ks.length ? { ks, dhs, i0: bi0, i1: bi1, j0: bj0, j1: bj1 } : null;
 }
 
+/**
+ * Paint crater `c`'s ({ x, z, r }, r the scar's reach in m) soft disc into the
+ * mask `data` (`size` square, `px` texels a metre, row j at -z), the higher value
+ * kept, only within `box` ([i0, i1, j0, j1] texels) when given. Returns its box.
+ */
+export function paintScar(data, size, px, { x, z, r }, box = null) {
+  const ci = x * px, cj = -z * px, rp = r * px;
+  const own = [Math.max(0, Math.floor(ci - rp)), Math.min(size - 1, Math.ceil(ci + rp)),
+    Math.max(0, Math.floor(cj - rp)), Math.min(size - 1, Math.ceil(cj + rp))];
+  const [i0, i1, j0, j1] = box ? [Math.max(own[0], box[0]), Math.min(own[1], box[1]), Math.max(own[2], box[2]), Math.min(own[3], box[3])] : own;
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+    const t = Math.min(1, Math.max(0, (rp - Math.hypot(i + 0.5 - ci, j + 0.5 - cj)) / (rp * 0.45)));
+    const v = Math.round(255 * t * t * (3 - 2 * t)), o = j * size + i;
+    if (v > data[o]) data[o] = v;
+  }
+  return own;
+}
+
+/** Take crater `gone`'s disc out of the mask again, those in `left` over it kept. */
+export function clearScar(data, size, px, gone, left) {
+  const box = paintScar(data, size, px, gone);
+  for (let j = box[2]; j <= box[3]; j++) data.fill(0, j * size + box[0], j * size + box[1] + 1);
+  for (const c of left) paintScar(data, size, px, c, box);
+}
+
 /** How far out from a footprint (past `keep`) a crater reaches its full depth, m. */
 export const FADE = 12;
 

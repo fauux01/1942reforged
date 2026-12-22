@@ -58,6 +58,17 @@ leaves dirt and a scorch on it, clears grass and throws stones around it.
   showed as pale shards on the scorch), and paints rocks back in, densest near the
   crater.
 
+- Dirt colour (2026-12-22): the picture is drawn by its brightness alone; the
+  colour comes from the tint. Each channel used to be divided by its own mean,
+  and the earth picture's blue is 2% of full, so JPEG noise in it was raised 14
+  times: purple craters with blue stars on every non-desert map. The tint never
+  raises blue over green nor drops red under it, and the grey dust in the lifted
+  core goes half way only (all the way turned a green ground olive again).
+- A crater whose slot is reused (past 160) gives its scar back (`clearScar`):
+  the ground's grain stayed faded there with no dirt on it, a bare blur.
+- Neither decal layer draws over a cave's mouth (`inTerrainHole`, the texel test
+  the terrain discards by).
+
 ## Checked
 
 - `tools/bf1942-models/tests/crater_carve_harness.mjs`: depth cap, repeats,
@@ -67,6 +78,8 @@ leaves dirt and a scorch on it, clears grass and throws stones around it.
 
 ## Open
 
+- Gavutu's terrain is baked at 2 m, so terrain-detail.js makes no lattice for it
+  and nothing is dug there: craters are dirt and scorch only.
 - Bots' AI worker keeps its own lattice and does not see craters.
 - Net rooms and the sidecar do not dig (decals and grass only).
 - Frame time during a long barrage not measured.

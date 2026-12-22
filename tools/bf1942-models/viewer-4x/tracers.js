@@ -53,7 +53,7 @@ export const TRACERS = {
   ownNear: 25, ownFade: 0.07,
 };
 
-const NONE = /knife|bayonet|grenade|medpack|medikit|wrench|bazooka|panzers?c?hreck|panzerfaust|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|flame|molotov|smoke|kit$/i;
+const NONE = /knife|bayonet|grenade|medpack|medikit|wrench|repair|shovel|rocketpack|jetpack|exppack|bazooka|panzers?c?hreck|panzerfaust|piat|mortar|binoc|tnt|mine|satchel|detonator|explosive|flame|molotov|smoke|kit$/i;
 const MG = /^(mg\d|mg$|dp($|28)|bar|bren|browning|m1919|m1917|type ?9[69]|lewis|fg42|breda|madsen|vickers|maxim|chauchat|zb26|m60|m249)/i;
 const RIFLE = /k98|kar|no4|enfield|mosin|garand|gewehr|g43|svt|springfield|arisaka|carbine|m1a1|sniper|ptrs|lee|mas36|mannlicher|m1903|type ?38|type ?99rifle|^type ?5$/i;
 const PISTOL = /colt|walther|p38|luger|tt33|nambu|webley|pistol|revolver|m1911/i;

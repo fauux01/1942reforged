@@ -1,7 +1,8 @@
 // viewer-4x/crater-carve.js: a crater's depth is capped however many blasts
 // land on one spot, and nothing digs under a kept footprint.
 import assert from 'node:assert/strict';
-import { carve, keepMask, MAX_DEPTH, CRATER_TIERS } from '../viewer-4x/crater-carve.js';
+import { isFirearm, weaponKind } from '../viewer-4x/tracers.js';
+import { carve, keepMask, MAX_DEPTH, CRATER_TIERS, paintScar, clearScar } from '../viewer-4x/crater-carve.js';
 
 const dim = 64, s = 2, n = dim + 1;
 const flat = () => new Float32Array(n * n).fill(10);
@@ -37,4 +38,15 @@ for (let j = 30; j <= 53; j++) for (let i = 30; i <= 53; i++) {
 }
 // 0.88 (41 degrees) with the old 3 m fade, 0.67 with 12 m: the bowl's own wall.
 assert.ok(steepest <= 0.7, `walls by the building: slope ${steepest.toFixed(2)}`);
+// The grain comes back where a crater's dirt is taken away, and stays out under its neighbour.
+const both = new Uint8Array(64 * 64), one = new Uint8Array(64 * 64);
+const A = { x: 20, z: -20, r: 8 }, B = { x: 27, z: -20, r: 8 };
+paintScar(both, 64, 1, A); paintScar(both, 64, 1, B); paintScar(one, 64, 1, B);
+assert.notDeepEqual(both, one);
+clearScar(both, 64, 1, A, [B]);
+assert.deepEqual(both, one, 'only the neighbour is left');
+
+// The wrench is no gun: it threw an SMG's muzzle sparks.
+for (const n of ['RepairPack', 'MedPack', 'KnifeAllies']) { assert.equal(isFirearm(n), false, n); assert.equal(weaponKind(n), null, n); }
+for (const n of ['Thompson', 'K98', 'Bar1918', 'Shotgun']) assert.equal(isFirearm(n), true, n);
 console.log('crater carve: ok');

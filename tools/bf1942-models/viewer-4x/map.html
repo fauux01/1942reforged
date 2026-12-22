@@ -4484,9 +4484,11 @@ chainOnShot(guns, group => {
   // Local mod (features/lan-multiplayer): a round from the hull he sits in,
   // told to the room for the others' screens (net-room.js `tellHullShot`).
   if (IN_MATCH && !group.replay) room?.tellHullShot?.(group, groupMuzzle(group));
-  const fast = (group.stats?.roundOfFire ?? 0) >= 8 && (group.stats?.projectile?.kind ?? 'bullet') === 'bullet';
   // A hand weapon by its kind; a hull's or an emplacement's gun is an MG.
   const handName = group === soldierKit.handWeapon?.group ? soldierKit.handWeapon?.name : group.weapon;
+  // The wrench and the medic's pack heal ten rounds a second: no sparks, no smoke.
+  const fast = (group.stats?.roundOfFire ?? 0) >= 8 && (group.stats?.projectile?.kind ?? 'bullet') === 'bullet'
+    && !/repairpack|medpack/i.test(handName ?? '');
   const chance = handName && weaponKind(handName) === 'smg' ? MUZZLE_SPARKS.smg : MUZZLE_SPARKS.mg;
   // Local mod (muzzle-fx.js): the hand weapon's own roll decides its sparks and smoke.
   const roll = group === soldierKit.handWeapon?.group ? soldierKit.handWeapon?.muzzleFx?.shot : null;
