@@ -136,6 +136,8 @@ FLAG_FROM = {1: "BigBASE_Cpoint", 2: "BigBASE_Cpoint", 0: "sandBase_Cpoint"}
 # burning fuel dump. Telemark's night (Secret Weapons): its sky, fog and light;
 # gfx-lab.js `gavutu_night` tunes it.
 NIGHT = False
+OPENING_VIEW = [1121.0, 43.2, -1076.0, 2.3667, -0.07]
+OPENING_VIEW_NIGHT = [985.0, 43.0, -1208.0, -2.5116, -0.04]
 # A flag on a building's roof (key: the building, placed within 4 m of the flag's spot; the ridge point in its own
 # frame, lx, lz, height): its spawns on the ground round it. Capture is measured in 3D, so the ground beside the walls
 # takes it. Heights from make_objects: workshop and power station 15 deg gables, the small house a 24 deg one.
@@ -2098,14 +2100,30 @@ def bake(tree: Path) -> Path:
             "Gavutu and Tanambogo, evening of 7 August 1942. The Marines hold Gavutu; the Japanese still hold "
             "Tanambogo across the causeway, and their men in Gavutu's caves have not given up. The US goes in "
             "from Gavutu by the light of a burning fuel dump. Take Tanambogo; hold Gavutu through the night.")
+    # The opening view, both sides alike (the owner's two pictures, 2026-12-22): x, y, z, yaw, pitch
+    # (free-camera.js reads the yaw and pitch). Day: on the mole by the two wrecks; night: the causeway's bridge.
+    view = OPENING_VIEW_NIGHT if NIGHT else OPENING_VIEW
+    scene["camera"] = view
+    scene["cameras"] = {"1": view, "2": view}
     (out / "scene.json").write_text(json.dumps(scene, indent=1) + "\n")
 
-    rows_path = tree / "maps" / "maps-test.json"
+    # Listed in the singleplayer menu (the owner, 2026-12-22): its row in maps.json and in the menu's own list.
+    title = "GAVUTU-TANAMBOGO: NIGHT" if NIGHT else "GAVUTU-TANAMBOGO"
+    menu_path = tree / "maps" / "_shared" / "hud" / "menu" / "menu-levels.json"
+    menu = json.loads(menu_path.read_text())
+    menu["levels"] = [r for r in menu["levels"] if r.get("dir") != DIR] + [{
+        "dir": DIR, "level": LEVEL, "title": title, "titleSource": "bake_gavutu.py", "loadingTitle": title,
+        "singlePlayer": True, "singlePlayerSides": {"axis": True, "allied": True},
+        "axis": {"skin": "JapaneseSoldier", "nation": "jp", "flag": "icon_flag_jp", "nationSource": "bake_gavutu.py"},
+        "allied": {"skin": "USMarineSoldier", "nation": "us", "flag": "icon_flag_us", "nationSource": "bake_gavutu.py"},
+        "thumbnail": f"thumbnails/{DIR}.png"}]
+    menu_path.write_text(json.dumps(menu, indent=1) + "\n")
+    rows_path = tree / "maps" / "maps.json"
     rows = json.loads(rows_path.read_text()) if rows_path.exists() else []
     rows = [r for r in rows if r.get("name") != LEVEL]
     rows.append({"name": LEVEL, "mod": "bf1942", "glb": f"{DIR}/scene.glb", "report": f"{DIR}/scene.json",
                  "worldSize": WORLD, "tiles": tiles, "objects": len(spots),
-                 "loading": {"title": "GAVUTU-TANAMBOGO: NIGHT" if NIGHT else "GAVUTU-TANAMBOGO", "background": "_shared/load/pacific.webp",
+                 "loading": {"title": "GAVUTU-TANAMBOGO: NIGHT" if NIGHT else "GAVUTU-TANAMBOGO", "background": f"_shared/load/{DIR}.webp",
                              "music": "_shared/music/vehicle4.mp3", "theme": "vanilla"}})
     rows_path.write_text(json.dumps(rows, indent=1) + "\n")
     return out

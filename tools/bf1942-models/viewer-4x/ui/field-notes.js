@@ -781,6 +781,34 @@ export const FIELD_NOTES = [
 ];
 
 export const MAP_NOTES = {
+  "gavutu_tanambogo_night": [
+    {
+      "title": "The lamps give you away.",
+      "body": "The causeway's lamps light anyone crossing it. Move fast between them and do not stop in the light."
+    },
+    {
+      "title": "Watch your back on Gavutu.",
+      "body": "Every Gavutu flag starts American, but the Japanese can take them back. A flag left unguarded will not stay yours for long."
+    },
+    {
+      "title": "Fire lights the water.",
+      "body": "Boats that come in near the burning shore are seen from far away. Land in the dark stretches of beach."
+    }
+  ],
+  "gavutu_tanambogo": [
+    {
+      "title": "The causeway is the only road.",
+      "body": "Tanambogo is joined to Gavutu by one narrow causeway. Whoever holds both ends decides who crosses."
+    },
+    {
+      "title": "Clear the caves.",
+      "body": "Hill 148 and Tanambogo hide cave networks with their own spawn points. Take the cave flags, or the enemy will keep coming out behind you."
+    },
+    {
+      "title": "Get off the slipway.",
+      "body": "The slipway beach is the obvious landing, and Hill 148 looks down on it. Move inland before you stop to fight."
+    }
+  ],
   "stalingrad": [
     {
       "title": "Control the city.",

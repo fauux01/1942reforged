@@ -100,7 +100,8 @@ export function createFreeCamera(page) {
     } else {
       page.camera.position.set(0, 80, 0);
     }
-    freeCamera.setLook(Math.PI, 0);
+    // Local mod (features/gavutu-tanambogo, "Opening view"): a hand-made level may add a yaw and pitch.
+    freeCamera.setLook(cam?.[3] ?? Math.PI, cam?.[4] ?? 0);
     applyLook();
     freeCamera.initialCameraPose = { x: page.camera.position.x, y: page.camera.position.y, z: page.camera.position.z, yaw: look.yaw, pitch: look.pitch, team };
   }

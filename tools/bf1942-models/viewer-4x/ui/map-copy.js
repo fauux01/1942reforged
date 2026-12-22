@@ -96,6 +96,8 @@ const LEVELS = {
   iwo_jima: { theatre: P, place: 'Japan', year: 1945, tagline: 'Black sand, hidden guns, and Suribachi above.' },
   midway: { theatre: P, place: 'Midway Atoll', year: 1942, tagline: 'One morning that turned the Pacific.' },
   wake: { theatre: P, place: 'Wake Island', year: 1941, tagline: 'A lonely atoll in the middle of the Pacific.' },
+  gavutu: { theatre: P, place: 'Solomon Islands', year: 1942, tagline: 'Two islands, one causeway, and a hill full of caves.' },
+  gavutu_night: { theatre: P, place: 'Solomon Islands', year: 1942, tagline: 'Across the causeway by the light of a burning fuel dump.' },
   anzio: { theatre: I, place: 'Italy', year: 1944, tagline: 'Hold the beachhead. Break out for Rome.' },
   baytown: { theatre: I, place: 'Italy', year: 1943, tagline: 'The first step onto the mainland.' },
   cassino: { theatre: I, place: 'Italy', year: 1944, tagline: 'The abbey on the hill holds the road to Rome.' },
@@ -103,6 +105,33 @@ const LEVELS = {
   salerno: { theatre: I, place: 'Italy', year: 1943, tagline: 'Hold the landings against the counterattack.' },
   santo_croce: { theatre: I, place: 'Italy', year: 1944, tagline: 'Take the high ground in the Italian hills.' },
   gothic_line: { theatre: I, place: 'Italy', year: 1944, tagline: 'The last line across the Apennines.' },
+};
+
+/** Local mod (features/gavutu-tanambogo): the briefings of levels made here, which the game never
+ *  shipped, in the shape of `ui/campaign-briefings.js` (that file is generated: do not add them there). */
+const LOCAL_BRIEFINGS = {
+  gavutu: {
+    allied: {
+      campaign: 'On the morning of 7 August 1942 the US went ashore in the Solomons. Across the sound from Guadalcanal lie Gavutu and Tanambogo, two small islands joined by a stone causeway. The Japanese Navy has made them a seaplane base: flying boats and float fighters moored off the slipway, a wharf, workshops and fuel stores, and a garrison dug into the caves of Hill 148.\n\nThe naval bombardment has burned the seaplanes at their moorings, but the defenders in the caves are untouched. Marine paratroopers, fighting as infantry, will go in by landing craft at midday, covered by two destroyers and dive bombers from the Enterprise. There is no room to manoeuvre here: every flag is a strongpoint, and every cave must be cleared.',
+      objectives: 'Land at the slipway beach and take it, then push up Hill 148 and across the causeway to Tanambogo. Capture every Japanese flag to break the garrison.',
+    },
+    axis: {
+      campaign: 'Gavutu and Tanambogo are the home of the Yokohama Air Group, the flying boats that watch the eastern Solomons. This morning the American fleet appeared out of the rain and its guns set the seaplanes burning in the harbour. Now their landing craft are coming.\n\nThe garrison is small, but it is well prepared. The caves of Hill 148 and Tanambogo have been dug deep into the coral, and the causeway between the islands can be held by a handful of men. Every hour we hold here is an hour the fleet at Rabaul can use to strike back.',
+      objectives: 'Hold the islands. Keep the Americans off the slipway beach, fight for every cave, and hold the causeway. Each flag we keep drains their strength.',
+    },
+    map: 'gavutu.jpg',
+  },
+  gavutu_night: {
+    allied: {
+      campaign: 'By evening on 7 August the Marines hold Gavutu, at a heavy price. Across the causeway, Tanambogo is still in Japanese hands: a first landing at dusk was beaten back when a burning fuel dump lit the boats up for every gun on the island. Japanese soldiers are still hiding in Gavutu\'s caves, waiting for the dark.\n\nThere will be no waiting for morning. The assault goes across the causeway tonight, under the lamps of the old seaplane base and the glow of the fires. Keep your heads down on the causeway, and watch the caves behind you.',
+      objectives: 'Take Tanambogo, and hold Gavutu through the night. Clear the caves behind our lines before they cut the causeway.',
+    },
+    axis: {
+      campaign: 'Gavutu has fallen, but the Americans have not finished it. Our men still hold the caves under Hill 148, and Tanambogo has thrown back their first landing. The fires on the shore light every boat that comes near.\n\nTonight the Americans will try the causeway. Hold Tanambogo, and let the men in Gavutu\'s caves strike them from behind. If the islands are still ours at dawn, the fleet from Rabaul will finish what we started.',
+      objectives: 'Hold Tanambogo and the causeway. Retake the flags on Gavutu from the caves, and bleed the Americans until dawn.',
+    },
+    map: 'gavutu.jpg',
+  },
 };
 
 /** The levels with their own picture (`assets/art/` and `assets/preview/`). */
@@ -150,7 +179,7 @@ export function levelCopy(dir, nations = {}) {
  * each null where the level has none. `map` is the briefing map's URL.
  */
 export function campaignBriefing(dir, team) {
-  const row = CAMPAIGN_BRIEFINGS[key(dir)] || {};
+  const row = CAMPAIGN_BRIEFINGS[key(dir)] || LOCAL_BRIEFINGS[key(dir)] || {};
   const side = row[team === AXIS ? 'axis' : 'allied'] || {};
   return {
     map: row.map ? asset(`briefing/${row.map}`) : null,
@@ -231,7 +260,7 @@ export const TIPS = [
  *  `_` for spaces, "Operation " and "Island" dropped ("Wake Island" is
  *  `wake`, "Operation Market Garden" `market_garden`). */
 export function notesKey(level) {
-  const k = String(level ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_')
+  const k = String(level ?? '').trim().toLowerCase().replace(/[\s-]+/g, '_').replace(/[^a-z0-9_]/g, '')
     .replace(/^operation_/, '').replace(/_island$/, '');
   if (MAP_NOTES[k]) return k;
   return Object.keys(MAP_NOTES).find(key => k.includes(key)) ?? null;
