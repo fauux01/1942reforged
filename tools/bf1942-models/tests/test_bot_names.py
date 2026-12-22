@@ -29,6 +29,7 @@ from extract_bot_names import (build_manifest, replay, script_key,  # noqa: E402
                                team_lists, tokenize)
 from extract_models import DEFAULT_GAME_DIR  # noqa: E402
 
+ROOT_4X = Path(__file__).resolve().parents[1] / "viewer-4x"
 HARNESS = Path(__file__).resolve().parent / "bot_names_harness.mjs"
 VANILLA_GAME = DEFAULT_GAME_DIR / "Mods" / "bf1942" / "Archives" / "bf1942" / "Game.rfa"
 DC_DIR = DEFAULT_GAME_DIR / "Mods" / "DesertCombat"
@@ -230,6 +231,22 @@ class BotNamerTests(unittest.TestCase):
         for name in tree["el_alamein"]["team1"]:
             self.assertIn(name.split(" ", 1)[0], german, name)
         self.assertNotIn("Fritz", {n.split(" ", 1)[0] for n in tree["el_alamein"]["team1"]})
+
+
+class OwnLevelTests(unittest.TestCase):
+    """viewer-4x's own levels, in no retail script: the page fell back to German stand-ins."""
+
+    def test_both_gavutus_name_the_japanese_from_the_japanese_list(self) -> None:
+        module = (ROOT_4X / "bot-names.js").as_uri()
+        js = f"""import {{ levelNameLists }} from {json.dumps(module)};
+const list = (team, n) => ({{ teams: {{ [team]: {{ first: [n], second: [n] }} }} }});
+const m = {{ levels: {{}}, scripts: {{ 'bf1942/game/common/japanesenames.con': list(1, 'J'),
+  'bf1942/game/common/americannames.con': list(2, 'A') }} }};
+console.log(JSON.stringify([...['Gavutu', 'gavutu_night'].map(l => levelNameLists(m, l)), levelNameLists(m, 'x'), levelNameLists(null, 'gavutu')]));"""
+        run = subprocess.run(["node", "--input-type=module", "-e", js], capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, run.returncode, run.stderr)
+        want = {"1": {"first": ["J"], "second": ["J"]}, "2": {"first": ["A"], "second": ["A"]}}
+        self.assertEqual([want, want, None, None], json.loads(run.stdout))
 
 
 @unittest.skipUnless(VANILLA_GAME.exists(), "needs the BF1942 install")

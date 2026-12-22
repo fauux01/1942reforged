@@ -28,6 +28,11 @@ export const NAME_DRAWS = 20;
 /** The two teams `Game` keeps lists for (`team - 1 < 2`). */
 const TEAMS = [1, 2];
 
+/** Local mod (features/gavutu-tanambogo): our own levels, which no retail script names. As retail's
+ *  Coral Sea and Philippines: Japan's names on team 1, the Americans' on team 2. */
+const PACIFIC = ['bf1942/game/common/japanesenames.con', 'bf1942/game/common/americannames.con'];
+const OWN_LEVELS = { gavutu: PACIFIC, gavutu_night: PACIFIC };
+
 /**
  * The lists a level leaves, `{ 1: { first, second }, 2: { first, second } }`,
  * composed from `_shared/bot-names.json` in the order its scripts run. Null
@@ -35,7 +40,8 @@ const TEAMS = [1, 2];
  * archives ship no `Skirmish.con` is known and has empty lists.
  */
 export function levelNameLists(manifest, level) {
-  const keys = manifest?.levels?.[String(level ?? '').toLowerCase()];
+  const dir = String(level ?? '').toLowerCase();
+  const keys = manifest?.levels?.[dir] ?? (manifest ? OWN_LEVELS[dir] : null);
   if (!Array.isArray(keys)) return null;
   const lists = {};
   for (const team of TEAMS) lists[team] = { first: [], second: [] };
