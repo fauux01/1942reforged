@@ -119,7 +119,7 @@ Built whole, behind `?drawthread=1`, off by default. "What the real build needs"
 | | |
 |---|---|
 | `?drawthread=1` | all of it |
-| `&flat=0`, `&stores=0` | without the kept lists, or without #36 alone |
+| `?flat=0`, `?stores=0` | without the kept lists, or without #36 alone. **On without `drawthread` since 2026-12-23**, replays aside ([sixty-fps-rearchitecture](../sixty-fps-rearchitecture/README.md)): 2-3 ms a frame in most fights. Why the thread with the same lists showed no gain on a real screen is not known: single matches are too uneven to tell, or the thread eats it |
 | `&flatcheck=1` | every pass compared with three's own walk; `__bfFlat.bad` counts differences, `__bfFlat.first` is the first |
 | `DRAW_THREAD.ahead` | pictures handed over before the page waits (3) |
 
@@ -168,7 +168,7 @@ Where a frame goes, today, from a trace and a CPU profile of the same runs:
   With nothing going on, the pixels decide whether a frame makes the 8.3 ms refresh. (Uncapped, half the resolution gave 114 against 98-109.) In a fight they change nothing that shows over the drift, and the last column is the page's own work. "Device Utilization" reads 97 % in the empty map and 65 % in the fight; it is not a cost. A weaker card or a larger screen was not measured.
 - Late in the fight a frame's work is 17-19 ms, just over two refreshes of a 120 Hz screen, so p90 is a third refresh (25 ms). On a 60 Hz screen the next step after 16.7 is 33 ms; not measured.
 - The same map with no bots: 7.2 ms of page work. With 63 bots about 19. Neither has one culprit: the ten heaviest functions are 36 % of the time, the top hundred 71 %.
-- About 10 of the 19 ms are three.js and what is built round it drawing on the page's thread (issuing draws 3.7, matrices 2.7, the scene walks 1.9). This build moved only the last step, the calls to the card.
+- Inside three's own render calls: 7 of the 19 ms (timed in the page the same evening: 6.7 of 17.5). The other 12 are the game: simulation 4.6, preparing the picture 3.3, presenting 1.5, bots' looks 1.0, the rest 1.7. About 3.6 of those 12 run in three's file (matrices, mostly), called by the game. This build moved only the calls to the card.
 
 What would do it, inside one late fight in the same window (`prototype/ceiling.js`), milliseconds between frames:
 
@@ -177,7 +177,7 @@ What would do it, inside one late fight in the same window (`prototype/ceiling.j
 | today | 18.5 | 18.5 | 21.5 | 25.2 |
 | nothing drawn on the page, the scene's changes posted to a busy worker | 12.2 | 11.5 | 15.9 | 18.4 |
 
-So three.js itself has to run in the worker, on its own copy of the scene. That is an upper bound: no picture was drawn in that test, so the card's share is not in it, nor a slower processor.
+That is an upper bound: no picture was drawn in that test, so the card's share is not in it, nor a slower processor. The trial at the end of this file put the card's share back, and most of the gain went.
 
 ### Speed
 
@@ -198,3 +198,49 @@ Gavutu, 63 bots, uncapped, 1728x1000 at 2x in a headless browser, 22 s after two
 - Not measured: a real display, where a late frame waits for the next refresh. Not played by a person.
 
 It is not the prototype's 70 fps: that took ALL drawing off the page, while here culling, sorting and binding stay on it. The rest of the page's time is the simulation, bots included, and is the next limit.
+
+## The whole engine in the worker: a trial before building it (2026-12-22)
+
+Question: with three.js itself in the worker, do more pictures reach a real screen in a late 63-bot fight?
+
+Pass mark, written before the first run. A visible window, normal display timing, pictures counted as the card finishes them in the worker, not as page frames:
+
+- Go: the gaps between finished pictures have median and p90 under 16.7 ms, and a picture is at most about one 60 Hz frame later than today.
+- Better, not 60: at least 25 % more finished pictures, p90 over 16.7 ms.
+- Stop: anything less.
+
+### The trial
+
+`prototype/trial.js` with `prototype/trial-worker.patch`, in a copy of `viewer-4x`, `drawthread=1`. The worker keeps up to four whole pictures of the running game and draws them again, so the card gets the game's real passes. Before each it is held busy for as long as three's render calls took on the page in the same fight. The page draws nothing; it updates the matrices, finds what moved and posts it. Pictures in flight are capped at 3, as in the build.
+
+Gavutu day, 63 bots, after 100 s, nine rounds of each in turn inside one fight, about 20 s each. Pictures finished by the card a second, and milliseconds between them:
+
+| | run 1 (39 on foot) | gap median, p90 | run 2 (44 on foot) | gap median, p90 |
+|---|---|---|---|---|
+| three on the page | 61.6 | 16.1, 20.6 | 51.4 | 18.8, 23.7 |
+| three in the worker | 65.8 | 14.7, 22.5 | 55.6 | 17.6, 24.5 |
+| the same, nothing sent to the card | 77.5 | 12.8, 15.9 | 64.7 | 15.2, 19.0 |
+
+Delay from the page's frame to the picture finished, median: 29 and 34 ms on the page, 33 and 40 in the worker.
+
+The hand-over above is a plain walk (3.6-4.1 ms a frame, matrices included), dearer than the best prototype's. So two more runs had an arm with a hand-over as cheap as that one's: 1.4 ms and 290 KB after the matrices, 2.6-2.8 ms in all (`__arms` in `trial.js`):
+
+| | run 3 (46 on foot) | gap median, p90 | run 4 (36 on foot) | gap median, p90 |
+|---|---|---|---|---|
+| three on the page | 51.4 | 18.5, 23.8 | 48.8 | 20.0, 26.1 |
+| three in the worker | 55.0 | 18.2, 25.8 | 51.7 | 18.7, 25.9 |
+| the same, cheap hand-over | 63.9 | 14.9, 23.7 | 55.6 | 17.5, 24.1 |
+
+Pictures a 60 Hz screen could have shown (one a refresh, worked out from the same times): 56, 49, 50, 48 on the page; 53, 52, 46, 49 in the worker; 51, 51 with the cheap hand-over. No clear gain.
+
+**Verdict: stop.** 6-8 % more pictures, 24 and 14 % with the cheap hand-over, against the 25 % asked for; p90 stays at 22-26 ms, and a picture is 3-9 ms later. All against the `drawthread=1` build, which on a real screen is about as fast as the normal page. An earlier run (49.6 against 48.1) had errors in the replay and is left out. The normal page without `drawthread` gave 55.1 in a match of its own (42 on foot).
+
+Why so little:
+
+- three's calls are the smaller part: 4-7 ms a frame, and the game's own work stays.
+- Handing over costs the page 3-4 ms back.
+- Sending the pictures to the card slows the page even from another thread: with nothing sent, runs 1 and 2 gained another 9-12 pictures a second. Which part of the sending does it was not looked into.
+
+What the trial flatters: changes of materials and effects are not sent, and the scene's copy costs the worker nothing. What it is hard on: the walk is a plain one, and three's time in the worker includes writing the stream.
+
+What a real port would have had to carry: 90 live uniforms in 22 files that read the page's state, 70 render-target switches in 13 files, 126 `needsUpdate` in 58 files, and about 4,000 materials.

@@ -6615,6 +6615,7 @@ const staticBatch = createStaticBatch({ scene: () => scene, camera: () => camera
   casts: () => (gfxLab || SUN_SHADOW.on ? gfxCasts : null), shadowLayer: SHADOW_ONLY_LAYER });
 if (params.has('shots')) { window.__staticBatch = () => staticBatch.stats(); window.__staticBatchCtl = staticBatch; }
 const vehicleDetail = createVehicleDetail({
+  shadowLayer: SHADOW_ONLY_LAYER,
   camera: () => camera, renderer: () => renderer, root: () => level.currentRoot ?? null,
   // The far rungs (`<Name>.simple.glb`): where the models are, the level whose
   // skin to prefer, the loader, the level's shading, and the player's own hull.

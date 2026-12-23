@@ -322,6 +322,9 @@ let active = 0;
 /** The ragdolls made on the page, for a debug hook: counts and the last few. */
 export const RAGDOLL_STATS = { made: 0, skipped: 0, recent: [] };
 /** Whether another ragdoll may start now (the page's budget). */
+/** How long a joint goes on what it last found (`floorUnder`, `collide`): m, steps, m. */
+const ASK = { near: 0.05, asks: 6, step: 0.015 };
+
 export function ragdollSlot() { return active < RAGDOLL.max; }
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
@@ -342,7 +345,7 @@ export function createRagdoll(root, { velocity = null, hit = null, feetY = null,
   const P = new Map();
   for (const [j, b] of JOINTS) {
     const p = bones.get(b).getWorldPosition(new THREE.Vector3());
-    P.set(j, { p, prev: p.clone(), r: j === 'head' || j === 'pelvis' ? RAGDOLL.radius * 1.3 : RAGDOLL.radius });
+    P.set(j, { p, prev: p.clone(), swept: p.clone(), floor: null, r: j === 'head' || j === 'pelvis' ? RAGDOLL.radius * 1.3 : RAGDOLL.radius });
   }
   const dt0 = 1 / 60;
   // The body's own velocity (a blast's throw), and the round's push: hardest
@@ -417,33 +420,49 @@ export function createRagdoll(root, { velocity = null, hit = null, feetY = null,
   // (world-collider.js) finds the bed under it.
   const cast = collider?.castSolid ? collider.castSolid.bind(collider) : collider?.cast?.bind(collider);
 
+  // Each joint asked for the ground, and swept its step for a wall, twice a frame: 14 men shot down together were 4 ms of
+  // a frame (features/sixty-fps-rearchitecture). The ground found is kept as a plane until the joint has moved `near` m or
+  // `asks` steps have gone (a tank may drive off from under it), looked for as much deeper as the joint can sink by then;
+  // and a step is swept once `step` m have gathered.
+  function floorUnder(q) {
+    let f = q.floor;
+    if (f) {
+      const dx = q.p.x - f.x, dy = q.p.y - f.at, dz = q.p.z - f.z;
+      if (--f.left > 0 && dx * dx + dy * dy + dz * dz < ASK.near * ASK.near) return f.y + f.sx * dx + f.sz * dz;
+    } else f = q.floor = { x: 0, at: 0, z: 0, y: 0, sx: 0, sz: 0, left: 0 };
+    const hit = cast(q.p.x, q.p.y + 0.4, q.p.z, 0, -1, 0, 0.4 + q.r + ASK.near, -1);
+    f.x = q.p.x; f.at = q.p.y; f.z = q.p.z; f.left = ASK.asks;
+    f.y = hit ? q.p.y + 0.4 - hit.t : -Infinity;
+    const ny = hit?.ny ?? 1, flat = !(ny > 0.3);
+    f.sx = flat ? 0 : -(hit?.nx ?? 0) / ny; f.sz = flat ? 0 : -(hit?.nz ?? 0) / ny;
+    return f.y;
+  }
+
   function collide(q) {
     if (!cast) return;
     const d = _v.subVectors(q.p, q.prev);
-    const len = d.length();
     // The ground or a floor under the joint (the sweep below misses a joint
     // that settles onto a surface by a hair).
-    const down = cast(q.p.x, q.p.y + 0.4, q.p.z, 0, -1, 0, 0.4 + q.r, -1);
-    if (down) {
-      const floor = q.p.y + 0.4 - down.t;
-      if (q.p.y - q.r < floor) {
-        q.p.y = floor + q.r;
-        // Friction: the sliding part of the step kept by `friction`.
-        q.prev.x = q.p.x - (q.p.x - q.prev.x) * RAGDOLL.friction;
-        q.prev.z = q.p.z - (q.p.z - q.prev.z) * RAGDOLL.friction;
-        if (q.prev.y < q.p.y) q.prev.y = q.p.y;
-      }
+    const floor = floorUnder(q);
+    if (q.p.y - q.r < floor) {
+      q.p.y = floor + q.r;
+      // Friction: the sliding part of the step kept by `friction`.
+      q.prev.x = q.p.x - (q.p.x - q.prev.x) * RAGDOLL.friction;
+      q.prev.z = q.p.z - (q.p.z - q.prev.z) * RAGDOLL.friction;
+      if (q.prev.y < q.p.y) q.prev.y = q.p.y;
     }
-    if (len < 1e-5) return;
-    const hitW = cast(q.prev.x, q.prev.y, q.prev.z, d.x / len, d.y / len, d.z / len, len + q.r, -1);
+    const s = _w.subVectors(q.p, q.swept), len = s.length();
+    if (len < ASK.step) return;
+    const hitW = cast(q.swept.x, q.swept.y, q.swept.z, s.x / len, s.y / len, s.z / len, len + q.r, -1);
     if (hitW && hitW.t < len + q.r) {
       const t = Math.max(0, hitW.t - q.r);
       const nx = hitW.nx ?? 0, ny = hitW.ny ?? 1, nz = hitW.nz ?? 0;
-      q.p.set(q.prev.x + d.x / len * t + nx * 0.01, q.prev.y + d.y / len * t + ny * 0.01, q.prev.z + d.z / len * t + nz * 0.01);
+      q.p.set(q.swept.x + s.x / len * t + nx * 0.01, q.swept.y + s.y / len * t + ny * 0.01, q.swept.z + s.z / len * t + nz * 0.01);
       // Off the face: what went into it is lost, what slid along it slowed.
       const vx = d.x, vy = d.y, vz = d.z, vn = vx * nx + vy * ny + vz * nz;
       q.prev.set(q.p.x - (vx - vn * nx) * RAGDOLL.friction, q.p.y - (vy - vn * ny) * RAGDOLL.friction, q.p.z - (vz - vn * nz) * RAGDOLL.friction);
     }
+    q.swept.copy(q.p);
   }
 
   function simulate(dt) {
@@ -634,7 +653,7 @@ export function createRagdoll(root, { velocity = null, hit = null, feetY = null,
     /** Local mod (deck-ride.js): the deck under the body moved by `m`; every
      *  joint, and the step it carries, goes with it. */
     carry(m) {
-      for (const [j, q] of P) { q.p.applyMatrix4(m); q.prev.applyMatrix4(m); marks.get(j)?.applyMatrix4(m); }
+      for (const [j, q] of P) { q.p.applyMatrix4(m); q.prev.applyMatrix4(m); q.swept.applyMatrix4(m); q.floor = null; marks.get(j)?.applyMatrix4(m); }
     },
     /** Lies as it is; its slot is free for another. */
     sleep() { if (asleep) return; asleep = true; free(); },

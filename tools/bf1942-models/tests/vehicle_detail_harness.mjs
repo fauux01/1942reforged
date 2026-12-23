@@ -22,6 +22,16 @@ for (let i = 0; i < VEHICLE_DETAIL.rigidParts + 2; i++) {
   part.position.x = i * 0.2;
   tank.add(part);
 }
+// Four turning wheels, each casting: the sun's pass gets one shadow for them all, and each its own back at the end.
+const wheels = [];
+for (let i = 0; i < 4; i++) {
+  const wheel = new THREE.Mesh(new THREE.BoxGeometry(0.2, 1, 1), paint);
+  wheel.name = `wheel${i}`;
+  Object.assign(wheel.userData, { templateKind: 'Spring', physics: { strength: 1 } });
+  wheel.position.set(i, -1, 1);
+  wheel.castShadow = true;
+  tank.add(wheel); wheels.push(wheel);
+}
 scene.add(root); root.add(spawners); spawners.add(tank);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1000);
 const page = {
@@ -34,7 +44,7 @@ const look = () => {
   scene.updateMatrixWorld(true); camera.updateMatrixWorld(true);
 };
 // Driving, so never merged as a parked hull; far enough to leave the spot it was merged at behind.
-for (let i = 0; i < 200; i++) { tank.position.x += 1; look(); detail.tick(); }
+for (let i = 0; i < 200; i++) { tank.position.x += 1; for (const w of wheels) w.rotateX(0.3); look(); detail.tick(); }
 scene.updateMatrixWorld(true);
 
 const merged = [];
@@ -44,5 +54,15 @@ const frustum = new THREE.Frustum().setFromProjectionMatrix(
 // As three.webgpu.js asks (patch #31).
 const drawn = o => frustum.intersectsObject(o) && (o.bfAnyIn === undefined || o.bfAnyIn(frustum));
 const hidden = tank.children.filter(o => !camera.layers.test(o.layers)).length;
-const result = { rigid: detail.stats().rigid, merged: merged.length, hidden, drawn: merged.filter(drawn).length };
+const shades = [];
+scene.traverse(o => { if (o.name === 'hull-wheels') shades.push(o); });
+shades[0]?.geometry.computeBoundingBox();
+const at = shades[0]?.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(shades[0].matrixWorld).sub(tank.position);
+const shadow = { meshes: shades.length, casts: shades.every(o => o.castShadow), alone: wheels.filter(w => w.castShadow).length,
+  at: at && [at.x, at.y, at.z].map(v => Math.round(v * 10) / 10) };
+const rigid = detail.stats().rigid;
+wheels[0].visible = false;
+for (let i = 0; i < 2; i++) { tank.position.x += 1; look(); detail.tick(); }
+shadow.afterLoss = [scene.getObjectByName('hull-wheels') ? 1 : 0, wheels.filter(w => w.castShadow).length];
+const result = { rigid, merged: merged.length, hidden, drawn: merged.filter(drawn).length, shadow };
 console.log(JSON.stringify(result));

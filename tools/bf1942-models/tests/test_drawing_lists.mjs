@@ -1,9 +1,9 @@
-// The kept lists the drawing thread's page side draws from (vendor/three.webgpu.js patches #35 and #36, only under
-// `?drawthread=1`) against three's own walk of the scene: a few thousand random changes, and after each both must find
+// The kept lists the drawing thread's page side draws from (vendor/three.webgpu.js patches #35 and #36, off with
+// `?flat=0`) against three's own walk of the scene: a few thousand random changes, and after each both must find
 // the same draws, in both the world's stores and the plain lists. Something left out is invisible; something extra pops.
 import assert from 'node:assert/strict';
 
-globalThis.location = { search: '?drawthread=1&flatcheck=1', href: 'http://localhost/map.html?drawthread=1' };
+globalThis.location = { search: '?flatcheck=1', href: 'http://localhost/map.html?drawthread=1' };
 globalThis.self ??= globalThis;
 const THREE = await import(new URL('../viewer-4x/vendor/three.webgpu.js', import.meta.url));
 const FLAT = globalThis.__bfFlat;

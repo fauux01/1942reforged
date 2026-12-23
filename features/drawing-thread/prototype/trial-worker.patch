@@ -1,0 +1,89 @@
+--- drawing-thread-worker.js
++++ drawing-thread-worker.js
+@@ -6,6 +6,14 @@
+ const things = []; // number -> the card's own object
+ const passes = new Map(), encoders = new Map(), done = new Map();
+ const held = [];
++// --- trial: whole pictures kept from the live stream and drawn again
++let capture = null, holding = null, replaying = null, kept = [], turn = 0, newest = null, queued = false, dirty = null, sawDone = false;
++const later = []; // let go of once the kept pictures are
++const reasons = {}, chan = new MessageChannel(), workMs = [];
++const bad = why => { if (!replaying) { dirty = why; } };
++const OKMAKE = new Set(['view', 'group', 'layoutOf', 'sampler']);
++chan.port1.onmessage = () => { queued = false; const f = newest; const t = performance.now(); while (performance.now() - t < f.pad); if (f.free) { postMessage({ trialThrough: f.seq, t0: f.t0, at: performance.timeOrigin + performance.now() }); return; } replaying = f;
++  try { for (const part of kept[turn++ % kept.length]) run(part); } catch (err) { say(err); } replaying = null; workMs.push(performance.now() - t); };
+ const stats = { messages: 0, busy: [] };
+ const say = error => postMessage({ error: String(error?.message ?? error).slice(0, 900) });
+ 
+@@ -31,10 +39,10 @@
+ function real(v) {
+   if (v === null || typeof v !== 'object') return v;
+   if ('$' in v) return v.$ === 1 ? canvasTexture() : v.$ === 2 ? canvasTexture().createView() : things[v.$];
+-  if (Array.isArray(v)) { for (let i = 0; i < v.length; i++) v[i] = real(v[i]); return v; }
++  if (Array.isArray(v)) return v.map(real);
+   if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || v instanceof ImageBitmap || v instanceof ImageData) return v;
+-  for (const k in v) { const x = v[k]; if (x !== null && typeof x === 'object') v[k] = real(x); }
+-  return v;
++  const o = {}; for (const k in v) { const x = v[k]; o[k] = x !== null && typeof x === 'object' ? real(x) : x; }
++  return o;
+ }
+ 
+ function make(id, [kind, d, from], question) {
+@@ -87,7 +95,7 @@
+       case OP.WRITE: queue.writeBuffer(things[a], b, bytes, (i + 4) * 4, (c + 3) & ~3); i += 4 + ((c + 3) >> 2); break;
+       case OP.WRITE_BIG: queue.writeBuffer(things[a], b, list[c], 0, list[c].byteLength & ~3); i += 4; break;
+       case OP.PASS: pass = passes.get(a); i += 4; break;
+-      case OP.MAKE: make(a, list[b], c); i += 4; break;
++      case OP.MAKE: if (!replaying && !OKMAKE.has(list[b][0]) && !(list[b][0] === 'querySet' || (list[b][0] === 'buffer' && list[b][1].size < 65536 && !list[b][1].mappedAtCreation))) bad('make ' + list[b][0]); make(a, list[b], c); i += 4; break;
+       case OP.ENCODER: encoders.set(a, device.createCommandEncoder(list[b] ?? undefined)); i += 4; break;
+       case OP.RENDER_PASS: passes.set(b, pass = encoders.get(a).beginRenderPass(real(list[c]))); pass.key = b; i += 4; break;
+       case OP.COMPUTE_PASS: passes.set(b, pass = encoders.get(a).beginComputePass(real(list[c]) ?? undefined)); pass.key = b; i += 4; break;
+@@ -104,16 +112,16 @@
+       case OP.BUNDLES: pass.executeBundles(list[a].map(id => things[id])); i += 4; break;
+       case OP.COPY: { const [name, args] = list[b]; encoders.get(a)[name](...args.map(real)); i += 4; break; }
+       case OP.WRITE_TEXTURE: { const [to, data, layout, size] = list[a]; queue.writeTexture(real(to), data, layout, size); i += 4; break; }
+-      case OP.COPY_IMAGE: { const [from, to, size] = list[a]; queue.copyExternalImageToTexture(from, real(to), size); from.source.close?.(); i += 4; break; }
+-      case OP.UNMAP: { const t = things[a]; new Uint8Array(t.getMappedRange()).set(new Uint8Array(list[b])); t.unmap(); i += 4; break; }
+-      case OP.DESTROY: things[a]?.destroy(); i += 4; break;
+-      case OP.FREE: things[a] = undefined; i += 4; break;
+-      case OP.RESIZE: canvas.width = a; canvas.height = b; i += 4; break;
++      case OP.COPY_IMAGE: { bad('image'); const [from, to, size] = list[a]; queue.copyExternalImageToTexture(from, real(to), size); from.source.close?.(); i += 4; break; }
++      case OP.UNMAP: { bad('unmap'); const t = things[a]; new Uint8Array(t.getMappedRange()).set(new Uint8Array(list[b])); t.unmap(); i += 4; break; }
++      case OP.DESTROY: if (capture) later.push(things[a]); else if (!replaying) things[a]?.destroy(); i += 4; break;
++      case OP.FREE: if (!capture && !replaying) things[a] = undefined; i += 4; break;
++      case OP.RESIZE: bad('resize'); canvas.width = a; canvas.height = b; i += 4; break;
+       case OP.CONFIGURE: context.configure({ device, ...list[a] }); i += 4; break;
+-      case OP.MAP: map(a, b, list[c]); i += 4; break;
+-      case OP.SCOPE: device.pushErrorScope(list[a]); i += 4; break;
+-      case OP.POP_SCOPE: device.popErrorScope().then(e => postMessage({ answer: a, value: e && { message: e.message } })); i += 4; break;
+-      case OP.DONE: queue.onSubmittedWorkDone().then(() => postMessage({ through: a, at: performance.timeOrigin + performance.now(), stats: { busy: stats.busy.splice(0), messages: stats.messages } })); i += 4; break;
++      case OP.MAP: if (!replaying) map(a, b, list[c]); i += 4; break;
++      case OP.SCOPE: bad('scope'); if (!replaying) device.pushErrorScope(list[a]); i += 4; break;
++      case OP.POP_SCOPE: if (!replaying) device.popErrorScope().then(e => postMessage({ answer: a, value: e && { message: e.message } })); i += 4; break;
++      case OP.DONE: sawDone = true; if (replaying) { const { seq, t0 } = replaying; queue.onSubmittedWorkDone().then(() => postMessage({ trialThrough: seq, t0, at: performance.timeOrigin + performance.now() })); i += 4; break; } queue.onSubmittedWorkDone().then(() => postMessage({ through: a, at: performance.timeOrigin + performance.now(), stats: { busy: stats.busy.splice(0), messages: stats.messages } })); i += 4; break;
+       default: throw new Error(`drawing thread: no such word ${op} at ${i} of ${n}`);
+     }
+   }
+@@ -121,10 +129,22 @@
+ 
+ self.onmessage = async ({ data: m }) => {
+   if (m.start) { postMessage({ started: await start(m.canvas).catch(err => ({ ok: false, why: String(err?.message ?? err) })) }); return; }
++  if (m.trialArm) { capture = { n: m.trialArm, got: [], until: performance.now() + 1500 }; for (const k in reasons) delete reasons[k]; return; }
++  if (m.trialFrame) { newest = { seq: m.trialFrame, t0: m.t0, pad: m.pad, free: m.free }; postMessage({ trialBack: m.buf }, [m.buf.buffer]); if (!queued) { queued = true; chan.port2.postMessage(0); } return; }
++  if (m.trialEnd) { const all = holding ?? []; holding = capture = null; kept = []; for (const x of later.splice(0)) x?.destroy(); for (const h of all) try { run(h); } catch (err) { say(err); } postMessage({ trialOver: all.length, work: workMs.splice(0) }); return; }
++  if (holding) { holding.push({ ...m, bytes: m.bytes.slice(0, m.n * 4) }); postMessage({ back: m.bytes }, [m.bytes]); return; }
+   if (m.more) { held.push(m); return; } // the first part of a picture: run with the rest of it, in one go
+   const t = performance.now();
++  const parts = capture ? [...held, m].map(x => ({ bytes: x.bytes.slice(0, x.n * 4), n: x.n, list: x.list })) : null; if (parts) { sawDone = false; dirty = null; }
+   // Not one lost call but all after it, and what they made: the page is told to go on without the thread.
+   try { for (const part of held) run(part); run(m); } catch (err) { postMessage({ failed: String(err?.message ?? err).slice(0, 900) }); }
++  if (parts) {
++    const c = capture;
++    if (dirty) { reasons[dirty] = (reasons[dirty] ?? 0) + 1; if (c.got.length && performance.now() > c.until) sawDone = false; else c.got.length = 0; }
++    else if (sawDone) c.got.push(parts);
++    if (c.got.length >= c.n || (c.got.length && performance.now() > c.until && !dirty)) { kept = c.got; turn = 0; holding = []; postMessage({ trialReady: kept.length, reasons: { ...reasons } }); }
++    else if (performance.now() > c.until + 4000) { capture = null; postMessage({ trialReady: 0, reasons: { ...reasons } }); }
++  }
+   for (const part of held.splice(0)) postMessage({ back: part.bytes }, [part.bytes]);
+   stats.messages++;
+   stats.busy.push(performance.now() - t);

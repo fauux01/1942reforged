@@ -7128,13 +7128,13 @@ function bfKidsOf( object ) {
 
 }
 
-// Local patch #35 (features/drawing-thread, only under `?drawthread=1`; `&flat=0` leaves it out): what a pass over the scene
+// Local patch #35 (features/drawing-thread; `?flat=0` leaves it out, and so does a replay, not tried with it): what a pass over the scene
 // can draw, kept in flat lists. `_projectObject` visited 11,000 nodes a pass to find some 200 draws. Here every child of a
 // wide node (and the wide node) keeps the meshes under it, and only a node something changed under is walked again: a
 // child added or taken, a layer, or `visible` on an object that has children (an accessor below). A mesh without children
 // is always in the list and its own `visible` is read as it is drawn. `BF_FLAT.check` compares every pass with the walk.
-const BF_FLAT = globalThis.__bfFlat = { on: typeof location !== 'undefined' && /[?&]drawthread=1/.test( location.search ) && ! /[?&]flat=0/.test( location.search ),
-	use: true, lean: true, stores: typeof location !== 'undefined' && /[?&]drawthread=1/.test( location.search ) && ! /[?&](flat|stores)=0/.test( location.search ), store: true, check: typeof location !== 'undefined' && /[?&]flatcheck=1/.test( location.search ), passes: 0, bad: 0, first: null, builds: 0, built: 0, gone: 0 };
+const BF_FLAT = globalThis.__bfFlat = { on: typeof location !== 'undefined' && ! /[?&](flat=0|replay=)/.test( location.search ),
+	use: true, lean: true, stores: typeof location !== 'undefined' && ! /[?&](flat=0|stores=0|replay=)/.test( location.search ), store: true, check: typeof location !== 'undefined' && /[?&]flatcheck=1/.test( location.search ), passes: 0, bad: 0, first: null, builds: 0, built: 0, gone: 0 };
 const BF_WIDE = 16;
 
 /** Something under `object` (or it) changed: its node and every one over it are walked again. All the way up: a node with no

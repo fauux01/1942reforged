@@ -16,6 +16,9 @@ class VehicleDetailTest(unittest.TestCase):
         self.assertEqual(got["rigid"], 1, got)
         self.assertGreater(got["hidden"], 1, got)
         self.assertEqual(got["drawn"], got["merged"], got)
+        # One shadow under her for the four wheels; a wheel lost and each casts its own again.
+        self.assertEqual(got["shadow"], {"meshes": 1, "casts": True, "alone": 0, "at": [1.5, -1, 1],
+                                         "afterLoss": [0, 4]}, got)
 
 
 if __name__ == "__main__":

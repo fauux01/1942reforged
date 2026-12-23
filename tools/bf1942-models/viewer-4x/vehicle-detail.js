@@ -79,6 +79,8 @@ export const VEHICLE_DETAIL = {
   /** Within this many metres, and the fewest parts it is worth it for. */
   rigidRange: 500,
   rigidParts: 12,
+  /** One shadow for all of a moving hull's wheels (`?wheelshadow=0` off): see `rigid`. */
+  wheelShadow: typeof location === 'undefined' || new URLSearchParams(location.search).get('wheelshadow') !== '0',
 };
 
 const _c = new THREE.Vector3();
@@ -117,7 +119,7 @@ function mergeable(o) {
 }
 
 export function createVehicleDetail(page) {
-  // page: camera(), renderer(), root() (the level's root, or null)
+  // page: camera(), renderer(), root() (the level's root, or null), shadowLayer (what only the sun's pass draws)
   let parts = [];
   let hulls = [];
   let holder = null;
@@ -379,15 +381,45 @@ export function createVehicleDetail(page) {
     return holder.rigid;
   }
 
+  function dropMesh(g) {
+    g.mesh.removeFromParent();
+    g.mesh.geometry.dispose();
+    g.mesh.material.dispose();
+  }
+
+  /** A moving hull's wheels as one shadow in the hull's own space. Each was a draw of its own in the sun's pass, 80 a
+   *  tank (three pictures a wheel): a round thing turning about its axle throws the same shadow however it stands. */
+  function wheelShadow(h) {
+    const list = [];
+    h.root.traverse(o => {
+      if (!mergeable(o) || !o.castShadow || o.layers.mask !== 1 || !shown(o)) return;
+      for (let n = o; n !== h.root; n = n.parent) {
+        if (n.userData?.templateKind === 'Spring' && n.userData.physics?.strength > 0) { list.push(o); return; }
+      }
+    });
+    if (list.length < 2 || !(h.root.matrixWorld.determinant() > 0)) return null;
+    const g = mergeMeshes(list, page.shadowLayer ?? 27, 'hull-wheels', true);
+    if (!g) return null;
+    g.mesh.geometry.applyMatrix4(inverse.copy(h.root.matrixWorld).invert());
+    g.mesh.updateMatrixWorld = function () { this.matrixWorld.copy(h.root.matrixWorld); };
+    g.mesh.updateMatrixWorld();
+    rigidHolder().add(g.mesh);
+    for (const o of list) { o.userData.shadowMerged = true; o.castShadow = false; }
+    return g;
+  }
+
   function unrigid(h) {
     if (!h.rigid) return;
     for (const g of h.rigid) {
       for (const mem of g.members) if (mem.mesh.layers.mask === mergeBit) mem.mesh.layers.mask = mem.mask;
-      g.mesh.removeFromParent();
-      g.mesh.geometry.dispose();
-      g.mesh.material.dispose();
+      dropMesh(g);
+    }
+    if (h.wheels) {
+      for (const mem of h.wheels.members) { mem.mesh.userData.shadowMerged = false; mem.mesh.castShadow = true; }
+      dropMesh(h.wheels);
     }
     h.rigid = null;
+    h.wheels = null;
     h.rigidNodes = null;
     stats.rigid--;
   }
@@ -446,6 +478,8 @@ export function createVehicleDetail(page) {
         }
       }
     }
+    // A wheel shot off or hidden takes its shadow with it.
+    if (h.wheels && !h.wheels.members.every(mem => shownOnce(mem.mesh))) { h.rigidWait = 30; return false; }
     let holds = true;
     for (const [n, trs] of h.rigidNodes) {
       if (trsSum(n) === trs) continue;
@@ -462,6 +496,8 @@ export function createVehicleDetail(page) {
     for (const h of hulls) {
       if (h.rigid) {
         if (h.far || h.merges || ((frame + h.root.id) & 1 && !rigidHolds(h))) unrigid(h);
+        // Asked again: a hull just spawned is not flagged as a caster yet (sun-shadow-tsl.js).
+        else if (!h.wheels && VEHICLE_DETAIL.wheelShadow && (frame + h.root.id) % 60 === 0) h.wheels = wheelShadow(h);
         continue;
       }
       if (h.rigidWait > 0) { h.rigidWait--; continue; }

@@ -176,4 +176,30 @@ Item 2 is in ([crowd-soldiers](../crowd-soldiers/README.md)). It takes a late fr
 
 ## Drawing thread prototyped: a third off a late frame (2026-12-22)
 
-Item 1 has a working prototype ([drawing-thread](../drawing-thread/README.md)). Inside one late fight the page went from 48 to about 70 fps uncapped, with the worker held to about today's drawing cost. p90 is still over 16.7 ms. The graphics card is busy about 10 ms a frame with the full picture, so it has room. **Built, and on a real screen it gained nothing worth having (2026-12-22): 45 fps against 44-49.** Only the calls to the card moved; three.js still runs on the page's thread. Resolution matters in an empty level (90 to 114 fps at half), not in a 63-bot fight. The measurements are in that README.
+Item 1 has a working prototype ([drawing-thread](../drawing-thread/README.md)). Inside one late fight the page went from 48 to about 70 fps uncapped, with the worker held to about today's drawing cost. p90 is still over 16.7 ms. The graphics card is busy about 10 ms a frame with the full picture, so it has room. **Built, and on a real screen it gained nothing worth having (2026-12-22): 45 fps against 44-49.** Only the calls to the card moved; three.js still runs on the page's thread. Resolution matters in an empty level (90 to 114 fps at half), not in a 63-bot fight. **Moving three.js itself into the worker was tried on real pictures before building it: 6-8 % more than the `drawthread=1` build, 14-24 % at best, p90 no better, so not built.** three's calls are about 7 of 19 ms; the game's own work on the page is the other 12. The measurements are in that README.
+
+## Fewer milliseconds on the page itself (2026-12-22)
+
+Pass mark, written before building: the whole bundle is worth shipping as "faster" only at 4 ms a frame or 25 % more frames against the normal game, on a real screen, late in 63-bot fights, day and night. Under that the smaller number is reported as it is.
+
+**Result: 6 fps by day, 5 by night, under the mark.** Three changes, on without a switch in the link:
+
+- **The kept lists and what comes with them, without the drawing thread** (`vendor/three.webgpu.js` patches #35, #36; `?flat=0` off). They were built for [drawing-thread](../drawing-thread/README.md) and only came on with it. Off in a replay, where they have not been tried. The model browser and the kits page load the same file and get them too: checked with `?flatcheck=1`, no differences.
+- **One shadow for a moving vehicle's wheels** (`vehicle-detail.js` `wheelShadow`; `?wheelshadow=0` off). Two Shermans near the player were 79 of a frame's 634 draws, each wheel's pictures drawn alone in the sun's pass. Not timed by itself.
+- **Falling bodies ask for the ground less** (`ragdoll.js`, [ragdoll-deaths](../ragdoll-deaths/README.md)). Not in the numbers below.
+
+The first change switched on and off inside the same late fight, 14 places a fight and four stretches a place, visible window, 63 bots; "off" stops most of the lists' upkeep as well:
+
+| Fights | Off | On | Saved a frame |
+|---|---|---|---|
+| Day, 5 | 47.7 fps (43-53) | 54.0 fps (49-60) | 2.1-2.8 ms |
+| Night, 6 | 53.3 fps (43-63) | 58.0 fps (43-75) | 1.5-2.5 ms in four, nothing in two |
+
+p90 stays over 16.7 ms in ten of the eleven. The two night fights with no gain read 83-93 % busy on the graphics card, but a fight at 79-91 % still gained 1.5 ms. One of them, the same start (seed 32) run three times, gave -0.05, 0.2 and 2.07 ms, so the scene itself is an unlikely cause; other programs on the Mac are likelier, not proven. In one the drawing took 1.9 ms less and the frame no less. The card's own passes were 6.6 ms a picture by night and 7.9 by day.
+
+**Match against match says nothing here.** The same map and settings gave 41 to 57 fps in ten matches, lists on or off. That spread hid this gain in the drawing thread's single matches, and may have hidden others. Only a switch flipped inside one fight tells.
+
+What makes a slow moment (120 rounds, heaviest fifth against calmest third, 27 against 18 ms): simulation +4.9 ms, half of it the world's step, which comes round more often a frame the slower the game is; drawing +2.1; no single thing.
+
+Sized and left alone: pictures in texture arrays (78 of 117 static merges on screen differ by picture alone; about 0.5 ms), leaving parked ships out of the matrix walk (about 0.3 ms), collision (0.9 ms in all), memory clean-up (0.6 % of the time).
+

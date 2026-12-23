@@ -72,3 +72,10 @@ need no limit. `RAGDOLL.jointLimits = false` turns it off for a comparison.
 Measured after: the same death buckles the knees forward and drops the
 pelvis nearly straight down (0.2..0.3 m of drift before it lies), hips under
 50 degrees, knees bent the right way, elbows under 150.
+
+## Asking for the ground less (2026-12-23)
+
+Fourteen men shot down together near the player were 4 ms of a frame, three quarters of it collision: 15 joints, two steps a frame, a cast down and a sweep each. A joint now keeps the ground it found as a plane until it has moved 5 cm or six steps have gone (`floorUnder`), and sweeps once 1.5 cm have gathered. Casts a body a frame: 60 to about 19. In the game, one burst before and one after, with different men: the five seconds after went from 1.2-3.5 ms to 0.1-1.0. The first burst of a match still starts at 4 ms. `tests/test_ragdoll.py` drops a man on flat ground, a slope, over an edge and against a wall: through nothing, and at the same place but for the slope, where he slides less far.
+
+Seen while checking, and not from this: now and then a body's skin reads 3-5 m from the hip (`reach` in `__ragdolls()`; under 0.8 is usual). 3.1 and 3.8 m in one run of the old code, 5.3 m in one of two runs of the new. Not looked into.
+
